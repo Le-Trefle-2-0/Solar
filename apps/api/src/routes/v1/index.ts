@@ -21,6 +21,7 @@ import {registerBotBridgeRoutes} from './botBridge.js';
 import {registerTicketInfoRoutes} from './ticketInfo.js';
 import {registerPresenceRoutes} from './presence.js';
 import {registerSpectateRoutes} from './spectate.js';
+import {registerNotificationsRoutes} from './notifications.js';
 
 export async function registerV1Routes(app: FastifyInstance) {
     // GET /v1/users/:id: no part of Solar calls it. Only with API_USER_PROFILE_ROUTE=true
@@ -48,4 +49,5 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerTicketInfoRoutes(app);
     await registerPresenceRoutes(app);
     await registerSpectateRoutes(app);
+    await registerNotificationsRoutes(app);
 }

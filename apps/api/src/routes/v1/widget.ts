@@ -154,6 +154,8 @@ export async function registerWidgetRoutes(app: FastifyInstance, deps: WidgetDep
             setWidgetCookie(reply, 'widget_public', '1');
 
             await broadcast(null, 'updateRequest', {channelId});
+            // A new écoute waits for a volunteer: the desktop app tells those who may assign it
+            await broadcast(null, 'ticketOpened', {ticketId: updatedTicket.id, channelId});
 
             return reply.send({
                 success: true,

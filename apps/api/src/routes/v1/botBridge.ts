@@ -233,6 +233,8 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
 
         const ticket = await deps.createTicket(discordUserId);
         await deps.notify(null, 'updateRequest', {channelId: ticket.channelId});
+        // A new écoute waits for a volunteer: the desktop app tells those who may assign it
+        await deps.notify(null, 'ticketOpened', {ticketId: ticket.ticketId, channelId: ticket.channelId});
         return reply.status(201).send({ticket: publicTicket(ticket), waitingAhead: await deps.countWaiting(ticket.ticketId)});
     });
 

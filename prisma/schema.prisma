@@ -87,6 +87,7 @@ model User {
   vigilances             Vigilance[]
   permanencePresences    PermanencePresence[]
   spectateRequests       SpectateRequest[]
+  notificationPreference NotificationPreference?
 
   @@map("user")
 }
@@ -601,4 +602,23 @@ model Settings {
   value String @db.Text
 
   @@map("settings")
+}
+
+/// What a volunteer is notified about outside the app (the desktop app for now). No row: the defaults.
+model NotificationPreference {
+  userId          String   @id
+  /// A message in one of the écoutes assigned to them
+  ticketMessage   Boolean  @default(true)
+  /// An écoute assigned to them
+  ticketAssigned  Boolean  @default(true)
+  /// A new écoute waiting, while on a permanence they are registered for (those who may assign écoutes)
+  ticketOpened    Boolean  @default(true)
+  /// A permanence they are registered for is about to start
+  permanenceStart Boolean  @default(true)
+  /// How many minutes before the permanence starts
+  permanenceLead  Int      @default(15)
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preference")
 }

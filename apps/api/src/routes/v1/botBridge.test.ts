@@ -113,7 +113,7 @@ test('opening: one écoute per person, only during a permanence', async () => {
     const created = await app.inject({method: 'POST', url: '/v1/bot/tickets', payload: {discordUserId: USER}});
     assert.equal(created.statusCode, 201);
     assert.deepEqual(created.json(), {ticket: {ticketId: 42, channelId: 'chan42', reference: '00042'}, waitingAhead: 2});
-    assert.deepEqual(calls, ['create', 'notify:updateRequest']);
+    assert.deepEqual(calls, ['create', 'notify:updateRequest', 'notify:ticketOpened']);
 });
 
 test('user messages: stored once per Discord message, refused once the écoute is closed', async () => {
