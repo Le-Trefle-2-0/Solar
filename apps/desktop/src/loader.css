@@ -1,0 +1,173 @@
+/* Solar's colours (apps/web/app/globals.css), light or dark like the system */
+:root {
+    color-scheme: light dark;
+    --bg: #f6f6f6;
+    --fg: #202020;
+    --muted: #525252;
+    --main: #8cc088;
+    --on-main: #202020;
+    /* Solar's green, darkened enough for small text on the light background */
+    --main-text: #3b7037;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #202020;
+        --fg: #f6f6f6;
+        --muted: #bdbdbd;
+        --main-text: #8cc088;
+    }
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html, body {
+    height: 100%;
+    margin: 0;
+}
+
+body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+}
+
+main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    padding: 24px 16px;
+    text-align: center;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* The web app's reconnection pulse (context/Socket.tsx) */
+.logo {
+    width: 64px;
+    height: 64px;
+    animation: pulse-scale 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes pulse-scale {
+    from {
+        transform: scale(1);
+    }
+    to {
+        transform: scale(1.15);
+    }
+}
+
+.tip {
+    max-width: 360px;
+    min-height: 4.5em;
+}
+
+.tip-label {
+    margin: 0 0 6px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--main-text);
+}
+
+.tip-text {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.45;
+    transition: opacity 0.4s ease;
+}
+
+.tip-text.fading {
+    opacity: 0;
+}
+
+.status {
+    margin: 0;
+    min-height: 1.4em;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+/* Shown once a connection attempt has failed */
+.trouble {
+    padding: 0 16px 32px;
+    text-align: center;
+    animation: rise 0.4s ease-out;
+}
+
+.trouble[hidden] {
+    display: none;
+}
+
+.trouble-title {
+    margin: 0 0 4px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.trouble-text {
+    margin: 0 0 12px;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+@keyframes rise {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+button {
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--on-main);
+    background: var(--main);
+    border: 0;
+    border-radius: 6px;
+    padding: 8px 16px;
+    cursor: pointer;
+}
+
+button:hover {
+    filter: brightness(1.06);
+}
+
+button:focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .logo, .trouble {
+        animation: none;
+    }
+
+    .tip-text {
+        transition: none;
+    }
+}

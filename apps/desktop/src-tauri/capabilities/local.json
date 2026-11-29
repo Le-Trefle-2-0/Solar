@@ -1,0 +1,6 @@
+{
+  "identifier": "loading-page",
+  "description": "The bundled loading page: it only asks where the server is and which page to open",
+  "windows": ["main"],
+  "permissions": ["allow-server-url", "allow-start-path"]
+}

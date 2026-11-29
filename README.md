@@ -263,3 +263,5 @@ créé via l'outil de configuration, celui-ci peut gérer les membres et les inv
 - `npm run db` : Réinitialise la base de données (Attention : destructif).
 - `npm run build:all` : Compile tous les services pour la production.
 - `npm run dev:bot` : Lance uniquement le bot Discord.
+- `npm run dev:desktop` : Lance l'application de bureau sur le serveur local (`http://localhost:3000`). Voir [apps/desktop/README.md](apps/desktop/README.md) (Rust requis).
+- `npm run build:desktop` : Construit l'installateur de l'application de bureau, branchée sur le serveur de production.
