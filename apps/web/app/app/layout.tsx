@@ -10,6 +10,7 @@ import {DocumentSubmissionDialog} from "@/components/users/document-submission-d
 import {AccountOnHold} from "@/components/users/account-on-hold";
 import {TwoFactorRequired} from "@/components/users/two-factor-required";
 import {WelcomeTour} from "@/components/users/welcome-tour";
+import {DesktopNotifications} from "@/components/desktop/desktop-notifications";
 import {tourSteps} from "@/lib/onboarding";
 import {addDays, differenceInDays, format} from "date-fns";
 import {fr} from "date-fns/locale";
@@ -140,6 +141,9 @@ export default async function RootLayout({
 
     return (
         <SocketProvider>
+            {/* Native notifications, in the desktop app only */}
+            <DesktopNotifications userId={access.userId}
+                                  mayAttribute={can(access.permissions, "tickets.attribute")}/>
             <VoiceProvider>
                 <SidebarProvider>
                     <AppSidebar

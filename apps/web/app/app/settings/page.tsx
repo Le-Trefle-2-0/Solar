@@ -37,6 +37,7 @@ import {
     Trash2
 } from "lucide-react";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
+import {NotificationSettings} from "@/components/settings/notification-settings";
 
 export default function SettingsPage() {
     const router = useRouter();
@@ -419,10 +420,11 @@ export default function SettingsPage() {
         <Page title="Paramètres" description="Gérez vos informations personnelles et les réglages de votre compte.">
             <div className="max-w-4xl space-y-6">
                 <Tabs defaultValue="profile" className="w-full">
-                    <TabsList className="grid w-full grid-cols-3">
+                    <TabsList className="grid w-full grid-cols-4">
                         <TabsTrigger value="profile">Profil</TabsTrigger>
                         <TabsTrigger value="account">Compte</TabsTrigger>
                         <TabsTrigger value="security">Sécurité</TabsTrigger>
+                        <TabsTrigger value="notifications">Notifications</TabsTrigger>
                     </TabsList>
 
                     {/* Profil Tab */}
@@ -732,6 +734,11 @@ export default function SettingsPage() {
                                 </Button>
                             </CardContent>
                         </Card>
+                    </TabsContent>
+
+                    {/* Notifications Tab */}
+                    <TabsContent value="notifications" className="space-y-6 mt-6">
+                        <NotificationSettings/>
                     </TabsContent>
                 </Tabs>
             </div>
