@@ -1,7 +1,6 @@
 "use client";
-import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
-import {faCircle} from "@fortawesome/free-solid-svg-icons";
-import GifPicker from "gif-picker-react";
+import {GifPicker} from "gif-picker-react";
+import {Tenor} from "gif-picker-react/providers/tenor";
 import {EmojiPicker, EmojiPickerContent, EmojiPickerFooter, EmojiPickerSearch,} from "@/components/ui/emoji-picker";
 import {
     Check,
@@ -1355,12 +1354,9 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                     })()}
                                 </span>
                             <div className="flex items-center gap-1 ml-1">
-                                <FontAwesomeIcon icon={faCircle}
-                                                 className="text-gray-400 animate-opacityPulse1 w-2 h-2"/>
-                                <FontAwesomeIcon icon={faCircle}
-                                                 className="text-gray-400 animate-opacityPulse2 w-2 h-2"/>
-                                <FontAwesomeIcon icon={faCircle}
-                                                 className="text-gray-400 animate-opacityPulse3 w-2 h-2"/>
+                                <span aria-hidden className="inline-block rounded-full bg-gray-400 animate-opacityPulse1 w-2 h-2"/>
+                                <span aria-hidden className="inline-block rounded-full bg-gray-400 animate-opacityPulse2 w-2 h-2"/>
+                                <span aria-hidden className="inline-block rounded-full bg-gray-400 animate-opacityPulse3 w-2 h-2"/>
                             </div>
                         </div>
                     )}
@@ -1429,9 +1425,9 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                 </Button>
                             </PopoverTrigger>
                             <PopoverContent className="w-fit p-0">
-                                <GifPicker tenorApiKey={process.env.NEXT_PUBLIC_TENOR_KEY as string}
+                                <GifPicker provider={Tenor(process.env.NEXT_PUBLIC_TENOR_KEY as string)}
                                            onGifClick={(gif) => {
-                                               sendMessage(gif.url)
+                                               sendMessage(gif.imageUrl)
                                                setGifOpen(false);
                                            }}/>
                             </PopoverContent>

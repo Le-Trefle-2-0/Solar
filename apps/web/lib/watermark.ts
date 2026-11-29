@@ -1,4 +1,3 @@
-import {degrees, PDFDocument, rgb, StandardFonts} from 'pdf-lib';
 import {addYears, format} from 'date-fns';
 import {fr} from 'date-fns/locale';
 
@@ -80,6 +79,8 @@ export async function watermarkImage(file: File): Promise<File> {
  * Applies a watermark to a PDF file.
  */
 export async function watermarkPDF(file: File): Promise<File> {
+    // Loaded on use: pdf-lib is large and only needed when a PDF is submitted
+    const {degrees, PDFDocument, rgb, StandardFonts} = await import('pdf-lib');
     const arrayBuffer = await file.arrayBuffer();
     const pdfDoc = await PDFDocument.load(arrayBuffer);
     const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -122,7 +123,7 @@ export async function watermarkPDF(file: File): Promise<File> {
     }
 
     const pdfBytes = await pdfDoc.save();
-    return new File([pdfBytes], file.name, {type: 'application/pdf'});
+    return new File([new Uint8Array(pdfBytes)], file.name, {type: 'application/pdf'});
 }
 
 /**

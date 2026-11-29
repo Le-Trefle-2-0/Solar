@@ -2,8 +2,7 @@
 
 import {ScrollReveal} from "./scroll-reveal";
 import {Button} from "@/components/ui/button";
-import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
-import {faInstagram} from "@fortawesome/free-brands-svg-icons";
+import {InstagramIcon} from "@/components/icons/brand-icons";
 import {ExternalLink} from "lucide-react";
 import Link from "next/link";
 import {useEffect} from "react";
@@ -86,7 +85,7 @@ export function InstagramFeed() {
                                             rel="noopener noreferrer"
                                             className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors"
                                         >
-                                            <FontAwesomeIcon icon={faInstagram} className="h-5 w-5" />
+                                            <InstagramIcon className="h-5 w-5" />
                                             <span>Voir le post sur Instagram</span>
                                         </Link>
                                     </div>

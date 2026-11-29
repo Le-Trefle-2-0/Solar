@@ -1,5 +1,4 @@
 import type {NextConfig} from "next";
-import withFlowbiteReact from "flowbite-react/plugin/nextjs";
 import {config} from "dotenv";
 import path from "path";
 
@@ -49,4 +48,4 @@ const nextConfig: NextConfig = {
     // every route (auth, files) to scripts of any other site.
 };
 
-export default withFlowbiteReact(nextConfig);
+export default nextConfig;

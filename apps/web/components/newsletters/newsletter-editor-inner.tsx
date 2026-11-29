@@ -8,17 +8,15 @@ import {ArrowLeft, Calendar, Globe, Loader2, Save, Send, Users, UserCheck} from 
 import Link from "next/link";
 import {toast} from "sonner";
 import dynamic from "next/dynamic";
-import {MantineProvider} from "@mantine/core";
 import {fr} from "@blocknote/core/locales";
 import {useCreateBlockNote} from "@blocknote/react";
-import "@mantine/core/styles.css";
-import "@blocknote/mantine/style.css";
+import "@blocknote/shadcn/style.css";
 import "@blocknote/core/fonts/inter.css";
 import {ScheduleDialog, SendConfirmationDialog} from "./newsletter-dialogs";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 
 // Dynamically import BlockNote to avoid SSR issues
-const BlockNoteEditor = dynamic(() => import("@blocknote/mantine").then(m => m.BlockNoteView), {ssr: false});
+const BlockNoteEditor = dynamic(() => import("@blocknote/shadcn").then(m => m.BlockNoteView), {ssr: false});
 
 interface NewsletterEditorInnerProps {
     id: string;
@@ -313,14 +311,12 @@ export default function NewsletterEditorInner({id, initialNewsletter, volunteerC
                     )}
                     <Card className="min-h-[600px] shadow-sm border-none ring-1 ring-border">
                         <CardContent className="pt-8">
-                            <MantineProvider>
-                                <BlockNoteEditor
-                                    editor={editor as any}
-                                    theme="light"
-                                    className="min-h-[500px]"
-                                    editable={!isReadOnly}
-                                />
-                            </MantineProvider>
+                            <BlockNoteEditor
+                                editor={editor as any}
+                                theme="light"
+                                className="min-h-[500px]"
+                                editable={!isReadOnly}
+                            />
                         </CardContent>
                     </Card>
 

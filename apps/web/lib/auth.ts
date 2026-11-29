@@ -204,13 +204,10 @@ export const auth = betterAuth({
             // Plugin endpoints no screen of the app calls stay closed unless explicitly enabled:
             // API keys (the bot's key is made by the API itself), sign-in by username,
             // organizations. Checked on the matched endpoint, before its body is validated.
-            // better-auth-ui's provider reads the organization list and the active organization on
-            // every signed-in page: those two stay open, and answer empty since nobody can join one.
-            const organizationRead = endpoint === "/organization/list" || endpoint === "/organization/get-full-organization";
             if ((endpoint.startsWith("/api-key/") && process.env.AUTH_API_KEY_ENDPOINTS !== "true")
                 || ((endpoint === "/sign-in/username" || endpoint === "/is-username-available")
                     && process.env.AUTH_USERNAME_SIGN_IN !== "true")
-                || (endpoint.startsWith("/organization/") && !organizationRead && process.env.AUTH_ORGANIZATIONS !== "true")) {
+                || (endpoint.startsWith("/organization/") && process.env.AUTH_ORGANIZATIONS !== "true")) {
                 throw new APIError("NOT_FOUND", {message: "Not available"});
             }
             // Verification e-mails only follow a change of address from the settings page: nobody

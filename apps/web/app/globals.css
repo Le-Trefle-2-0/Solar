@@ -3,9 +3,8 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@plugin "flowbite-react/plugin/tailwindcss";
-@source "../.flowbite-react/class-list.json";
-@source "../node_modules/@daveyplate/better-auth-ui";
+/* npm installs it at the repository root; lib/tailwind-sources.test.ts checks the path */
+@source "../../../node_modules/@blocknote/shadcn";
 
 html, body {
     padding-top: env(safe-area-inset-top);

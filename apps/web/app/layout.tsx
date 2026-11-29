@@ -4,8 +4,6 @@ import type {ReactNode} from "react"
 
 import "./globals.css"
 
-import {config} from '@fortawesome/fontawesome-svg-core'
-import '@fortawesome/fontawesome-svg-core/styles.css'
 import {Providers} from "./providers"
 import {constructMetadata} from "@/lib/metadata"
 import ChatWidget from "@/components/chat-widget";
@@ -13,7 +11,6 @@ import prisma from "@/lib/prisma";
 import CounterDevTracker from "@/components/counter-dev-tracker";
 import {SkipLink} from "@/components/skip-link";
 
-config.autoAddCss = false
 
 const geistSans = Geist({
     variable: "--font-geist-sans",

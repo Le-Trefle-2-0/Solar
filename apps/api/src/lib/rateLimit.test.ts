@@ -33,6 +33,7 @@ test('internal services are exempt', async () => {
 
 test('proxy headers are not trusted unless configured', () => {
     assert.equal(trustProxySetting(''), false);
-    assert.equal(trustProxySetting('1'), 1);
+    assert.throws(() => trustProxySetting('1'), /no longer supported/);
+    assert.equal(trustProxySetting('loopback'), 'loopback');
     assert.equal(trustProxySetting('10.0.0.1'), '10.0.0.1');
 });

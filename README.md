@@ -75,10 +75,11 @@ MEDIASOUP_MAX_PORT=40100
 MYSQL_ROOT_PASSWORD=un_mot_de_passe_mysql_local
 REDIS_PASSWORD=un_mot_de_passe_redis_local
 
-# Seulement derrière un reverse proxy : "true", un nombre de sauts ou les adresses des proxys.
+# Seulement derrière un reverse proxy : les adresses ou sous-réseaux des proxys ("loopback" si le proxy
+# tourne sur la même machine, ou "10.0.0.1, 10.0.0.0/8"), ou "true". Un nombre de sauts n'est plus accepté.
 # Si l'API est exposée directement, laisser commenté : sinon n'importe qui choisit son adresse IP
 # avec X-Forwarded-For et contourne les limites par IP.
-# TRUST_PROXY=1
+# TRUST_PROXY=loopback
 # Hôtes autorisés pour les images distantes (POST /v1/image), séparés par des virgules
 IMAGE_ALLOWED_HOSTS=
 
