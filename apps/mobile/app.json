@@ -8,6 +8,12 @@
     "icon": "./assets/images/icon.png",
     "scheme": "solar",
     "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/26c4ce81-b6cc-4f48-97ce-2b135daa84b5"
+    },
     "ios": {
       "bundleIdentifier": "org.letrefle.solar",
       "supportsTablet": true,

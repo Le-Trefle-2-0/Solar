@@ -6,10 +6,18 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "development"
+    },
+    "preprod": {
+      "autoIncrement": true,
+      "channel": "preprod",
+      "environment": "preview"
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "production",
+      "environment": "production"
     }
   },
   "submit": {
@@ -21,13 +29,11 @@
         "ascApiKeyIssuerId": "22b86413-e9a9-42a5-88cb-9d016e40cb0c"
       }
     },
+    "preprod": {
+      "extends": "development"
+    },
     "production": {
-      "ios": {
-        "ascAppId": "6749146710",
-        "ascApiKeyPath": "C:/Users/Paul/.appstoreconnect/AuthKey_7KPMQ3PNJ9.p8",
-        "ascApiKeyId": "7KPMQ3PNJ9",
-        "ascApiKeyIssuerId": "22b86413-e9a9-42a5-88cb-9d016e40cb0c"
-      }
+      "extends": "development"
     }
   }
 }

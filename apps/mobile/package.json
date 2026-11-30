@@ -28,6 +28,7 @@
     "expo-status-bar": "~58.0.5",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "expo-updates": "~58.0.23",
     "expo-web-browser": "~58.1.0",
     "expo-widgets": "~58.0.30",
     "mediasoup-client": "3.26.0",
@@ -55,7 +56,9 @@
     "android": "expo start --dev-client --android",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "build:ios:dev": "npx eas-cli@latest build --platform ios --profile development --auto-submit"
+    "build:ios:dev": "npx eas-cli@latest build --platform ios --profile development --auto-submit",
+    "build:ios:preprod": "npx eas-cli@latest build --platform ios --profile preprod --auto-submit",
+    "update:preprod": "npx eas-cli@latest update --channel preprod --environment preview --platform ios --auto"
   },
   "private": true
 }
