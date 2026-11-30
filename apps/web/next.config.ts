@@ -1,5 +1,4 @@
 import type {NextConfig} from "next";
-import withFlowbiteReact from "flowbite-react/plugin/nextjs";
 import {config} from "dotenv";
 import path from "path";
 
@@ -29,6 +28,9 @@ const nextConfig: NextConfig = {
         ],
     },
     devIndicators: false,
+    // Development only: a phone on the local network opens the site at the computer's address;
+    // without this, Next.js withholds its scripts from it and pages never become interactive
+    allowedDevOrigins: ['192.168.1.37', '192.168.1.38'],
     async rewrites() {
         // Help during development: if the client accidentally connects to the web origin
         // for Socket.IO, proxy the polling endpoint to the WS service on :5000.
@@ -45,23 +47,8 @@ const nextConfig: NextConfig = {
             },
         ];
     },
-    async headers() {
-        return [
-            {
-                // matching all API routes
-                source: "/api/:path*",
-                headers: [
-                    {key: "Access-Control-Allow-Credentials", value: "true"},
-                    {key: "Access-Control-Allow-Origin", value: "*"},
-                    {key: "Access-Control-Allow-Methods", value: "GET,DELETE,PATCH,POST,PUT"},
-                    {
-                        key: "Access-Control-Allow-Headers",
-                        value: "X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version"
-                    },
-                ]
-            }
-        ]
-    }
+    // No CORS headers on /api: only Solar's own pages call it, from the same origin. "*" opened
+    // every route (auth, files) to scripts of any other site.
 };
 
-export default withFlowbiteReact(nextConfig);
+export default nextConfig;

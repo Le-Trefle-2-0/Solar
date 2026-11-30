@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {io as connect, type Socket as ClientSocket} from 'socket.io-client';
-import {createWsServer, signGuest, type WsSession} from './server.js';
+import {createWsServer, MAX_KEY_FAILURES_PER_MINUTE, signGuest, type WsSession} from './server.js';
 
 const SECRETS = {guest: 'guest-secret', broadcast: 'broadcast-secret', internal: 'internal-secret'};
 
@@ -21,8 +21,16 @@ const access = (userId: string, channelId: string) => {
     return {read: false, write: false};
 };
 
+/** Messages the fake API holds as saved a moment ago in an open écoute: user:channel:id. */
+const stored: Record<string, {content: string; replyID: number | null}> = {
+    'vol:c1:7': {content: '<img src=x onerror=alert(1)>', replyID: null},
+};
+const getStoredMessage = async (u: string, c: string, id: number) => stored[`${u}:${c}:${id}`] ?? null;
+
 /** Bot keys the fake API still accepts. */
 const validKeys = new Set(['bot-key', 'bot-key-2']);
+/** The widget switch the fake API reports. */
+let widgetOn = true;
 
 let base = '';
 let close: () => Promise<void>;
@@ -34,6 +42,8 @@ before(async () => {
         checkApiKey: async (k) => (validKeys.has(k) ? {userId: 'bot-user'} : null),
         getSession: async (id) => sessions[id] ?? null,
         getChannelAccess: async (u, c) => access(u, c),
+        getStoredMessage,
+        widgetEnabled: async () => widgetOn,
         secrets: SECRETS,
         log: quiet,
     });
@@ -136,14 +146,26 @@ test('ws: the author of a relayed message is the sender, whatever the client cla
     const [vol, reader] = await Promise.all([client({jwt: 'jwt-vol'}), client({jwt: 'jwt-reader'})]);
     const got = collect(reader, 'message');
     const ok = await ack(vol, 'sendMessage', {
-        id: 7, channel: {id: 'c1'}, content: '<img src=x onerror=alert(1)>',
+        id: 7, channel: {id: 'c1'}, content: 'whatever the client says',
         author: {id: 'reader', name: 'Usurped', role: 'admin'},
     });
     assert.equal(ok, true);
     const [msg] = await got;
     assert.equal(msg.author.id, 'vol');
     assert.equal(msg.author.username, 'Vol');
+    // The stored content is relayed, neutralised, never the client's copy
     assert.equal(/<[a-zA-Z]/.test(msg.content), false);
+    assert.match(msg.content, /onerror/);
+});
+
+test('ws: only a stored message of the sender is relayed (unsaved, someone else\'s, closed écoute)', async () => {
+    const [vol, reader] = await Promise.all([client({jwt: 'jwt-vol'}), client({jwt: 'jwt-reader'})]);
+    const got = collect(reader, 'message');
+    // No id, an id the API does not hold for this user and channel (never saved, or the écoute closed)
+    assert.equal(await ack(vol, 'sendMessage', {channel: {id: 'c1'}, content: 'unsaved'}), false);
+    assert.equal(await ack(vol, 'sendMessage', {id: 8, channel: {id: 'c1'}, content: 'unsaved'}), false);
+    assert.equal(await ack(vol, 'sendMessage', {id: 7, channel: {id: '1'}, content: 'elsewhere'}), false);
+    assert.deepEqual(await got, []);
 });
 
 test('ws: no relay to a channel the sender is not in, nor without write access', async () => {
@@ -290,6 +312,7 @@ test('signing out closes the volunteer sockets of that session (#276)', async ()
         checkApiKey: async () => null,
         getSession: async (id, sid) => (open.has(sid as string) ? sessions[id] ?? null : null),
         getChannelAccess: async (u, c) => access(u, c),
+        getStoredMessage,
         secrets: SECRETS,
         sessionCheckMs: 50,
         log: quiet,
@@ -344,4 +367,39 @@ test('ws: a flood of events is cut down, then the connection is closed (#258)', 
     const closed = new Promise(r => c.once('disconnect', r));
     for (let i = 0; i < 400; i++) c.emit('ping');
     await closed;
+});
+
+test('ws: wrong API keys are limited per client address, other addresses unaffected', async () => {
+    const from = (address: string, token: string) => new Promise<boolean>((resolve) => {
+        const c = connect(base, {
+            auth: {token}, transports: ['websocket'], forceNew: true, reconnection: false,
+            extraHeaders: {'x-forwarded-for': `6.6.6.6, ${address}`},
+        });
+        clients.push(c);
+        c.once('connect', () => resolve(true));
+        c.once('connect_error', () => resolve(false));
+    });
+    for (let i = 0; i < MAX_KEY_FAILURES_PER_MINUTE; i++) assert.equal(await from('9.9.9.9', `wrong-${i}`), false);
+    // Even the right key is no longer checked from that address
+    assert.equal(await from('9.9.9.9', 'bot-key'), false);
+    assert.equal(await from('8.8.8.8', 'bot-key'), true);
+});
+
+test('ws: switching the widget off disconnects visitors, and they cannot connect again', async () => {
+    const exp = Date.now() + 60_000;
+    const creds = {guest: {uid: 'g9', channelId: 'c1', exp, sig: signGuest(SECRETS.guest, 'c1', 'g9', exp)}};
+    const [guest, vol] = await Promise.all([client(creds), client({jwt: 'jwt-vol'})]);
+    const told = new Promise(r => guest.once('widgetDisabled', r));
+    const closed = new Promise(r => guest.once('disconnect', r));
+    widgetOn = false;
+    try {
+        assert.equal(await broadcast(null, 'widgetDisabled', {}, SECRETS.broadcast, {audience: 'guests'}), 200);
+        await told;
+        await closed;
+        assert.equal(vol.connected, true, 'volunteers stay connected');
+        await assert.rejects(client(creds));
+    } finally {
+        widgetOn = true;
+    }
+    assert.ok((await client(creds)).connected);
 });

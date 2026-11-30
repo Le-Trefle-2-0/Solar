@@ -15,6 +15,8 @@ import {prisma} from './prisma.js';
 import {redactUrl} from './lib/redact.js';
 import {GLOBAL_RATE_LIMIT, trustProxySetting} from './lib/rateLimit.js';
 import {errorHandler} from './lib/errors.js';
+import {startPermanenceReminders} from './lib/push.js';
+import {startLiveActivitySync} from './lib/liveActivity.js';
 
 assertRequiredSecrets();
 
@@ -46,7 +48,10 @@ app.setErrorHandler(errorHandler);
 // The default handler logs the full URL, query string included
 app.setNotFoundHandler((_req, reply) => reply.status(404).send({error: 'not_found'}));
 
-await app.register(swagger, {
+// The API reference (/docs, /docs/json, /docs/yaml) lists every route, internal ones
+// included, and nothing in Solar uses it: only with API_DOCS=true
+const API_DOCS = process.env.API_DOCS === 'true';
+if (API_DOCS) await app.register(swagger, {
     openapi: {
         info: {
             title: 'Solar API',
@@ -73,7 +78,7 @@ await app.register(swagger, {
     }
 });
 
-await app.register(swaggerUi, {
+if (API_DOCS) await app.register(swaggerUi, {
     routePrefix: '/docs',
 });
 
@@ -95,6 +100,10 @@ await seedDefaultRoles();
 startNewsletterScheduler();
 // Team showcase: names and photos of people linked to Discord
 startTeamDiscordSync();
+// Push reminders before the permanences volunteers registered for (mobile app)
+startPermanenceReminders();
+// The permanence's Live Activity on managers' iPhones, kept current with the app closed (APNs)
+startLiveActivitySync();
 
 app
     .listen({port: API_PORT, host: API_HOST})

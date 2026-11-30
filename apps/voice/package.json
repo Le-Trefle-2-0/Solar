@@ -11,13 +11,15 @@
     "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "dotenv": "^16.5.0",
-    "jose": "^6.0.11",
-    "mediasoup": "^3.13.27",
+    "dotenv": "^18.0.10",
+    "jose": "^6.2.18",
+    "mediasoup": "^3.32.2",
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
-    "tsx": "^4.19.2",
-    "typescript": "^5.6.3"
+    "@types/node": "^22.20.7",
+    "socket.io-client": "^4.8.4",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
   }
 }

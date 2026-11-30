@@ -1,0 +1,97 @@
+import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation';
+import { Stack } from 'expo-router/stack';
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect, useState } from 'react';
+import { useColorScheme } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+
+import { AppLockProvider } from '@/lib/app-lock';
+import { EcoutesProvider } from '@/lib/ecoutes';
+import { PushNotifications } from '@/lib/notifications';
+import { PermanenceLiveActivity } from '@/lib/permanence-live-activity';
+import { SessionProvider, useSession } from '@/lib/session';
+import { SocketProvider } from '@/lib/socket';
+import { CallProvider } from '@/lib/voice/call';
+
+// The splash screen stays until we know whether someone is signed in
+void SplashScreen.preventAutoHideAsync();
+
+function RootStack() {
+  const { status } = useSession();
+  // Nothing is drawn only until the first answer. Later checks (signing in re-reads the session)
+  // keep the screens in place: unmounting the sign-in screen lost its two-factor step.
+  const [ready, setReady] = useState(false);
+  if (!ready && status !== 'loading') setReady(true);
+
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync();
+  }, [ready]);
+
+  if (!ready) return null;
+
+  const stack = (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={status === 'signedIn'}>
+        <Stack.Screen name="(tabs)" />
+        {/* Over the tabs, like a conversation in Messages: the keyboard has the whole screen */}
+        <Stack.Screen name="ecoute/[channelId]" options={{ headerShown: true, headerBackButtonDisplayMode: 'minimal' }} />
+        <Stack.Screen name="nouvelle-permanence" options={{ headerShown: true, presentation: 'modal' }} />
+        <Stack.Screen name="transmission/[channelId]" options={{ headerShown: true, presentation: 'modal' }} />
+        {/* Swiped down, the call goes on: the bar above the tab bar brings it back */}
+        <Stack.Screen name="appel" options={{ presentation: 'modal' }} />
+        <Stack.Screen
+          name="infos/[channelId]"
+          options={{
+            headerShown: true,
+            presentation: 'formSheet',
+            sheetGrabberVisible: true,
+            sheetAllowedDetents: [0.6, 1.0],
+            title: 'Informations',
+          }}
+        />
+        <Stack.Screen
+          name="attribuer/[channelId]"
+          options={{
+            headerShown: true,
+            presentation: 'formSheet',
+            sheetGrabberVisible: true,
+            sheetAllowedDetents: [0.6, 1.0],
+            title: 'Attribuer',
+          }}
+        />
+      </Stack.Protected>
+      <Stack.Protected guard={status !== 'signedIn'}>
+        <Stack.Screen name="sign-in" />
+      </Stack.Protected>
+    </Stack>
+  );
+
+  // Realtime connection and écoutes only once signed in
+  return status === 'signedIn' ? (
+    <SocketProvider>
+      <EcoutesProvider>
+        <CallProvider>
+          <AppLockProvider>
+            <PushNotifications />
+            <PermanenceLiveActivity />
+            {stack}
+          </AppLockProvider>
+        </CallProvider>
+      </EcoutesProvider>
+    </SocketProvider>
+  ) : stack;
+}
+
+export default function RootLayout() {
+  const scheme = useColorScheme();
+  return (
+    // Gestures (swiping a message to answer it) need this root
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
+        <SessionProvider>
+          <RootStack />
+        </SessionProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>
+  );
+}

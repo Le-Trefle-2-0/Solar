@@ -1,0 +1,97 @@
+{
+  "expo": {
+    "name": "Solar",
+    "slug": "solar",
+    "owner": "le-trefle-2-0",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/images/icon.png",
+    "scheme": "solar",
+    "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/26c4ce81-b6cc-4f48-97ce-2b135daa84b5"
+    },
+    "ios": {
+      "bundleIdentifier": "org.letrefle.solar",
+      "supportsTablet": true,
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "fr",
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      }
+    },
+    "android": {
+      "package": "org.letrefle.solar",
+      "adaptiveIcon": {
+        "backgroundColor": "#F7FAF6",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "static",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F7FAF6",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 140,
+          "dark": {
+            "backgroundColor": "#202020"
+          }
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Solar utilise Face ID pour protéger l'accès aux écoutes sur ce téléphone."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#8cc088"
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "Solar utilise le micro pendant les appels vocaux des écoutes et des permanences.",
+          "cameraPermission": "Solar n'utilise pas la caméra."
+        }
+      ],
+      "@config-plugins/react-native-callkeep",
+      [
+        "expo-widgets",
+        {
+          "enablePushNotifications": true
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "26c4ce81-b6cc-4f48-97ce-2b135daa84b5"
+      }
+    }
+  }
+}

@@ -26,8 +26,6 @@ import {
 } from "@/components/ui";
 import {Message} from "@/components/message";
 import {useSession} from "@/lib/auth-client";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import {cn} from "@/lib/utils";
 import {toast} from "sonner";
 
@@ -88,9 +86,11 @@ export function HistoryChat({channelId}: HistoryChatProps) {
         return `${h > 0 ? h + "h " : ""}${m > 0 ? m + "m " : ""}${s}s`;
     };
 
-    const downloadPDF = () => {
+    const downloadPDF = async () => {
         if (!ticket) return;
 
+        // Loaded on click: jsPDF is large and only needed for the export
+        const [{default: jsPDF}, {default: autoTable}] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
         const doc = new jsPDF();
         const userName = session?.user?.displayUsername || session?.user?.name || "Anonyme";
         const title = `Transcript Écoute #${ticket.id}`;
@@ -297,7 +297,7 @@ export function HistoryChat({channelId}: HistoryChatProps) {
                                                             })
                                                         }).then(res => {
                                                             if (res.success) {
-                                                                setTicket(res.update);
+                                                                setTicket((prev: any) => ({...prev, categories: res.update.categories}));
                                                                 toast.success("Catégories mises à jour");
                                                             }
                                                         }).catch(() => toast.error("Erreur lors de la mise à jour"));

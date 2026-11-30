@@ -11,6 +11,8 @@ import {limitPerMinute} from '../../lib/rateLimit.js';
 import {archiveNote, canArchiveWithoutTransmission, closeTicket, broadcastStatusUpdate} from '../../lib/ticketClosing.js';
 import {assignRefusal, canHandleTickets} from '../../lib/presence.js';
 import {assignmentContext} from './presence.js';
+import {pushTicketAssigned} from '../../lib/push.js';
+import {unreadEcoutes} from '../../lib/unread.js';
 
 async function canReadTicketsAll(userId: string): Promise<boolean> {
     const perms = await getUserPermissions(userId);
@@ -22,7 +24,7 @@ export interface TicketsRouteDeps {
     authenticate: (req: any) => Promise<string | null | undefined>;
     getPermissions: (userId: string) => Promise<string[]>;
     findTicketByChannelId: (channelId: string) => Promise<{assignedUserId: string | null} | null>;
-    findTicketById: (id: number) => Promise<{assignedUserId: string | null; channelId: string | null} | null>;
+    findTicketById: (id: number) => Promise<{assignedUserId: string | null; channelId: string | null; statusName: string} | null>;
     updateTicket: (id: number, data: {categories?: string[]; feedback?: object}) => Promise<unknown>;
 }
 
@@ -31,7 +33,9 @@ const defaultDeps: TicketsRouteDeps = {
     getPermissions: getUserPermissions,
     findTicketByChannelId: (channelId) => prisma.ticket.findUnique({where: {channelId}}),
     findTicketById: (id) => prisma.ticket.findUnique({where: {id}}),
-    updateTicket: (id, data) => prisma.ticket.update({where: {id}, data: {...data, updatedAt: new Date()}}),
+    // updatedAt is left alone: the history reads it as the end of the écoute, and editing the
+    // categories or the visitor's feedback later made its duration grow
+    updateTicket: (id, data) => prisma.ticket.update({where: {id}, data}),
 };
 
 
@@ -66,6 +70,13 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
             where: {statusName: {in: ['waiting', 'started', 'closed']}},
         });
         return reply.send({success: true, tickets: tickets.map(publicTicket)});
+    });
+
+    // GET /v1/tickets/unread: my écoutes in progress with a message I have not read (the app's icon count)
+    app.get('/v1/tickets/unread', async (req, reply) => {
+        const userId = await deps.authenticate(req);
+        if (!userId) return reply.status(401).send('unauthorized');
+        return reply.send({channelIds: await unreadEcoutes(userId)});
     });
 
     // GET /v1/tickets/history – list closed/commented tickets
@@ -115,6 +126,10 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
             const {ticketID, assignmentID} = bodySchema.parse((req.body ?? {}) as any);
             const ticket = await prisma.ticket.findUnique({where: {id: ticketID}});
             if (!ticket) return reply.status(400).send('Ticket not found');
+            // A closed écoute stays closed: its transcript is final (#266)
+            if (ticket.statusName !== 'waiting' && ticket.statusName !== 'started') {
+                return reply.status(409).send({success: false, error: 'ticket_closed'});
+            }
             const user = await prisma.user.findUnique({where: {id: assignmentID}});
             if (!user) return reply.status(400).send('User not found');
             // The target must be allowed to handle tickets.
@@ -142,6 +157,7 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
                 },
             });
             await broadcastStatusUpdate(ticket.channelId as string, status.id, status.name);
+            if (ticket.channelId) pushTicketAssigned(ticket.id, ticket.channelId, user.id, userId);
             return reply.send({success: true, update: publicTicket(update)});
         } catch (err) {
             if (err instanceof z.ZodError) return reply.status(400).send({success: false, errors: err.flatten()});
@@ -316,8 +332,8 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
         if (!userId) return reply.status(401).send('unauthorized');
 
         const bodySchema = z.object({
-            ticketID: z.number(),
-            categories: z.array(z.string()),
+            ticketID: z.number().int().positive(),
+            categories: z.array(z.string().max(100)).max(30),
         });
 
         try {
@@ -326,8 +342,9 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
             if (!canAccessTicket(await deps.getPermissions(userId), ticket?.assignedUserId, userId)) return reply.status(403).send('forbidden');
             if (!ticket) return reply.status(404).send({success: false, error: 'No ticket found'});
 
-            const update = await deps.updateTicket(ticketID, {categories});
-            return reply.send({success: true, update});
+            await deps.updateTicket(ticketID, {categories});
+            // Not the whole ticket: its notes, feedback and requester id stay out of the answer
+            return reply.send({success: true, update: {id: ticketID, categories}});
         } catch (e) {
             if (e instanceof z.ZodError) return reply.status(400).send({success: false, error: e.flatten()});
             req.log.error(e);
@@ -354,17 +371,25 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
 
         try {
             const {ticketID, feedback} = bodySchema.parse((req.body ?? {}) as any);
-            const ticket = await deps.findTicketById(ticketID);
 
-            // Either the visitor who owns the ticket (signed widget cookies), or staff with access to it.
-            const isVisitor = !!ticket?.channelId
-                && verifyWidgetSession(req.cookies ?? {})?.channelId === ticket.channelId;
+            // Either the visitor who owns the ticket (signed widget cookies), or staff with access
+            // to it. Nobody is looked up before one of the two is shown.
+            const session = verifyWidgetSession(req.cookies ?? {});
+            let userId = session ? null : await deps.authenticate(req);
+            if (!session && !userId) return reply.status(401).send('unauthorized');
+
+            const ticket = await deps.findTicketById(ticketID);
+            const isVisitor = !!session && !!ticket?.channelId && session.channelId === ticket.channelId;
             if (!isVisitor) {
-                const userId = await deps.authenticate(req);
+                userId ??= await deps.authenticate(req);
                 if (!userId) return reply.status(401).send('unauthorized');
                 if (!canAccessTicket(await deps.getPermissions(userId), ticket?.assignedUserId, userId)) return reply.status(403).send('forbidden');
             }
             if (!ticket) return reply.status(404).send({success: false, error: 'No ticket found'});
+            // The form is offered once the écoute has ended (#266)
+            if (ticket.statusName !== 'closed' && ticket.statusName !== 'commented') {
+                return reply.status(409).send({success: false, error: 'ticket_open'});
+            }
 
             await deps.updateTicket(ticketID, {feedback});
             // The ticket is not echoed back: it holds staff notes the visitor must not see.

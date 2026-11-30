@@ -1,4 +1,3 @@
-import {authViewPaths} from "@daveyplate/better-auth-ui/server"
 import {AuthView} from "./view"
 import {redirect} from "next/navigation";
 import {constructMetadata} from "@/lib/metadata";
@@ -6,8 +5,11 @@ import prisma from "@/lib/prisma";
 import {Alert, AlertDescription, AlertTitle} from "@/components/ui/alert";
 import {InfoIcon} from "lucide-react";
 
+// The screens AuthView draws
+const AUTH_PATHS = ["sign-in", "sign-up", "forgot-password", "reset-password"];
+
 export function generateStaticParams() {
-    return Object.values(authViewPaths).map((pathname) => ({pathname}))
+    return AUTH_PATHS.map((pathname) => ({pathname}))
 }
 
 export async function generateMetadata({params}: { params: Promise<{ pathname: string }> }) {

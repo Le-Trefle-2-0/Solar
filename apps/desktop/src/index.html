@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Solar</title>
+    <link rel="stylesheet" href="loader.css">
+    <script src="loader.js" defer></script>
+</head>
+<body>
+<main>
+    <h1 class="visually-hidden">Solar</h1>
+    <!-- The same pulsing logo as the web app shows while its connection is lost -->
+    <img class="logo" src="logo.svg" alt="" width="64" height="64">
+
+    <section class="tip" aria-label="Astuce">
+        <p class="tip-label">Le saviez-vous ?</p>
+        <p id="tip" class="tip-text"></p>
+    </section>
+
+    <p id="status" class="status" role="status" aria-live="polite">Connexion au serveur…</p>
+</main>
+
+<footer id="trouble" class="trouble" hidden>
+    <p class="trouble-title">Des difficultés de connexion ?</p>
+    <p class="trouble-text">Vérifiez votre connexion à Internet. Solar réessaie tout seul.</p>
+    <button id="retry" type="button">Réessayer maintenant</button>
+</footer>
+</body>
+</html>

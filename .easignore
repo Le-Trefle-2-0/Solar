@@ -1,0 +1,23 @@
+# EAS builds (the mobile app) upload the repository: only apps/mobile is needed. When this file exists,
+# EAS uses it instead of the .gitignore files.
+#
+# No trailing "/" on folders: on Windows, EAS checks folder paths without one, so a folder-only rule
+# such as "node_modules/" never matches there.
+/*
+!/apps
+/apps/*
+!/apps/mobile
+
+# Installed or generated on EAS's machines
+/apps/mobile/node_modules
+/apps/mobile/.expo
+/apps/mobile/ios
+/apps/mobile/android
+/apps/mobile/dist
+
+# Never uploaded: local settings (a development address would end up in a build) and keys
+.env*.local
+*.p8
+*.p12
+*.jks
+*.mobileprovision

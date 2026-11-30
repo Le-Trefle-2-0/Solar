@@ -43,7 +43,8 @@ export async function registerNewslettersRoutes(app: FastifyInstance) {
         }
         (req as FastifyRequest & {userId?: string}).userId = userId;
     };
-    const guarded = {preHandler: requireNewsletterRole, bodyLimit: 5 * MAX_CONTENT};
+    // onRequest: the caller is checked from the headers before a body of up to 10 MiB is read
+    const guarded = {onRequest: requireNewsletterRole, bodyLimit: 5 * MAX_CONTENT};
     const userIdOf = (req: FastifyRequest) => (req as FastifyRequest & {userId?: string}).userId!;
 
     const parse = <T>(schema: z.ZodType<T>, value: unknown, reply: FastifyReply): T | null => {
@@ -111,7 +112,7 @@ export async function registerNewslettersRoutes(app: FastifyInstance) {
         const existing = await prisma.newsletter.findUnique({where: {id: params.id}});
         if (!existing) return reply.status(404).send({error: 'not_found'});
 
-        if (existing.status === 'sent') {
+        if (existing.status === 'sent' || existing.status === 'sending') {
             return reply.status(400).send({error: 'already_sent'});
         }
         if (existing.status === 'scheduled' && body.status !== 'draft') {
@@ -167,6 +168,7 @@ export async function registerNewslettersRoutes(app: FastifyInstance) {
         } catch (e: any) {
             if (e.message === 'not_found') return reply.status(404).send({error: 'not_found'});
             if (e.message === 'no_subscribers') return reply.status(400).send({error: 'no_subscribers'});
+            if (e.message === 'already_sent') return reply.status(409).send({error: 'already_sent'});
             req.log.error(e);
             return reply.status(500).send({error: 'internal_error'});
         }

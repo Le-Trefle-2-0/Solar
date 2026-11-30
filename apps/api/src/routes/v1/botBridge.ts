@@ -5,6 +5,7 @@ import {authenticate} from '../../auth.js';
 import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {isBotAccount} from '../../lib/accountStanding.js';
 import {broadcast} from '../../lib/broadcast.js';
+import {pushTicketMessage, pushTicketOpened} from '../../lib/push.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {getPermanenceStatus, type PermanenceStatus} from '../../lib/permanenceStatus.js';
 import {closeTicket} from '../../lib/ticketClosing.js';
@@ -167,7 +168,15 @@ const defaultDeps: BotBridgeDeps = {
         ]);
         return true;
     },
-    notify: (room, event, data) => broadcast(room, event, data),
+    notify: async (room, event, data) => {
+        await broadcast(room, event, data);
+        // The phones too: the user's messages, and a new écoute waiting
+        if (event === 'message' && room) pushTicketMessage(room, null);
+        if (event === 'ticketOpened') {
+            const opened = data as {ticketId?: number; channelId?: string};
+            if (opened?.channelId) pushTicketOpened(opened.ticketId, opened.channelId);
+        }
+    },
 };
 
 export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBridgeDeps = defaultDeps) {
@@ -233,6 +242,8 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
 
         const ticket = await deps.createTicket(discordUserId);
         await deps.notify(null, 'updateRequest', {channelId: ticket.channelId});
+        // A new écoute waits for a volunteer: the desktop app tells those who may assign it
+        await deps.notify(null, 'ticketOpened', {ticketId: ticket.ticketId, channelId: ticket.channelId});
         return reply.status(201).send({ticket: publicTicket(ticket), waitingAhead: await deps.countWaiting(ticket.ticketId)});
     });
 

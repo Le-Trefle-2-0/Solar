@@ -37,6 +37,7 @@ import {
     Trash2
 } from "lucide-react";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
+import {NotificationSettings} from "@/components/settings/notification-settings";
 
 export default function SettingsPage() {
     const router = useRouter();
@@ -102,7 +103,13 @@ export default function SettingsPage() {
 
     const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
+        // Emptied, so choosing the same photo again (after an error) still triggers a change
+        e.target.value = "";
         if (!file) return;
+        if (!file.type.startsWith("image/")) {
+            toast.error("Choisissez une image (JPEG, PNG, WebP…)");
+            return;
+        }
 
         if (file.size > 2 * 1024 * 1024) {
             toast.error("L'image est trop volumineuse (max 2Mo)");
@@ -158,6 +165,7 @@ export default function SettingsPage() {
         setLoading(true);
         const {error} = await authClient.changeEmail({
             newEmail: email,
+            callbackURL: "/app/settings",
         });
         setLoading(false);
 
@@ -412,10 +420,11 @@ export default function SettingsPage() {
         <Page title="Paramètres" description="Gérez vos informations personnelles et les réglages de votre compte.">
             <div className="max-w-4xl space-y-6">
                 <Tabs defaultValue="profile" className="w-full">
-                    <TabsList className="grid w-full grid-cols-3">
+                    <TabsList className="grid w-full grid-cols-4">
                         <TabsTrigger value="profile">Profil</TabsTrigger>
                         <TabsTrigger value="account">Compte</TabsTrigger>
                         <TabsTrigger value="security">Sécurité</TabsTrigger>
+                        <TabsTrigger value="notifications">Notifications</TabsTrigger>
                     </TabsList>
 
                     {/* Profil Tab */}
@@ -631,6 +640,7 @@ export default function SettingsPage() {
                                                     variant="ghost"
                                                     size="icon"
                                                     className="h-8 w-8 text-destructive"
+                                                    aria-label={`Supprimer la clé d'accès ${pk.name ?? ""}`.trim()}
                                                     onClick={() => handleDeletePasskey(pk.id)}
                                                 >
                                                     <Trash2 className="h-4 w-4"/>
@@ -642,6 +652,7 @@ export default function SettingsPage() {
                                 <div className="flex gap-2">
                                     <Input
                                         placeholder="Nom de la clé"
+                                        aria-label="Nom de la nouvelle clé d'accès"
                                         value={passkeyName}
                                         onChange={(e) => setPasskeyName(e.target.value)}
                                         className="max-w-xs"
@@ -691,6 +702,8 @@ export default function SettingsPage() {
                                                         variant="ghost"
                                                         size="icon"
                                                         className="h-8 w-8 text-destructive"
+                                                        aria-label={`Déconnecter l'appareil ${s.userAgent || "inconnu"}`}
+                                                        title="Déconnecter cet appareil"
                                                         onClick={() => handleRevokeSession(s.token)}
                                                         disabled={loading}
                                                     >
@@ -714,14 +727,18 @@ export default function SettingsPage() {
                             </CardHeader>
                             <CardContent>
                                 <Button variant="destructive" className="gap-2"
-                                        onClick={() => withPassword(async () => {
-                                            toast.error("La suppression de compte n'est pas encore implémentée.");
-                                        }, true)}>
+                                        // Not built yet: said at once, without asking for the password first
+                                        onClick={() => toast.error("La suppression de compte n'est pas encore disponible : contactez un administrateur.")}>
                                     <Trash2 className="h-4 w-4"/>
                                     Supprimer mon compte
                                 </Button>
                             </CardContent>
                         </Card>
+                    </TabsContent>
+
+                    {/* Notifications Tab */}
+                    <TabsContent value="notifications" className="space-y-6 mt-6">
+                        <NotificationSettings/>
                     </TabsContent>
                 </Tabs>
             </div>

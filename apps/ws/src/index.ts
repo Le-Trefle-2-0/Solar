@@ -70,13 +70,19 @@ async function internalPost<T>(route: string, body: unknown): Promise<T | null> 
     }
 }
 
-const {httpServer, io} = createWsServer({
+const {httpServer, io, enableCluster} = createWsServer({
     verifyJwt,
     checkApiKey: async (key) => {
         const data = await internalPost<{valid?: boolean; user?: {id: string}}>('/v1/keys/check', {key});
-        return data?.valid && data.user?.id ? {userId: data.user.id} : null;
+        // A socket that shows an API key is treated as the bot: only the bot account's keys
+        // qualify, never a key a volunteer made for their own account (same rule as the
+        // API's isBotAccount)
+        return data?.valid && data.user?.id?.startsWith('bot_') ? {userId: data.user.id} : null;
     },
     getSession: (userId, sid) => internalPost<WsSession>('/v1/internal/ws/session', {userId, sid}),
+    // Nothing is relayed when the API cannot answer
+    getStoredMessage: (userId, channelId, id) =>
+        internalPost<{content: string; replyID: number | null}>('/v1/internal/ws/message', {userId, channelId, id}),
     // Fail closed when the API cannot answer
     getChannelAccess: async (userId, channelId) =>
         await internalPost<{read: boolean; write: boolean}>('/v1/internal/ws/channel-access', {userId, channelId})
@@ -87,6 +93,9 @@ const {httpServer, io} = createWsServer({
         internal: INTERNAL_SECRET,
     },
     corsOrigin: process.env.WS_CORS_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || '*',
+    // Fail closed: without an answer from the API, visitors do not connect
+    widgetEnabled: async () => (await internalPost<{enabled: boolean}>('/v1/internal/ws/widget', {}))?.enabled === true,
+    trustedProxies: process.env.TRUSTED_PROXIES?.split(',').map(s => s.trim()).filter(Boolean),
 });
 
 // Optional Redis scale-out
@@ -94,6 +103,9 @@ if (process.env.REDIS_URL) {
     const pub = new Redis(process.env.REDIS_URL);
     const sub = pub.duplicate();
     io.adapter(createAdapter(pub, sub));
+    // Revocations and reassignments are re-checked on every instance, not only the one that
+    // received the broadcast
+    enableCluster();
 }
 
 // Last line of defence: log instead of crashing on a stray rejected promise (#239)

@@ -8,8 +8,7 @@ import {useState} from "react";
 import {subscribeToNewsletter} from "@/app/actions/newsletter";
 import {toast} from "sonner";
 import {Loader2} from "lucide-react";
-import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
-import {faFacebook, faInstagram, faLinkedin, faTiktok, faYoutube} from "@fortawesome/free-brands-svg-icons";
+import {FacebookIcon, InstagramIcon, LinkedinIcon, TiktokIcon, YoutubeIcon} from "@/components/icons/brand-icons";
 
 export function PublicFooter() {
     const [email, setEmail] = useState("");
@@ -51,19 +50,19 @@ export function PublicFooter() {
                         </p>
                         <div className="flex gap-4 mt-2">
                             <Link href="https://www.facebook.com/LeTrefle2.0/" target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-primary transition-colors" aria-label="Facebook">
-                                <FontAwesomeIcon icon={faFacebook} className="h-5 w-5"/>
+                                <FacebookIcon className="h-5 w-5"/>
                             </Link>
                             <Link href="https://www.instagram.com/letrefle2.0" target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-primary transition-colors" aria-label="Instagram">
-                                <FontAwesomeIcon icon={faInstagram} className="h-5 w-5"/>
+                                <InstagramIcon className="h-5 w-5"/>
                             </Link>
                             <Link href="https://www.linkedin.com/company/le-trèfle-2-0/" target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-primary transition-colors" aria-label="LinkedIn">
-                                <FontAwesomeIcon icon={faLinkedin} className="h-5 w-5"/>
+                                <LinkedinIcon className="h-5 w-5"/>
                             </Link>
                             <Link href="https://www.tiktok.com/@letrefle2_0" target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-primary transition-colors" aria-label="TikTok">
-                                <FontAwesomeIcon icon={faTiktok} className="h-5 w-5"/>
+                                <TiktokIcon className="h-5 w-5"/>
                             </Link>
                             <Link href="https://www.youtube.com/channel/UCFT7egJfWIZjk6IxAapYuqg" target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-primary transition-colors" aria-label="YouTube">
-                                <FontAwesomeIcon icon={faYoutube} className="h-5 w-5"/>
+                                <YoutubeIcon className="h-5 w-5"/>
                             </Link>
                         </div>
                     </div>

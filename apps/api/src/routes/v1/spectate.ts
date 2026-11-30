@@ -8,6 +8,7 @@ import {neutralizeHtml} from '../../lib/sanitize.js';
 import {presenceDefaultDeps} from './presence.js';
 import type {PlanningEvent} from '../../lib/presence.js';
 import {isOpenRequest, requestRefusal, ticketReference, type SpectateRow} from '../../lib/spectate.js';
+import {pushSpectateApproved, pushSpectateRequested} from '../../lib/push.js';
 
 /**
  * "Observer une écoute": volunteers in training ask from the permanence's channel; a manager
@@ -35,6 +36,8 @@ export interface SpectateDeps {
     userName: (userId: string) => Promise<string | null>;
     saveInternalNote: (ticket: {id: number; channelId: string}, userId: string, content: string) => Promise<{id: number; createdAt: Date}>;
     notify: (room: string | null, event: string, data: unknown, audience?: 'staff') => Promise<void>;
+    /** Phones: the managers on duty for a request, the trainee once approved */
+    push?: {requested: (name: string) => void; approved: (userId: string, reference: string, channelId: string) => void};
 }
 
 const requestSelect = {
@@ -60,6 +63,7 @@ const ticketSelect = {
 } as const;
 
 export const spectateDefaultDeps: SpectateDeps = {
+    push: {requested: pushSpectateRequested, approved: pushSpectateApproved},
     authenticate,
     getPermissions: getUserPermissions,
     currentPermanence: presenceDefaultDeps.currentPermanence,
@@ -202,6 +206,7 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
         if (refusal) return reply.status(409).send({error: refusal});
         await deps.create(permanence!.id, me.userId);
         await changed();
+        deps.push?.requested((await deps.userName(me.userId)) ?? 'Un·e bénévole');
         return reply.send({success: true});
     });
 
@@ -227,6 +232,7 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
         const manager = (await deps.userName(me.userId)) ?? 'un responsable';
         await changed(ticket.channelId);
         await note(ticket, me.userId, `${request.userName} (bénévole en formation) observe cette écoute en lecture seule, avec l'accord de ${manager}.`);
+        deps.push?.approved(request.userId, ticketReference(ticket.id), ticket.channelId);
         return reply.send({success: true});
     });
 

@@ -11,6 +11,8 @@ import {DISCORD_ID, DiscordProfileError, downloadAvatar, fetchDiscordProfile} fr
 import {syncTeamPerson} from '../../lib/teamDiscordSync.js';
 import {DISCORD_BOT_SETTING_KEY} from '../../lib/discordBotSettings.js';
 import {withOtherCategory} from '../../lib/ticketCategories.js';
+import {parseQuickReplies, QUICK_REPLIES_KEY} from '../../lib/quickReplies.js';
+import {forgetWidgetSwitch, WIDGET_ENABLED_KEY} from '../../lib/widgetSwitch.js';
 
 /** Authenticated user holding `permission` (admin.sudo and the owner hold every permission). */
 async function requirePermission(req: any, reply: any, permission: string) {
@@ -47,6 +49,14 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         return reply.send({categories: withOtherCategory(categories)});
     });
 
+    // Quick replies for écoutes: any signed-in member (they are not confidential)
+    app.get('/v1/settings/quick-replies', async (req, reply) => {
+        const userId = await authenticate(req);
+        if (!userId) return reply.status(401).send('unauthorized');
+        const setting = await prisma.settings.findUnique({where: {key: QUICK_REPLIES_KEY}});
+        return reply.send({replies: parseQuickReplies(setting?.value)});
+    });
+
     app.get('/v1/admin/settings', async (req, reply) => {
         const admin = await requirePermission(req, reply, 'settings.manage');
         if (!admin) return;
@@ -80,6 +90,11 @@ export async function registerAdminRoutes(app: FastifyInstance) {
                 create: {key, value}
             });
 
+            if (key === WIDGET_ENABLED_KEY) {
+                forgetWidgetSwitch();
+                // Switched off: visitors' realtime connections close too, not only the API routes
+                if (value === 'false') await broadcast(null, 'widgetDisabled', {}, {audience: 'guests'});
+            }
             return reply.send({setting});
         } catch (e) {
             console.error("[Settings] Failed to upsert setting in API:", e);
@@ -101,8 +116,9 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         const admin = await requirePermission(req, reply, 'newsletters.manage');
         if (!admin) return;
 
-        const {email} = req.body as { email: string };
-        if (!email) return reply.status(400).send('email is required');
+        const parsed = z.object({email: z.string().trim().toLowerCase().email().max(254)}).safeParse(req.body ?? {});
+        if (!parsed.success) return reply.status(400).send('a valid email is required');
+        const {email} = parsed.data;
 
         try {
             const subscriber = await prisma.newsletterSubscriber.upsert({
@@ -233,10 +249,13 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         return reply.send({people});
     });
 
-    app.post('/v1/admin/team/people', {bodyLimit: 6 * 1024 * 1024}, async (req, reply) => {
-        const admin = await requirePermission(req, reply, 'settings.manage');
-        if (!admin) return;
-
+    app.post('/v1/admin/team/people', {
+        bodyLimit: 6 * 1024 * 1024,
+        // The caller is checked from the headers before a photo of up to 6 MiB is read
+        onRequest: async (req, reply) => {
+            if (!await requirePermission(req, reply, 'settings.manage')) return reply;
+        },
+    }, async (req, reply) => {
         const {id, name, image, bio, syncName, syncImage} = req.body as {
             id?: string,
             name: string,
@@ -509,24 +528,32 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         // 4. Time-series data
         const timeSeries: Record<string, { date: string, volume: number, duration: number, volunteer: number }> = {};
 
-        // Helper to get group key
+        // Group key, in the server's local time throughout. The day used to come from toISOString
+        // (UTC) while the points started at local midnight: away from UTC, every day and week moved
+        // by one and the last day's écoutes were left out
+        const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const getGroupKey = (date: Date) => {
             if (interval === 'month') {
                 return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`;
             } else if (interval === 'week') {
-                const d = new Date(date);
-                const day = d.getDay();
-                const diff = d.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday
-                const firstDay = new Date(d.setDate(diff));
-                return firstDay.toISOString().split('T')[0];
+                const day = date.getDay();
+                // Monday of that week (Sunday belongs to the week before)
+                return dayKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() - day + (day === 0 ? -6 : 1)));
             }
-            return date.toISOString().split('T')[0];
+            return dayKey(date);
         };
 
         // Initialize points
         const current = new Date(startDate);
         // Reset to start of day
         current.setHours(0, 0, 0, 0);
+        // From the start of its week or month: stepping from the 31st skipped February, and from
+        // mid-week the last week was never created, so its écoutes were left out
+        if (interval === 'month') current.setDate(1);
+        else if (interval === 'week') {
+            const day = current.getDay();
+            current.setDate(current.getDate() - day + (day === 0 ? -6 : 1));
+        }
 
         while (current <= endDate) {
             const key = getGroupKey(current);

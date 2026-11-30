@@ -22,6 +22,7 @@ import {apiFetch} from "@/lib/api";
 import {Loader2, Lock, Plus, Trash2} from "lucide-react";
 import {TeamSettings} from "@/components/admin/team-settings";
 import {DiscordBotSetup} from "@/components/admin/discord-bot-setup";
+import {QuickRepliesSettings} from "@/components/admin/quick-replies-settings";
 
 /** "Autres" is always offered in transmissions (added by the API): not a category to manage. */
 const isOtherCategory = (c: string) => ["autre", "autres"].includes(c.trim().toLowerCase());
@@ -273,6 +274,7 @@ export default function AdminSettingsView({initialSettings, roles, canManageNews
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                    aria-label={`Supprimer la catégorie ${category}`}
                                     onClick={() => handleRemoveCategory(category)}
                                     disabled={loading}
                                 >
@@ -290,6 +292,8 @@ export default function AdminSettingsView({initialSettings, roles, canManageNews
                     </div>
                 </CardContent>
             </Card>
+
+            <QuickRepliesSettings/>
 
             <Card>
                 <CardHeader>
@@ -367,6 +371,7 @@ export default function AdminSettingsView({initialSettings, roles, canManageNews
                                     variant="outline"
                                     size="icon"
                                     className="text-destructive border-destructive/20 hover:bg-destructive/10 hover:border-destructive/30 shrink-0"
+                                    aria-label={`Supprimer le créneau ${index + 1}`}
                                     onClick={() => handleRemoveSlot(index)}
                                     disabled={loading}
                                 >
@@ -444,6 +449,7 @@ export default function AdminSettingsView({initialSettings, roles, canManageNews
                                                     variant="ghost"
                                                     size="icon"
                                                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                                    aria-label={`Désinscrire ${subscriber.email}`}
                                                     onClick={() => handleRemoveSubscriber(subscriber.id)}
                                                     disabled={loading}
                                                 >

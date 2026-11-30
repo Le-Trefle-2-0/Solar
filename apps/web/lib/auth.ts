@@ -19,6 +19,7 @@ import {userAdditionalFields} from "./security/userFields";
 import {APIError} from "better-auth/api";
 import {allowResetEmail} from "./security/resetEmailLimit";
 import {escapeHtml} from "./security/escape";
+import {TRUSTED_PROXIES} from "./security/clientAddress";
 
 /** A profile photo (data URL) of about 300 KB at most; the WebSocket service drops larger ones. */
 const MAX_AVATAR_LENGTH = 400_000;
@@ -26,6 +27,7 @@ const MAX_AVATAR_LENGTH = 400_000;
 /** Same key as OWNER_SETTING_KEY in lib/userPermissions.ts and the API. */
 const OWNER_SETTING_KEY = "owner_user_id";
 import {passkey} from "@better-auth/passkey";
+import {expo} from "@better-auth/expo";
 
 // No sign-in by e-mail code: the app never offered it, and it bypassed the second factor and
 // could send codes to any address (#251, #252).
@@ -58,8 +60,13 @@ const pluginList: any[] = [
             definePayload: ({user, session}) => ({...user, sid: session.id}),
         },
     }),
-    bearer(),
+    // The app signs in with cookies only: a session token sent as "Authorization: Bearer", and
+    // the set-auth-token response header, only when explicitly enabled
+    ...(process.env.AUTH_BEARER_TOKENS === "true" ? [bearer()] : []),
     passkey(),
+    // The mobile app (apps/mobile): signs in from its own scheme, keeps the session in the
+    // device's keychain and sends it as a cookie header
+    expo(),
 ];
 
 // The OpenAPI reference loads a third-party script: development only (#282)
@@ -72,7 +79,9 @@ if (!process.env.BETTER_AUTH_URL && !process.env.NEXT_PUBLIC_APP_URL) {
     console.warn("[auth] BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL not set, falling back to http://localhost:3000");
 }
 const DEFAULT_DEV_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"];
-const TRUSTED_ORIGINS = Array.from(new Set(IS_DEV ? [APP_URL, ...DEFAULT_DEV_ORIGINS] : [APP_URL]));
+/** The mobile app's scheme (apps/mobile/app.json), the origin its requests carry. */
+const MOBILE_ORIGIN = "solar://";
+const TRUSTED_ORIGINS = Array.from(new Set(IS_DEV ? [APP_URL, ...DEFAULT_DEV_ORIGINS, MOBILE_ORIGIN] : [APP_URL, MOBILE_ORIGIN]));
 
 export const auth = betterAuth({
     // Allow non-secure http origin in development and make origins explicit
@@ -81,10 +90,15 @@ export const auth = betterAuth({
     advanced: {
         // Disable secure cookies on http during development so OAuth works on localhost
         useSecureCookies: !IS_DEV,
-        trustProxy: true,
+        // Rate limits per client: X-Forwarded-For is read from the right, past our proxies.
+        // Without this, any request with two addresses in it fell into one bucket shared by
+        // everyone, which a single client could exhaust to block every sign-in.
+        ipAddress: {trustedProxies: TRUSTED_PROXIES},
     },
     user: {
         additionalFields: userAdditionalFields,
+        // From the settings page: the new address is confirmed through a link sent to it
+        changeEmail: {enabled: true},
     },
     database: prismaAdapter(prisma, {
         provider: "mysql", // or "mysql", "postgresql", ...etc
@@ -135,6 +149,37 @@ export const auth = betterAuth({
         // A new password closes every open session, including the one that may have leaked (#276)
         revokeSessionsOnPasswordReset: true,
     },
+    // Only used to confirm a new address from the settings page: the link goes to the new
+    // address, and the e-mail changes once it is opened. Nothing is sent at sign-up.
+    emailVerification: {
+        sendOnSignUp: false,
+        autoSignInAfterVerification: false,
+        async sendVerificationEmail({user, url}) {
+            // A few per address and per hour, like the reset e-mails (#252)
+            if (!allowResetEmail(`verify:${user.email}`)) {
+                console.warn("[auth] verification e-mail skipped: too many requests for this address");
+                return;
+            }
+            const content = `
+                <p>Bonjour ${escapeHtml(user.name || "")},</p>
+                <p>Vous avez demandé à utiliser cette adresse pour votre compte Le Trèfle 2.0.</p>
+                <p>Cliquez sur le bouton ci-dessous pour la confirmer :</p>
+                <div style="text-align: center; margin: 30px 0;">
+                    <a href="${url}" class="button" style="color: white !important;">Confirmer cette adresse</a>
+                </div>
+                <p>Ce lien expirera bientôt.</p>
+                <p>Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail : rien ne changera.</p>
+            `;
+            const {html} = renderEmailTemplate({title: "Confirmation de votre nouvelle adresse", content});
+            const {error} = await getResendClient().emails.send({
+                from: "Le Trèfle 2.0 <noreply@solar.letrefle.org>",
+                to: user.email,
+                subject: "Le Trèfle 2.0 - Confirmation de votre nouvelle adresse e-mail",
+                html,
+            });
+            if (error) console.error("[auth] Resend error sending verification e-mail:", error);
+        },
+    },
     // Better Auth's limiter (in memory: one web instance). Server-side auth.api calls are not
     // counted, so password changes go through the client endpoints (#252).
     rateLimit: {
@@ -146,6 +191,7 @@ export const auth = betterAuth({
             "/sign-in/username": {window: 60, max: 5},
             "/change-password": {window: 300, max: 5},
             "/request-password-reset": {window: 300, max: 3},
+            "/change-email": {window: 300, max: 3},
             "/reset-password": {window: 300, max: 5},
             "/two-factor/verify-totp": {window: 60, max: 5},
             "/two-factor/verify-backup-code": {window: 60, max: 5},
@@ -160,6 +206,27 @@ export const auth = betterAuth({
             const endpoint = (context as any)?.path || "";
             if (endpoint.startsWith("/admin/") || path.includes("/api/auth/admin/")) {
                 throw new APIError("FORBIDDEN", {message: "Not available"});
+            }
+            // Plugin endpoints no screen of the app calls stay closed unless explicitly enabled:
+            // API keys (the bot's key is made by the API itself), sign-in by username,
+            // organizations. Checked on the matched endpoint, before its body is validated.
+            if ((endpoint.startsWith("/api-key/") && process.env.AUTH_API_KEY_ENDPOINTS !== "true")
+                || ((endpoint === "/sign-in/username" || endpoint === "/is-username-available")
+                    && process.env.AUTH_USERNAME_SIGN_IN !== "true")
+                || (endpoint.startsWith("/organization/") && process.env.AUTH_ORGANIZATIONS !== "true")) {
+                throw new APIError("NOT_FOUND", {message: "Not available"});
+            }
+            // Verification e-mails only follow a change of address from the settings page: nobody
+            // may ask for one directly (it would send e-mails to any unverified account)
+            if (endpoint === "/send-verification-email") {
+                throw new APIError("NOT_FOUND", {message: "Not available"});
+            }
+            // Without e-mail verification configured, no verification link is ever sent: its
+            // tokens are not parsed at all until it is (emailVerification or user.changeEmail)
+            const authOptions = (context as any)?.context?.options;
+            if (endpoint === "/verify-email" && !authOptions?.emailVerification?.sendVerificationEmail
+                && !authOptions?.user?.changeEmail?.enabled) {
+                throw new APIError("NOT_FOUND", {message: "Not available"});
             }
             // Profile fields: bounded, an avatar is a small image (#262)
             if (endpoint === "/update-user") {

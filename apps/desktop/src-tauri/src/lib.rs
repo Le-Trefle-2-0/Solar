@@ -1,0 +1,419 @@
+//! Solar for Windows and macOS: one window on the Solar web app, plus what a browser tab cannot
+//! do (a tray icon, staying open when closed, starting with the computer, native notifications,
+//! solar:// links).
+//!
+//! The window first shows the bundled loading page (../src), which waits for the server and then
+//! opens it. The server's pages may call only the commands build.rs grants them.
+
+use std::sync::Mutex;
+
+#[cfg(all(windows, debug_assertions))]
+mod dev_notifications;
+
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_autostart::ManagerExt as _;
+use tauri_plugin_deep_link::DeepLinkExt;
+#[cfg(not(all(windows, debug_assertions)))]
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
+
+/// The Solar server: http://localhost:3000 in debug builds, production in release ones (build.rs).
+pub const SERVER_URL: &str = env!("SOLAR_SERVER_URL");
+
+const MAIN: &str = "main";
+/// Passed when the computer starts the app: it then waits in the tray, without a window.
+const MINIMIZED_ARG: &str = "--minimized";
+/// The page opened once the server answers, unless a solar:// link asked for another.
+const HOME: &str = "/app";
+/// Sites the window may itself go to: Discord's sign-in, which comes back to Solar.
+const SIGN_IN_HOSTS: &[&str] = &["discord.com"];
+/// Marks that the "Solar keeps running" notice was shown once.
+const TRAY_HINT_FILE: &str = "tray-hint-shown";
+
+/// Links followed inside the window must stay on Solar: every other site opens in the browser.
+/// Runs in every page, before the page's own scripts.
+const EXTERNAL_LINKS_SCRIPT: &str = r#"
+(function () {
+  if (window.__solarExternalLinks) return;
+  window.__solarExternalLinks = true;
+  var invoke = function (cmd, args) {
+    var internals = window.__TAURI_INTERNALS__;
+    return internals ? internals.invoke(cmd, args) : Promise.reject(new Error('no ipc'));
+  };
+  var external = function (href) {
+    try {
+      var url = new URL(href, location.href);
+      var web = url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'mailto:';
+      return web && url.origin !== location.origin ? url.href : null;
+    } catch (e) {
+      return null;
+    }
+  };
+  document.addEventListener('click', function (event) {
+    var link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    var url = link && external(link.href);
+    if (!url) return;
+    event.preventDefault();
+    invoke('open_external', { url: url }).catch(function () {});
+  }, true);
+  var open = window.open;
+  window.open = function (href, target, features) {
+    var url = href ? external(String(href)) : null;
+    if (url) {
+      invoke('open_external', { url: url }).catch(function () {});
+      return null;
+    }
+    return open.call(window, href, target, features);
+  };
+})();
+"#;
+
+/// The page a solar:// link asked for before the window was ready.
+struct StartPath(Mutex<Option<String>>);
+
+fn server() -> Url {
+    Url::parse(SERVER_URL).expect("SOLAR_SERVER_URL is checked by build.rs")
+}
+
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port_or_known_default() == b.port_or_known_default()
+}
+
+/// Where the bundled loading page is served from: tauri://localhost (macOS) or
+/// http://tauri.localhost (Windows) once packaged; during `tauri dev`, the CLI's own development
+/// server (http://127.0.0.1:1430), which it passes as devUrl.
+fn bundled_origin(app: &AppHandle) -> Url {
+    if cfg!(debug_assertions) {
+        if let Some(dev) = app.config().build.dev_url.clone() {
+            return dev;
+        }
+    }
+    let packaged = if cfg!(windows) { "http://tauri.localhost/" } else { "tauri://localhost/" };
+    Url::parse(packaged).expect("valid URL")
+}
+
+fn is_bundled(url: &Url, origin: &Url) -> bool {
+    same_origin(url, origin)
+}
+
+fn bundled_page(origin: &Url) -> Url {
+    origin.join("index.html").expect("valid URL")
+}
+
+/// A page of the app (/app…) from a solar:// link: solar://app/ticket/x → /app/ticket/x.
+fn app_path(link: &Url) -> Option<String> {
+    if link.scheme() != "solar" {
+        return None;
+    }
+    let path = format!("/{}{}", link.host_str().unwrap_or_default(), link.path());
+    let path = path.trim_end_matches('/');
+    let path = if path.is_empty() { HOME } else { path };
+    let safe = (path == HOME || path.starts_with("/app/")) && !path.contains("//") && !path.contains("..");
+    safe.then(|| match link.query() {
+        Some(query) => format!("{path}?{query}"),
+        None => path.to_string(),
+    })
+}
+
+fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(MAIN)
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = main_window(app) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn open_link(app: &AppHandle, link: &Url) {
+    let Some(path) = app_path(link) else { return };
+    match (main_window(app), server().join(&path)) {
+        (Some(window), Ok(url)) if window.url().map(|u| same_origin(&u, &server())).unwrap_or(false) => {
+            let _ = window.navigate(url);
+        }
+        // Still on the loading page: it opens this page once the server answers
+        _ => *app.state::<StartPath>().0.lock().unwrap() = Some(path),
+    }
+    show_main(app);
+}
+
+/// The first time the window is closed, says that Solar keeps running in the tray.
+fn tray_hint_once(app: &AppHandle) {
+    let Ok(dir) = app.path().app_config_dir() else { return };
+    let marker = dir.join(TRAY_HINT_FILE);
+    if marker.exists() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(&marker, b"");
+    let place = if cfg!(target_os = "macos") { "la barre des menus" } else { "la zone de notification" };
+    let _ = show_notification(
+        app,
+        "Solar reste ouvert",
+        &format!("Solar continue en arrière-plan pour vous prévenir. Retrouvez-le dans {place}."),
+    );
+}
+
+/// A native notification, signed "Solar" with the logo (see dev_notifications for Windows builds
+/// run from target\debug).
+fn show_notification(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
+    #[cfg(all(windows, debug_assertions))]
+    {
+        let _ = app;
+        dev_notifications::show(title, body)
+    }
+    #[cfg(not(all(windows, debug_assertions)))]
+    {
+        app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
+    }
+}
+
+// ---- Commands (build.rs lists which page may call which) ----
+
+#[tauri::command]
+fn server_url() -> String {
+    SERVER_URL.to_string()
+}
+
+#[tauri::command]
+fn start_path(state: tauri::State<'_, StartPath>) -> String {
+    state.0.lock().unwrap().take().unwrap_or_else(|| HOME.to_string())
+}
+
+/// Whether the volunteer is looking at the app: shown, not minimized, and in front. Each answer
+/// comes from the operating system; the page's own focus does not change when the window is
+/// minimized or behind another one.
+#[tauri::command]
+fn window_active(app: AppHandle) -> Result<bool, String> {
+    let window = main_window(&app).ok_or("no main window")?;
+    let visible = window.is_visible().map_err(|e| e.to_string())?;
+    let minimized = window.is_minimized().map_err(|e| e.to_string())?;
+    let focused = window.is_focused().map_err(|e| e.to_string())?;
+    Ok(visible && !minimized && focused)
+}
+
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    let title: String = title.chars().take(100).collect();
+    let body: String = body.chars().take(300).collect();
+    show_notification(&app, &title, &body)
+}
+
+#[tauri::command]
+fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    let url = Url::parse(&url).map_err(|e| e.to_string())?;
+    if !matches!(url.scheme(), "http" | "https" | "mailto") {
+        return Err("only web and e-mail links open outside".into());
+    }
+    app.opener().open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn autostart_enabled(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let launcher = app.autolaunch();
+    if enabled { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+// ---- Setup ----
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Ouvrir Solar", true, None::<&str>)?;
+    let reload = MenuItem::with_id(app, "reload", "Recharger", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quitter Solar", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&open, &reload, &separator, &quit])?;
+
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Solar")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "reload" => {
+                // Back to the loading page, which also recovers from a lost connection
+                if let Some(window) = main_window(app) {
+                    let _ = window.navigate(bundled_page(&bundled_origin(app)));
+                }
+                show_main(app);
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let handle = app.clone();
+    let server = server();
+    let bundled = bundled_origin(app);
+    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+        .title("Solar")
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(900.0, 600.0)
+        .visible(false)
+        .initialization_script(EXTERNAL_LINKS_SCRIPT)
+        .on_navigation(move |url| {
+            let signing_in = url.scheme() == "https"
+                && url.host_str().is_some_and(|h| SIGN_IN_HOSTS.iter().any(|s| h == *s || h.ends_with(&format!(".{s}"))));
+            if is_bundled(url, &bundled) || same_origin(url, &server) || signing_in || matches!(url.scheme(), "about" | "blob") {
+                return true;
+            }
+            // Any other site opens in the volunteer's browser
+            if matches!(url.scheme(), "http" | "https" | "mailto") {
+                let _ = handle.opener().open_url(url.as_str(), None::<&str>);
+            }
+            false
+        })
+        .build()
+}
+
+pub fn run() {
+    let app = tauri::Builder::default()
+        // First: a second launch (or a solar:// link) focuses the running app instead
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            // On macOS, a Launch Agent (the builder's default)
+            tauri_plugin_autostart::Builder::new().args([MINIMIZED_ARG]).build(),
+        )
+        // Size and position come back; whether it is shown is decided below
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::all().difference(StateFlags::VISIBLE))
+                .build(),
+        )
+        .manage(StartPath(Mutex::new(None)))
+        .invoke_handler(tauri::generate_handler![
+            server_url,
+            start_path,
+            window_active,
+            notify,
+            open_external,
+            autostart_enabled,
+            set_autostart,
+            app_version
+        ])
+        .on_window_event(|window, event| {
+            // Closing the window keeps Solar running in the tray, to keep notifying
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == MAIN {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    tray_hint_once(window.app_handle());
+                }
+            }
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+
+            // Development on Windows: notifications signed "Solar", not "Windows PowerShell"
+            #[cfg(all(windows, debug_assertions))]
+            if let Err(e) = dev_notifications::register() {
+                eprintln!("[solar] notification identity not registered: {e}");
+            }
+
+            // solar:// links: registered by the installer; by hand in development
+            #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
+            let _ = app.deep_link().register_all();
+            if let Ok(Some(links)) = app.deep_link().get_current() {
+                if let Some(path) = links.iter().find_map(app_path) {
+                    *app.state::<StartPath>().0.lock().unwrap() = Some(path);
+                }
+            }
+            let links_handle = handle.clone();
+            app.deep_link().on_open_url(move |event| {
+                if let Some(link) = event.urls().first() {
+                    open_link(&links_handle, link);
+                }
+            });
+
+            build_tray(&handle)?;
+            let window = build_window(&handle)?;
+            if !std::env::args().any(|a| a == MINIMIZED_ARG) {
+                window.show()?;
+                window.set_focus()?;
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Solar");
+
+    app.run(|_app, _event| {
+        // macOS: clicking the Dock icon brings the hidden window back
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = _event {
+            show_main(_app);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn link(s: &str) -> Option<String> {
+        app_path(&Url::parse(s).unwrap())
+    }
+
+    #[test]
+    fn solar_links_open_app_pages_only() {
+        assert_eq!(link("solar://app"), Some("/app".into()));
+        assert_eq!(link("solar://app/"), Some("/app".into()));
+        assert_eq!(link("solar://app/ticket/ticket-12"), Some("/app/ticket/ticket-12".into()));
+        assert_eq!(link("solar://app/settings?tab=notifications"), Some("/app/settings?tab=notifications".into()));
+        assert_eq!(link("solar://admin"), None);
+        assert_eq!(link("solar://application"), None);
+        assert_eq!(link("solar://app/..%2F..%2Fapi"), None);
+        assert_eq!(link("https://app/ticket"), None);
+    }
+
+    #[test]
+    fn same_origin_compares_scheme_host_and_port() {
+        let a = Url::parse("https://solar.example.org/app").unwrap();
+        assert!(same_origin(&a, &Url::parse("https://solar.example.org/x").unwrap()));
+        assert!(same_origin(&a, &Url::parse("https://solar.example.org:443/").unwrap()));
+        assert!(!same_origin(&a, &Url::parse("http://solar.example.org/").unwrap()));
+        assert!(!same_origin(&a, &Url::parse("https://solar.example.org.evil.com/").unwrap()));
+        assert!(!same_origin(&a, &Url::parse("https://solar.example.org:8443/").unwrap()));
+    }
+
+    #[test]
+    fn bundled_page_is_recognised() {
+        for origin in ["http://tauri.localhost/", "tauri://localhost/", "http://127.0.0.1:1430/"] {
+            let origin = Url::parse(origin).unwrap();
+            assert!(is_bundled(&bundled_page(&origin), &origin), "{origin}");
+        }
+        let windows = Url::parse("http://tauri.localhost/").unwrap();
+        assert!(!is_bundled(&Url::parse("http://tauri.localhost.evil.com/").unwrap(), &windows));
+        let dev = Url::parse("http://127.0.0.1:1430/").unwrap();
+        assert!(!is_bundled(&Url::parse("http://127.0.0.1:3000/app").unwrap(), &dev));
+    }
+}

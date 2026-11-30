@@ -63,6 +63,7 @@ apps/api/dist/
 /apps/voice/node_modules/
 /apps/api/node_modules/
 /apps/web/node_modules/
+/apps/bot/node_modules/
 /.idea/*
 /.ai/mcp/mcp.json
 

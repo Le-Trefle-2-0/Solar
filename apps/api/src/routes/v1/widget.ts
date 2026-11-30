@@ -12,15 +12,23 @@ import {endVoiceCall} from '../../lib/voiceControl.js';
 import {isTicketWritable} from '../../lib/ticketWrites.js';
 import {isSameSiteRequest} from '../../lib/requestOrigin.js';
 import {isWidgetEnabled, isWidgetRoute, widgetOffResponse} from '../../lib/widgetSwitch.js';
+import {pushTicketMessage, pushTicketOpened} from '../../lib/push.js';
 
 const WIDGET_COOKIES = ['widget_channel', 'widget_uid', 'widget_exp', 'widget_sig', 'widget_public'];
+
+/**
+ * The visitor's session cookies travel only over HTTPS whenever the site is served over HTTPS,
+ * even when the API was started without NODE_ENV=production (npm run start:all, pm2).
+ */
+const secureCookies = () => process.env.NODE_ENV === 'production'
+    || [process.env.BETTER_AUTH_URL, process.env.NEXT_PUBLIC_APP_URL].some(url => url?.startsWith('https://'));
 
 function setWidgetCookie(reply: any, name: string, value: string, maxAgeSec = 60 * 60 * 24) {
     reply.setCookie(name, value, {
         path: '/',
         maxAge: maxAgeSec,
         sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
+        secure: secureCookies(),
         httpOnly: true, // The client gets its WS credentials from the response body
     });
 }
@@ -31,7 +39,7 @@ function clearWidgetCookies(reply: any) {
             path: '/',
             maxAge: 0,
             sameSite: 'lax',
-            secure: process.env.NODE_ENV === 'production',
+            secure: secureCookies(),
         });
     });
 }
@@ -99,7 +107,7 @@ export async function registerWidgetRoutes(app: FastifyInstance, deps: WidgetDep
             // New écoutes only while a permanence is running (an open écoute can still be resumed above)
             const availability = await getPermanenceStatus();
             if (!availability.open) {
-                return reply.status(403).send({success: false, error: 'permanence_closed', nextOpening: availability.nextOpening});
+                return reply.status(403).send({success: false, error: 'permanence_closed', nextOpening: availability.nextOpening, ...(availability.paused ? {paused: true} : {})});
             }
 
             const syntheticId = `web:${crypto.randomUUID()}`;
@@ -147,6 +155,9 @@ export async function registerWidgetRoutes(app: FastifyInstance, deps: WidgetDep
             setWidgetCookie(reply, 'widget_public', '1');
 
             await broadcast(null, 'updateRequest', {channelId});
+            // A new écoute waits for a volunteer: the desktop app tells those who may assign it
+            await broadcast(null, 'ticketOpened', {ticketId: updatedTicket.id, channelId});
+            pushTicketOpened(updatedTicket.id, channelId);
 
             return reply.send({
                 success: true,
@@ -344,6 +355,7 @@ export async function registerWidgetRoutes(app: FastifyInstance, deps: WidgetDep
             };
 
             await broadcast(channelId, 'message', messageData);
+            pushTicketMessage(channelId, null);
 
             return reply.send({success: true, message: messageData});
         } catch (e) {

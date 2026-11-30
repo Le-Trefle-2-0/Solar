@@ -17,6 +17,8 @@ export interface PresenceDeps {
     authenticate: (req: any) => Promise<string | null | undefined>;
     getPermissions: (userId: string) => Promise<string[]>;
     currentPermanence: (now: Date) => Promise<PlanningEvent | null>;
+    /** The permanence whose channel the app shows: running, else ended within two hours, else the next one. */
+    chatPermanence?: (now: Date) => Promise<PlanningEvent | null>;
     /** Present now (joined, not left), first arrived first. */
     presences: (eventId: string) => Promise<{userId: string; joinedAt: Date}[]>;
     join: (eventId: string, userId: string) => Promise<void>;
@@ -36,6 +38,13 @@ export const presenceDefaultDeps: PresenceDeps = {
         where: {end: {gt: now}, start: {lte: new Date(now.getTime() + JOIN_EARLY_MINUTES * 60_000)}},
         select: {id: true, title: true, start: true, end: true, channelID: true},
     }), now),
+    chatPermanence: async (now) => {
+        const select = {id: true, title: true, start: true, end: true, channelID: true} as const;
+        // Same choice as the website's chat page
+        return await prisma.event.findFirst({where: {start: {lte: now}, end: {gte: now}}, orderBy: {start: 'asc'}, select})
+            ?? await prisma.event.findFirst({where: {end: {lte: now, gte: new Date(now.getTime() - CHAT_AFTER_END_MS)}}, orderBy: {end: 'desc'}, select})
+            ?? await prisma.event.findFirst({where: {start: {gt: now}}, orderBy: {start: 'asc'}, select});
+    },
     presences: (eventId) => prisma.permanencePresence.findMany({
         where: {eventId, leftAt: null},
         orderBy: {joinedAt: 'asc'},
@@ -64,6 +73,9 @@ export const presenceDefaultDeps: PresenceDeps = {
 };
 
 const reference = (id: number) => String(id).padStart(5, '0');
+
+/** A permanence's channel stays the one shown for two hours after it ends. */
+const CHAT_AFTER_END_MS = 2 * 60 * 60 * 1000;
 
 export async function registerPresenceRoutes(app: FastifyInstance, deps: PresenceDeps = presenceDefaultDeps) {
     async function actor(req: any, reply: any) {
@@ -122,6 +134,20 @@ export async function registerPresenceRoutes(app: FastifyInstance, deps: Presenc
             }),
         };
         return reply.send(body);
+    });
+
+    // GET /v1/permanence/chat: the permanence whose channel the mobile app's Permanence tab shows
+    // (its channel is open to every signed-in member)
+    app.get('/v1/permanence/chat', async (req, reply) => {
+        const me = await actor(req, reply);
+        if (!me) return;
+        const now = new Date();
+        const p = await (deps.chatPermanence ?? presenceDefaultDeps.chatPermanence!)(now);
+        if (!p) return reply.send({permanence: null});
+        const state = p.start.getTime() > now.getTime() ? 'upcoming' : p.end.getTime() < now.getTime() ? 'ended' : 'current';
+        return reply.send({
+            permanence: {id: p.id, title: p.title, channelId: p.channelID, start: p.start.toISOString(), end: p.end.toISOString(), state},
+        });
     });
 
     app.post('/v1/permanence/join', async (req, reply) => {

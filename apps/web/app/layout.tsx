@@ -4,15 +4,13 @@ import type {ReactNode} from "react"
 
 import "./globals.css"
 
-import {config} from '@fortawesome/fontawesome-svg-core'
-import '@fortawesome/fontawesome-svg-core/styles.css'
 import {Providers} from "./providers"
 import {constructMetadata} from "@/lib/metadata"
 import ChatWidget from "@/components/chat-widget";
 import prisma from "@/lib/prisma";
 import CounterDevTracker from "@/components/counter-dev-tracker";
+import {SkipLink} from "@/components/skip-link";
 
-config.autoAddCss = false
 
 const geistSans = Geist({
     variable: "--font-geist-sans",
@@ -58,10 +56,11 @@ export default async function RootLayout({
     }
 
     return (
-        <html lang="en" suppressHydrationWarning>
+        <html lang="fr" suppressHydrationWarning>
         <head />
         <body className={`${geistSans.variable} ${geistMono.variable} ${barlowCondensed.variable} antialiased`}
               suppressHydrationWarning>
+        <SkipLink/>
         <Providers>
             <CounterDevTracker />
             <div className="flex min-h-svh flex-col">

@@ -49,12 +49,27 @@ const SlotTargetSchema = z.object({
     adminBypass: z.boolean().optional(),
 });
 
+/** One of my registrations, for a permanence that is not over. */
+export interface MyRegistration {
+    id: string;
+    eventId: string;
+    roleSlotId: string;
+    status: string;
+}
+
 export interface EventsDeps {
     authenticate: (req: FastifyRequest) => Promise<string | null | undefined>;
     getActor: (userId: string) => Promise<PlanningActor | null>;
+    myRegistrations?: (userId: string, notEndedAt: Date) => Promise<MyRegistration[]>;
 }
 
-const defaultDeps: EventsDeps = {authenticate, getActor};
+const findMyRegistrations = async (userId: string, notEndedAt: Date): Promise<MyRegistration[]> =>
+    (await prisma.eventRegistration.findMany({
+        where: {userId, roleSlot: {event: {end: {gte: notEndedAt}}}},
+        select: {id: true, roleSlotId: true, status: true, roleSlot: {select: {eventId: true}}},
+    })).map(r => ({id: r.id, eventId: r.roleSlot.eventId, roleSlotId: r.roleSlotId, status: r.status}));
+
+const defaultDeps: EventsDeps = {authenticate, getActor, myRegistrations: findMyRegistrations};
 
 export async function registerEventsRoutes(app: FastifyInstance, deps: EventsDeps = defaultDeps) {
     /** The signed-in person with their roles and permissions, or null once a 401 is sent. */
@@ -99,6 +114,19 @@ export async function registerEventsRoutes(app: FastifyInstance, deps: EventsDep
             slots = [];
         }
         return reply.send({success: true, slots: Array.isArray(slots) ? slots : []});
+    });
+
+    // GET /v1/events/registrations/mine: my registrations to permanences not over yet, so the
+    // planning list can mark them without loading each permanence (mobile app)
+    app.get('/v1/events/registrations/mine', async (req, reply) => {
+        const actor = await actorOf(req, reply);
+        if (!actor) return;
+        try {
+            const registrations = await (deps.myRegistrations ?? findMyRegistrations)(actor.id, new Date());
+            return reply.send({success: true, registrations});
+        } catch (err) {
+            return fail(req, reply, err);
+        }
     });
 
     app.get('/v1/events', async (req, reply) => {

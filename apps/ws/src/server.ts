@@ -32,8 +32,17 @@ export interface WsDeps {
     /** Null when the account may not connect, or its Better Auth session `sid` was closed (#276). */
     getSession: (userId: string, sid: unknown) => Promise<WsSession | null>;
     getChannelAccess: (userId: string, channelId: string) => Promise<{read: boolean; write: boolean}>;
+    /**
+     * The message `id` this user saved in the channel a moment ago, while its écoute is open:
+     * only stored messages are relayed, with their stored content. Null: nothing is relayed.
+     */
+    getStoredMessage: (userId: string, channelId: string, id: number) => Promise<{content: string; replyID: number | null} | null>;
     secrets: {guest: string; broadcast: string; internal: string};
     corsOrigin?: string;
+    /** The website widget's on/off switch (asked at each visitor connection). */
+    widgetEnabled?: () => Promise<boolean>;
+    /** Addresses of our reverse proxies, skipped from the right of X-Forwarded-For. */
+    trustedProxies?: string[];
     /** How often volunteer sockets are checked again against the API (ms). */
     sessionCheckMs?: number;
     log?: Pick<Console, 'log' | 'warn' | 'error'>;
@@ -56,6 +65,9 @@ export const MAX_DROPPED_EVENTS = 200;
 
 const ROOM_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const isChannelId = (v: unknown): v is string => typeof v === 'string' && ROOM_RE.test(v) && !RESERVED.has(v);
+
+/** Wrong API keys a client address may try per minute before key checks are refused. */
+export const MAX_KEY_FAILURES_PER_MINUTE = 10;
 
 export const MAX_MESSAGE_LENGTH = 2000;
 export const MAX_SOCKET_PAYLOAD = 256 * 1024;
@@ -87,8 +99,14 @@ export function signGuest(secret: string, channelId: string, uid: string, exp: n
     return createHmac('sha256', secret).update(`${channelId}.${uid}.${exp}`).digest('hex');
 }
 
-export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Server} {
+/** Sent between instances so each re-checks its own sockets (#249 with REDIS_URL). */
+const RECHECK_EVENT = 'solar:recheck';
+/** A room to re-check, every volunteer and bot, or every visitor to disconnect after `guests` event. */
+type Recheck = {room?: string; all?: boolean; guests?: string};
+
+export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Server; enableCluster: () => void} {
     const log = deps.log ?? console;
+    const trustedProxies = new Set((deps.trustedProxies ?? ['127.0.0.1', '::1']).map(p => p.split('/')[0]));
     const httpServer = createServer();
     const corsOrigin = deps.corsOrigin || '*';
     const io = new Server(httpServer, {
@@ -132,6 +150,29 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
     }
 
     // ---- authentication ----
+
+    /** Wrong API keys per client address in the last minute. */
+    const keyFailures = new Map<string, number[]>();
+    const keyAttemptAllowed = (address: string, now = Date.now()) =>
+        (keyFailures.get(address) ?? []).filter(t => now - t < 60_000).length < MAX_KEY_FAILURES_PER_MINUTE;
+    const recordKeyFailure = (address: string, now = Date.now()) => {
+        keyFailures.set(address, [...(keyFailures.get(address) ?? []).filter(t => now - t < 60_000), now]);
+        if (keyFailures.size > 10_000) {
+            for (const [k, times] of keyFailures) if (!times.some(t => now - t < 60_000)) keyFailures.delete(k);
+        }
+    };
+
+    /** The rightmost X-Forwarded-For hop that is not one of our proxies, else the socket's peer. */
+    function clientAddress(socket: Socket): string {
+        const forwarded = socket.handshake.headers['x-forwarded-for'];
+        const hops = (Array.isArray(forwarded) ? forwarded.join(',') : forwarded ?? '').split(',').map(s => s.trim()).filter(Boolean);
+        for (let i = hops.length - 1; i >= 0; i--) {
+            const hop = hops[i].replace(/^::ffff:/, '');
+            if (!trustedProxies.has(hop)) return hop;
+        }
+        return socket.handshake.address;
+    }
+
     io.use(async (socket, next) => {
         try {
             const auth = (socket.handshake.auth ?? {}) as Record<string, unknown>;
@@ -151,11 +192,19 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
 
             const apiKey = str(auth.token, 512);
             if (apiKey) {
+                // The API's limit on key checks does not apply to this service (it is exempt as
+                // an internal caller): wrong keys are limited here, per client address
+                const address = clientAddress(socket);
+                if (!keyAttemptAllowed(address)) {
+                    log.warn('[ws] too many wrong API keys from one address');
+                    return next(new Error('Authentication error'));
+                }
                 const bot = await deps.checkApiKey(apiKey);
                 if (bot?.userId) {
                     Object.assign(d, {kind: 'bot', botUserId: bot.userId, botKey: apiKey, access: new Map()});
                     return next();
                 }
+                recordKeyFailure(address);
             }
 
             const guest = auth.guest as Record<string, unknown> | undefined;
@@ -165,7 +214,9 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
                 const exp = typeof guest.exp === 'number' ? guest.exp : Number(guest.exp);
                 const sig = str(guest.sig, 128);
                 if (uid && channelId && Number.isFinite(exp) && exp > Date.now() && sig
-                    && safeEqual(sig, signGuest(deps.secrets.guest, channelId, uid, exp))) {
+                    && safeEqual(sig, signGuest(deps.secrets.guest, channelId, uid, exp))
+                    // Widget switched off: still-valid visitor credentials no longer connect
+                    && (!deps.widgetEnabled || await deps.widgetEnabled())) {
                     Object.assign(d, {kind: 'guest', allowedRoom: channelId, guestUid: uid});
                     return next();
                 }
@@ -282,18 +333,21 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
             ack(users);
         });
 
-        // Relay of a message already saved through the API or the web action. The author and
-        // timestamp are set here; content is checked and neutralised like in the API.
+        // Relay of a message already saved through the API or the web action. Only a stored
+        // message is relayed, with its stored content, and only while the écoute is open: the
+        // client's copy is never trusted. The author and timestamp are set here.
         on('sendMessage', async (payload, ack) => {
             if (d.kind !== 'volunteer') return ack(false);
             const room = payload?.channel?.id;
-            const content = payload?.content;
             if (!isChannelId(room) || !socket.rooms.has(room)) return ack(false);
-            if (typeof content !== 'string' || !content.length || content.length > MAX_MESSAGE_LENGTH) return ack(false);
+            const id = typeof payload?.id === 'number' && Number.isInteger(payload.id) && payload.id > 0 ? payload.id : null;
+            if (!id) return ack(false);
             if (!(await accessFor(socket, room)).write) return ack(false);
 
-            const id = typeof payload.id === 'number' && Number.isInteger(payload.id) ? payload.id : null;
-            const replyID = typeof payload.replyID === 'number' && Number.isInteger(payload.replyID) ? payload.replyID : null;
+            const stored = await deps.getStoredMessage(d.userId!, room, id);
+            if (!stored) return ack(false);
+            const {content, replyID} = stored;
+            if (!content.length || content.length > MAX_MESSAGE_LENGTH) return ack(false);
             await emitToRoom(room, 'message', {
                 id,
                 author: d.user,
@@ -390,6 +444,20 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
         }
     }
 
+    /** Several instances (Redis adapter): broadcasts reach one instance, which tells the others. */
+    let clustered = false;
+    async function runRecheck(recheck: Recheck) {
+        if (typeof recheck.guests === 'string') {
+            for (const socket of [...io.sockets.sockets.values()]) {
+                if (data(socket).kind !== 'guest') continue;
+                socket.emit(recheck.guests, {});
+                socket.disconnect(true);
+            }
+        } else if (recheck.all) await refreshAllVolunteers();
+        else if (isChannelId(recheck.room)) await recheckRoom(recheck.room);
+    }
+    io.on(RECHECK_EVENT, (recheck: Recheck) => void runRecheck(recheck ?? {}).catch(e => log.error('[ws] recheck failed', e)));
+
     // Signed out, reset password, removed account: sockets close within a few minutes even
     // without any other event (#276)
     const sessionCheck = setInterval(() => void refreshAllVolunteers(), deps.sessionCheckMs ?? 2 * 60_000);
@@ -464,7 +532,14 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
                         if (typeof event !== 'string' || !event || event.length > 64 || typeof eventData === 'undefined') {
                             return send(res, 400, 'invalid payload');
                         }
-                        if (payload.audience === 'bots') {
+                        if (payload.audience === 'guests') {
+                            // The widget was switched off: every visitor is told, then disconnected,
+                            // on every instance
+                            const recheck: Recheck = {guests: event};
+                            if (clustered) io.serverSideEmit(RECHECK_EVENT, recheck);
+                            await runRecheck(recheck);
+                            return send(res, 200, {success: true});
+                        } else if (payload.audience === 'bots') {
                             // For the bot accounts only (e.g. a voice link to forward on Discord)
                             io.to(BOTS).emit(event, eventData);
                         } else if (payload.audience === 'staff') {
@@ -485,9 +560,14 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
                         }
                         send(res, 200, {success: true});
 
-                        // Keep room membership in line with assignments and roles
-                        if (event === 'updateRequest' && isChannelId(eventData?.channelId)) await recheckRoom(eventData.channelId);
-                        if (event === 'permissionsUpdate') await refreshAllVolunteers();
+                        // Keep room membership in line with assignments and roles, on every
+                        // instance: each one can only re-check its own sockets
+                        const recheck: Recheck | null = event === 'updateRequest' && isChannelId(eventData?.channelId)
+                            ? {room: eventData.channelId} : event === 'permissionsUpdate' ? {all: true} : null;
+                        if (recheck) {
+                            if (clustered) io.serverSideEmit(RECHECK_EVENT, recheck);
+                            await runRecheck(recheck);
+                        }
                     } catch {
                         send(res, 400, 'bad json');
                     }
@@ -502,5 +582,11 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
         }
     });
 
-    return {httpServer, io};
+    return {
+        httpServer,
+        io,
+        enableCluster: () => {
+            clustered = true;
+        },
+    };
 }
