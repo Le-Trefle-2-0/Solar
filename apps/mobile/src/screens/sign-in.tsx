@@ -1,0 +1,241 @@
+import { Image } from 'expo-image';
+import { useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { PrimaryButton, TextButton } from '@/components/button';
+import { colors } from '@/constants/colors';
+import { authClient } from '@/lib/auth';
+import { useSession } from '@/lib/session';
+
+type Step = 'credentials' | 'totp' | 'backup';
+
+/** better-auth's error codes, in French. */
+function message(error: { code?: string; message?: string; status?: number } | null | undefined): string {
+  switch (error?.code) {
+    case 'INVALID_EMAIL_OR_PASSWORD':
+      return 'Adresse e-mail ou mot de passe incorrect.';
+    case 'INVALID_TWO_FACTOR_AUTHENTICATION':
+    case 'INVALID_CODE':
+    case 'INVALID_BACKUP_CODE':
+      return 'Code incorrect. Réessayez.';
+    case 'BANNED_USER':
+      return 'Ce compte est suspendu.';
+    case 'EMAIL_NOT_VERIFIED':
+      return "Votre adresse e-mail n'est pas encore vérifiée.";
+  }
+  if (error?.status === 429) return 'Trop de tentatives. Patientez un moment.';
+  return 'Connexion impossible. Vérifiez votre connexion et réessayez.';
+}
+
+export function SignIn() {
+  const { accessError, signOut } = useSession();
+  const [step, setStep] = useState<Step>('credentials');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const signIn = async () => {
+    setBusy(true);
+    setError(null);
+    const { data, error: failure } = await authClient.signIn.email({ email: email.trim(), password });
+    setBusy(false);
+    if (failure) return setError(message(failure));
+    // Accounts with two-factor authentication: the code comes next
+    if (data && 'twoFactorRedirect' in data && data.twoFactorRedirect) {
+      setCode('');
+      setStep('totp');
+    }
+  };
+
+  const verify = async () => {
+    setBusy(true);
+    setError(null);
+    const value = code.trim();
+    const { error: failure } = step === 'totp'
+      ? await authClient.twoFactor.verifyTotp({ code: value, trustDevice: true })
+      : await authClient.twoFactor.verifyBackupCode({ code: value, trustDevice: true });
+    setBusy(false);
+    if (failure) setError(message(failure));
+  };
+
+  // Signed in, but Solar refuses the account for now
+  if (accessError) {
+    return (
+      <View style={[styles.screen, styles.centered]}>
+        <Text style={styles.title}>Accès indisponible</Text>
+        <Text style={styles.subtitle}>{accessError}</Text>
+        <TextButton title="Se déconnecter" onPress={() => void signOut()} destructive />
+      </View>
+    );
+  }
+
+  return (
+    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Image source={require('@/assets/images/splash-icon.png')} style={styles.logo} contentFit="contain" accessibilityIgnoresInvertColors />
+        <Text style={styles.title} accessibilityRole="header">Solar</Text>
+        <Text style={styles.subtitle}>
+          {step === 'credentials'
+            ? 'Connectez-vous avec votre compte Le Trèfle 2.0.'
+            : step === 'totp'
+              ? "Saisissez le code à 6 chiffres de votre application d'authentification."
+              : "Saisissez l'un de vos codes de secours."}
+        </Text>
+
+        {step === 'credentials' ? (
+          <View style={styles.fields}>
+            <TextInput
+              style={styles.input}
+              placeholder="Adresse e-mail"
+              placeholderTextColor={colors.tertiaryLabel}
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="username"
+              autoComplete="email"
+              returnKeyType="next"
+              accessibilityLabel="Adresse e-mail"
+            />
+            <View style={styles.separator} />
+            <TextInput
+              style={styles.input}
+              placeholder="Mot de passe"
+              placeholderTextColor={colors.tertiaryLabel}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              textContentType="password"
+              autoComplete="current-password"
+              returnKeyType="go"
+              onSubmitEditing={() => void signIn()}
+              accessibilityLabel="Mot de passe"
+            />
+          </View>
+        ) : (
+          <View style={styles.fields}>
+            <TextInput
+              style={[styles.input, step === 'totp' && styles.codeInput]}
+              placeholder={step === 'totp' ? '000000' : 'Code de secours'}
+              placeholderTextColor={colors.tertiaryLabel}
+              value={code}
+              onChangeText={setCode}
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType={step === 'totp' ? 'number-pad' : 'default'}
+              textContentType="oneTimeCode"
+              autoComplete="one-time-code"
+              maxLength={step === 'totp' ? 6 : 32}
+              returnKeyType="go"
+              onSubmitEditing={() => void verify()}
+              accessibilityLabel={step === 'totp' ? 'Code à 6 chiffres' : 'Code de secours'}
+            />
+          </View>
+        )}
+
+        {error && <Text style={styles.error} accessibilityLiveRegion="polite" accessibilityRole="alert">{error}</Text>}
+
+        {step === 'credentials' ? (
+          <PrimaryButton title="Se connecter" onPress={() => void signIn()} loading={busy} disabled={!email.trim() || !password} />
+        ) : (
+          <>
+            <PrimaryButton title="Vérifier" onPress={() => void verify()} loading={busy} disabled={code.trim().length < (step === 'totp' ? 6 : 4)} />
+            <TextButton
+              title={step === 'totp' ? 'Utiliser un code de secours' : "Utiliser l'application d'authentification"}
+              onPress={() => {
+                setCode('');
+                setError(null);
+                setStep(step === 'totp' ? 'backup' : 'totp');
+              }}
+            />
+            <TextButton title="Revenir à la connexion" onPress={() => {
+              setError(null);
+              setStep('credentials');
+            }} />
+          </>
+        )}
+
+        <Text style={styles.footnote}>
+          Mot de passe oublié ou pas encore de compte ? Rendez-vous sur le site de Solar.
+        </Text>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  centered: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+    gap: 12,
+  },
+  content: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    padding: 24,
+    gap: 16,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  logo: {
+    width: 88,
+    height: 88,
+    alignSelf: 'center',
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: colors.label,
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.secondaryLabel,
+    textAlign: 'center',
+  },
+  fields: {
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
+  input: {
+    minHeight: 50,
+    paddingHorizontal: 16,
+    fontSize: 17,
+    color: colors.label,
+  },
+  codeInput: {
+    textAlign: 'center',
+    letterSpacing: 8,
+    fontVariant: ['tabular-nums'],
+  },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 16,
+    backgroundColor: colors.separator,
+  },
+  error: {
+    fontSize: 15,
+    color: colors.danger,
+    textAlign: 'center',
+  },
+  footnote: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.tertiaryLabel,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+});

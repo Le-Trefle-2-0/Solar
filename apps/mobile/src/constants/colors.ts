@@ -1,0 +1,26 @@
+import { Color } from 'expo-router';
+import { Platform } from 'react-native';
+
+/**
+ * System colours, so screens follow light/dark mode and the platform's own palette: iOS semantic
+ * colours, Android Material 3 dynamic colours.
+ */
+export const colors = {
+  label: Platform.select({ ios: Color.ios.label, default: Color.android.dynamic.onSurface }),
+  secondaryLabel: Platform.select({ ios: Color.ios.secondaryLabel, default: Color.android.dynamic.onSurfaceVariant }),
+  tertiaryLabel: Platform.select({ ios: Color.ios.tertiaryLabel, default: Color.android.dynamic.outline }),
+  background: Platform.select({ ios: Color.ios.systemGroupedBackground, default: Color.android.dynamic.surface }),
+  /** Cards and grouped rows, on `background`. */
+  card: Platform.select({ ios: Color.ios.secondarySystemGroupedBackground, default: Color.android.dynamic.surfaceContainer }),
+  separator: Platform.select({ ios: Color.ios.separator, default: Color.android.dynamic.outlineVariant }),
+  danger: Platform.select({ ios: Color.ios.systemRed, default: Color.android.dynamic.error }),
+  success: Platform.select({ ios: Color.ios.systemGreen, default: Color.android.dynamic.primary }),
+  warning: Platform.select({ ios: Color.ios.systemOrange, default: Color.android.dynamic.tertiary }),
+  /** Text and icons on Solar's green. */
+  onAccent: '#1b2a1a',
+};
+
+/** Solar's green (apps/web/app/globals.css). */
+export const SOLAR_GREEN = '#8cc088';
+/** A darker green, readable as text on light backgrounds. */
+export const SOLAR_GREEN_TEXT = '#3b7037';

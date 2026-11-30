@@ -1,0 +1,71 @@
+/** An écoute, as GET /v1/tickets returns it. */
+export interface Ticket {
+  id: number;
+  channelId: string | null;
+  statusName: 'waiting' | 'started' | 'closed' | 'commented' | string;
+  statusLabel?: string | null;
+  assignedUserId: string | null;
+  source?: 'web' | 'discord' | string | null;
+  voice?: boolean | null;
+  /** Observed read-only by me, a volunteer in training */
+  spectating?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Author {
+  id: string;
+  name: string;
+  image: string | null;
+  role: string | null;
+}
+
+/** A reaction to a message: one per person and emoji. */
+export interface Reaction {
+  id: string;
+  emoji: string;
+  userID: string;
+}
+
+/** A message of an écoute (GET /v1/messages/:channel, and the realtime "message" event). */
+export interface Message {
+  id: number;
+  author: Author | null;
+  content: string;
+  timestamp: number;
+  channel: { id: string };
+  replyID: number | null;
+  reactions?: Reaction[];
+  edited?: boolean;
+  /** Discord écoutes: the bot could not deliver it to the person (#298). */
+  undelivered?: boolean;
+  /** A team note (identity revealed…), not seen by the person. */
+  internal?: boolean;
+}
+
+/** The permanence in progress and my presence in it (GET /v1/permanence/presence). */
+export interface Presence {
+  permanence: { id: string; title: string; channelId: string; start: string; end: string } | null;
+  me: { present: boolean; canJoin: boolean; registered: boolean };
+  /** For those who may assign écoutes. */
+  team: {
+    present: {
+      id: string;
+      name: string;
+      status: 'available' | 'in_ticket';
+      ticket: { channelId: string; reference: string } | null;
+    }[];
+    expected: { id: string; name: string }[];
+  } | null;
+}
+
+/** Visitors' messages carry no account: "guest", "guest_…", or none. */
+export function isVisitor(author: Author | null | undefined): boolean {
+  return !author || author.id === 'guest' || author.id.startsWith('guest_');
+}
+
+/** Who wrote a message, as shown in a conversation. */
+export function authorLabel(message: Message, myId: string | undefined): string {
+  if (message.author?.id && message.author.id === myId) return 'Vous';
+  return isVisitor(message.author) ? 'Personne écoutée' : message.author?.name ?? 'Bénévole';
+}

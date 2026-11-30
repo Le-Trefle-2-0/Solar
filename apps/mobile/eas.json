@@ -1,0 +1,33 @@
+{
+  "cli": {
+    "version": ">= 27.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "autoIncrement": true
+    },
+    "production": {
+      "autoIncrement": true
+    }
+  },
+  "submit": {
+    "development": {
+      "ios": {
+        "ascAppId": "6749146710",
+        "ascApiKeyPath": "C:/Users/Paul/.appstoreconnect/AuthKey_7KPMQ3PNJ9.p8",
+        "ascApiKeyId": "7KPMQ3PNJ9",
+        "ascApiKeyIssuerId": "22b86413-e9a9-42a5-88cb-9d016e40cb0c"
+      }
+    },
+    "production": {
+      "ios": {
+        "ascAppId": "6749146710",
+        "ascApiKeyPath": "C:/Users/Paul/.appstoreconnect/AuthKey_7KPMQ3PNJ9.p8",
+        "ascApiKeyId": "7KPMQ3PNJ9",
+        "ascApiKeyIssuerId": "22b86413-e9a9-42a5-88cb-9d016e40cb0c"
+      }
+    }
+  }
+}
