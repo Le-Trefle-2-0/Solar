@@ -28,7 +28,10 @@ function statusLine(status: string): {text: string; tone: 'wait' | 'live' | 'don
 }
 
 // disabled: the widget is switched off in Solar's settings, whatever the planning says
-type Availability = {open: true; closesAt: string} | {open: false; nextOpening: {start: string; end: string} | null; disabled?: boolean};
+type Availability = {open: true; closesAt: string} | {open: false; nextOpening: {start: string; end: string} | null; disabled?: boolean; paused?: boolean};
+
+/** The visitor's écoute, as /v1/widget/session returns it (or why there is none). */
+type Session = {channelId: string; ticketId: number; creds: any; status?: string; error?: string};
 
 /** "jeudi 27 novembre à 20:00" */
 const formatOpening = (iso: string) => new Date(iso).toLocaleString('fr-FR', {
@@ -62,6 +65,13 @@ export default function ChatWidget() {
     const wasOpen = useRef(false);
     /** What went wrong with the last action, read out to the visitor (sending, closing). */
     const [actionError, setActionError] = useState<string | null>(null);
+    /**
+     * The écoute this window is attached to, asked for once. The effect below runs again as the
+     * connection settles (socket, connected, visitor id): without this, each run asked the server
+     * again, and where the session cookie is not kept (the page and the API on different sites)
+     * every request opened a new écoute.
+     */
+    const sessionRef = useRef<Promise<Session | null> | null>(null);
 
     const clearLocalStorage = useCallback(() => {
         try {
@@ -80,6 +90,7 @@ export default function ChatWidget() {
         setTicketStatus('waiting');
         setVisitorUserId(null);
         setVoice(false);
+        sessionRef.current = null;
     }, []);
 
     const scrollToBottom = useCallback(() => {
@@ -166,13 +177,7 @@ export default function ChatWidget() {
     }, [open, consented, loadAvailability]);
 
     // Public chat session: ensures a ticket, sets cookies, returns WS guest credentials
-    const initSession = useCallback(async (name?: string, forceNew = false): Promise<{
-        channelId: string,
-        ticketId: number,
-        creds: any,
-        status?: string,
-        error?: string
-    } | null> => {
+    const initSession = useCallback(async (name?: string, forceNew = false): Promise<Session | null> => {
         try {
             const openSession = (pow?: object) => apiFetch('/v1/widget/session', {
                 method: 'POST',
@@ -236,8 +241,12 @@ export default function ChatWidget() {
                 setLoading(false);
                 return;
             }
-            const session = await initSession();
+            sessionRef.current ??= initSession();
+            const session = await sessionRef.current;
             if (!session) {
+                // Nothing was opened (network error): the next run may ask again
+                sessionRef.current = null;
+                setActionError("La conversation n'a pas pu démarrer. Vérifiez votre connexion, puis fermez et rouvrez cette fenêtre.");
                 setLoading(false);
                 return;
             }
@@ -250,6 +259,7 @@ export default function ChatWidget() {
                 return;
             }
             const {channelId: cid, creds, status, ticketId: tId} = session;
+            if (cid) setActionError(null);
             setVisitorCreds(creds);
             if (status) setTicketStatus(status);
             if (tId) setTicketId(tId);
@@ -352,7 +362,12 @@ export default function ChatWidget() {
 
     const handleSend = useCallback(async () => {
         const text = input.trim();
-        if (!channelId || !text || isEnded(ticketStatus)) return;
+        if (!text || isEnded(ticketStatus)) return;
+        // No écoute behind the window (it could not be started): say so rather than do nothing
+        if (!channelId) {
+            setActionError("La conversation n'a pas pu démarrer. Vérifiez votre connexion, puis fermez et rouvrez cette fenêtre.");
+            return;
+        }
         setActionError(null);
         try {
             const data = await apiFetch(`/v1/messages/widget/${channelId}`, {
@@ -397,6 +412,8 @@ export default function ChatWidget() {
         clearLocalStorage();
         resetState();
         const session = await initSession("Utilisateur", true);
+        // The window then attaches to this écoute, without asking for another
+        if (session?.channelId) sessionRef.current = Promise.resolve(session);
         if (session?.error === 'permanence_closed') await loadAvailability();
         if (session?.channelId) {
             setConsented(true);
@@ -549,15 +566,19 @@ export default function ChatWidget() {
                             <h3 className="mt-4 text-xl font-semibold leading-snug">
                                 {availability.disabled
                                     ? "Les écoutes en ligne sont suspendues pour le moment."
-                                    : <>Aucun bénévole n&apos;est disponible pour le moment.</>}
+                                    : availability.paused
+                                        ? <>Les bénévoles sont tous occupés pour le moment.</>
+                                        : <>Aucun bénévole n&apos;est disponible pour le moment.</>}
                             </h3>
                             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                                 {availability.disabled
                                     ? "Vous ne pouvez pas écrire aux bénévoles depuis ce site en ce moment. Revenez un peu plus tard."
+                                    : availability.paused
+                                        ? <>La permanence est en cours, mais l&apos;équipe ne peut pas prendre de nouvelle écoute pour l&apos;instant. Réessayez dans quelques minutes.</>
                                     : <>Les bénévoles vous écoutent pendant les permanences. Vous pourrez écrire ici
                                         dès le début de la prochaine.</>}
                             </p>
-                            {!availability.disabled && <div className="mt-6 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3">
+                            {!availability.disabled && !availability.paused && <div className="mt-6 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3">
                                 {availability.nextOpening ? (
                                     <>
                                         <p className="text-sm text-muted-foreground">Prochaine permanence</p>

@@ -28,6 +28,9 @@ const nextConfig: NextConfig = {
         ],
     },
     devIndicators: false,
+    // Development only: a phone on the local network opens the site at the computer's address;
+    // without this, Next.js withholds its scripts from it and pages never become interactive
+    allowedDevOrigins: ['192.168.1.37', '192.168.1.38'],
     async rewrites() {
         // Help during development: if the client accidentally connects to the web origin
         // for Socket.IO, proxy the polling endpoint to the WS service on :5000.
