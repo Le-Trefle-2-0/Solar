@@ -44,3 +44,26 @@ test('registration routes: 401 signed out, 400 on malformed bodies', async () =>
     assert.equal((await app.inject({method: 'POST', url: '/v1/events/e1/register', payload: {part: 'third'}})).statusCode, 400);
     assert.equal((await app.inject({method: 'POST', url: '/v1/events/registrations/r1/status', payload: {status: 'deleted'}})).statusCode, 400);
 });
+
+test('my registrations: 401 signed out, only mine and not-ended permanences', async () => {
+    const asked: Array<{userId: string; notEndedAt: Date}> = [];
+    const make = (authedAs: string | null) => {
+        const app = Fastify();
+        void registerEventsRoutes(app, {
+            authenticate: async () => authedAs,
+            getActor: async (id) => ({id, roles: ['Bénévole Écoutant'], permissions: []}),
+            myRegistrations: async (userId, notEndedAt) => {
+                asked.push({userId, notEndedAt});
+                return [{id: 'r1', eventId: 'e1', roleSlotId: 's1', status: 'confirmed'}];
+            },
+        });
+        return app;
+    };
+    assert.equal((await make(null).inject('/v1/events/registrations/mine')).statusCode, 401);
+    const before = Date.now();
+    const res = await make('user1').inject('/v1/events/registrations/mine');
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.json().registrations, [{id: 'r1', eventId: 'e1', roleSlotId: 's1', status: 'confirmed'}]);
+    assert.equal(asked[0].userId, 'user1');
+    assert.ok(asked[0].notEndedAt.getTime() >= before);
+});

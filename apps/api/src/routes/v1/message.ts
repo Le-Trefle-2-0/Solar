@@ -8,6 +8,7 @@ import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {getChannelAccess} from '../../lib/channelAccess.js';
 import {isTicketWritable} from '../../lib/ticketWrites.js';
+import {pushTicketMessage} from '../../lib/push.js';
 
 async function checkAuth(req: any, reply: any) {
     const userId = await authenticate(req);
@@ -91,6 +92,8 @@ export async function registerMessageRoutes(app: FastifyInstance) {
             };
 
             await broadcast(body.channelId, 'message', messageData);
+            // Its volunteer's phone, if another person (a manager) wrote
+            pushTicketMessage(body.channelId, userId);
 
             return reply.send({success: true, message: messageData});
         } catch (e) {

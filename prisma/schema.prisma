@@ -88,6 +88,8 @@ model User {
   permanencePresences    PermanencePresence[]
   spectateRequests       SpectateRequest[]
   notificationPreference NotificationPreference?
+  pushDevices            PushDevice[]
+  liveActivities         LiveActivityToken[]
 
   @@map("user")
 }
@@ -322,6 +324,7 @@ model Event {
   roleSlots     RoleSlot[]
   presences     PermanencePresence[]
   spectateRequests SpectateRequest[]
+  liveActivities   LiveActivityToken[]
 
   @@index([channelID], map: "event_channelID_fkey")
   @@index([userId], map: "event_userId_fkey")
@@ -621,4 +624,49 @@ model NotificationPreference {
   user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preference")
+}
+
+/// A phone of a volunteer, where push notifications go (the mobile app registers it after sign-in)
+model PushDevice {
+  id        String   @id @default(cuid())
+  userId    String
+  /// Expo push token: ExponentPushToken[…]
+  token     String   @unique @db.VarChar(255)
+  /// ios or android
+  platform  String   @db.VarChar(16)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_device")
+}
+
+/// A permanence reminder already pushed to a volunteer: each one is sent once
+model PermanenceReminder {
+  eventId String
+  userId  String
+  sentAt  DateTime @default(now())
+
+  @@id([eventId, userId])
+  @@map("permanence_reminder")
+}
+
+/// The permanence's Live Activity on a manager's iPhone: Apple's push token for it, so the server
+/// keeps its figures current and ends it (they left, the permanence ended) with the app closed.
+model LiveActivityToken {
+  /// APNs token of this one Live Activity (hex)
+  token     String   @id @db.VarChar(255)
+  userId    String
+  eventId   String
+  /// What was last pushed (JSON of its figures): unchanged figures are not pushed again
+  lastSent  String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([eventId])
+  @@map("live_activity_token")
 }

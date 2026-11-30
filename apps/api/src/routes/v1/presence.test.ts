@@ -51,7 +51,7 @@ function build(opts: {as?: string; permanence?: typeof evening | null; tickets?:
     return {app, present, notified};
 }
 
-test('join: registered or reinforcement, only volunteers who can take écoutes, only during a permanence', async () => {
+test('join: registered or reinforcement, only volunteers who can take Ã©coutes, only during a permanence', async () => {
     const reinforcement = build({as: 'renfort'});
     assert.equal((await reinforcement.app.inject({method: 'POST', url: '/v1/permanence/join'})).statusCode, 200);
     assert.ok(reinforcement.present.has('renfort'));
@@ -84,7 +84,7 @@ test('presence: volunteers see their own state, managers the whole team', async 
     assert.deepEqual(team.expected, [{id: 'absent', name: 'ABSENT'}]);
 });
 
-test('leave: oneself or, for managers, someone else; never in the middle of an écoute', async () => {
+test('leave: oneself or, for managers, someone else; never in the middle of an Ã©coute', async () => {
     const busy = build({tickets: [{id: 42, channelId: 'chan42', assignedUserId: 'vol', statusName: 'started'}]});
     const refused = await busy.app.inject({method: 'POST', url: '/v1/permanence/leave'});
     assert.equal(refused.statusCode, 409);
@@ -99,4 +99,31 @@ test('leave: oneself or, for managers, someone else; never in the middle of an �
     const manager = build({as: 'ref'});
     assert.equal((await manager.app.inject({method: 'POST', url: '/v1/permanence/leave', payload: {userId: 'vol'}})).statusCode, 200);
     assert.equal(manager.present.has('vol'), false);
+});
+
+test('permanence chat: the permanence the app shows, with whether it is running, over or coming', async () => {
+    const show = async (permanence: typeof evening | null) => {
+        const app = Fastify();
+        registerPresenceRoutes(app, {
+            ...({} as PresenceDeps),
+            authenticate: async () => 'vol',
+            getPermissions: async () => [],
+            chatPermanence: async () => permanence,
+        });
+        return (await app.inject({url: '/v1/permanence/chat'})).json();
+    };
+    assert.deepEqual(await show(null), {permanence: null});
+    const coming = await show({...evening, start: new Date(Date.now() + 3600_000), end: new Date(Date.now() + 7200_000)});
+    assert.equal(coming.permanence.state, 'upcoming');
+    assert.equal(coming.permanence.channelId, 'perm1');
+    const over = await show({...evening, start: new Date(Date.now() - 7200_000), end: new Date(Date.now() - 600_000)});
+    assert.equal(over.permanence.state, 'ended');
+    const running = await show({...evening, start: new Date(Date.now() - 600_000), end: new Date(Date.now() + 600_000)});
+    assert.equal(running.permanence.state, 'current');
+});
+
+test('permanence chat: signed-in members only', async () => {
+    const app = Fastify();
+    registerPresenceRoutes(app, {...({} as PresenceDeps), authenticate: async () => null, chatPermanence: async () => evening});
+    assert.equal((await app.inject({url: '/v1/permanence/chat'})).statusCode, 401);
 });

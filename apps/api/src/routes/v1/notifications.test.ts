@@ -71,3 +71,31 @@ test('permanences: the volunteer\'s own, not over yet and starting within the ne
     const day = asked[0].to.getTime() - before;
     assert.ok(day > 23 * 3600 * 1000 && day <= 24 * 3600 * 1000 + 1000);
 });
+
+test('devices: the signed-in volunteer registers and removes their own phone', async () => {
+    const saved: string[][] = [];
+    const removed: string[][] = [];
+    const build = async (as: string | null) => {
+        const app = Fastify();
+        await registerNotificationsRoutes(app, {
+            authenticate: async () => as,
+            getPreferences: async () => null,
+            savePreferences: async () => DEFAULT_PREFERENCES,
+            upcomingPermanences: async () => [],
+            saveDevice: async (userId, token, platform) => void saved.push([userId, token, platform]),
+            removeDevice: async (userId, token) => void removed.push([userId, token]),
+        });
+        return app;
+    };
+    const token = 'ExponentPushToken[abcdefghij0123]';
+    const app = await build('u1');
+    assert.equal((await app.inject({method: 'POST', url: '/v1/notifications/devices', payload: {token, platform: 'ios'}})).statusCode, 200);
+    assert.deepEqual(saved, [['u1', token, 'ios']]);
+    assert.equal((await app.inject({method: 'DELETE', url: '/v1/notifications/devices', payload: {token}})).statusCode, 200);
+    assert.deepEqual(removed, [['u1', token]]);
+    // Not a push token, or another field: refused
+    assert.equal((await app.inject({method: 'POST', url: '/v1/notifications/devices', payload: {token: 'https://evil', platform: 'ios'}})).statusCode, 400);
+    assert.equal((await app.inject({method: 'POST', url: '/v1/notifications/devices', payload: {token, platform: 'ios', userId: 'u2'}})).statusCode, 400);
+    const anonymous = await build(null);
+    assert.equal((await anonymous.inject({method: 'POST', url: '/v1/notifications/devices', payload: {token, platform: 'ios'}})).statusCode, 401);
+});

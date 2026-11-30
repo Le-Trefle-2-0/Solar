@@ -27,6 +27,7 @@ const MAX_AVATAR_LENGTH = 400_000;
 /** Same key as OWNER_SETTING_KEY in lib/userPermissions.ts and the API. */
 const OWNER_SETTING_KEY = "owner_user_id";
 import {passkey} from "@better-auth/passkey";
+import {expo} from "@better-auth/expo";
 
 // No sign-in by e-mail code: the app never offered it, and it bypassed the second factor and
 // could send codes to any address (#251, #252).
@@ -63,6 +64,9 @@ const pluginList: any[] = [
     // the set-auth-token response header, only when explicitly enabled
     ...(process.env.AUTH_BEARER_TOKENS === "true" ? [bearer()] : []),
     passkey(),
+    // The mobile app (apps/mobile): signs in from its own scheme, keeps the session in the
+    // device's keychain and sends it as a cookie header
+    expo(),
 ];
 
 // The OpenAPI reference loads a third-party script: development only (#282)
@@ -75,7 +79,9 @@ if (!process.env.BETTER_AUTH_URL && !process.env.NEXT_PUBLIC_APP_URL) {
     console.warn("[auth] BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL not set, falling back to http://localhost:3000");
 }
 const DEFAULT_DEV_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"];
-const TRUSTED_ORIGINS = Array.from(new Set(IS_DEV ? [APP_URL, ...DEFAULT_DEV_ORIGINS] : [APP_URL]));
+/** The mobile app's scheme (apps/mobile/app.json), the origin its requests carry. */
+const MOBILE_ORIGIN = "solar://";
+const TRUSTED_ORIGINS = Array.from(new Set(IS_DEV ? [APP_URL, ...DEFAULT_DEV_ORIGINS, MOBILE_ORIGIN] : [APP_URL, MOBILE_ORIGIN]));
 
 export const auth = betterAuth({
     // Allow non-secure http origin in development and make origins explicit

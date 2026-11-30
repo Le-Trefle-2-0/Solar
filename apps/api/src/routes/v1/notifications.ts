@@ -35,6 +35,10 @@ export interface NotificationsRouteDeps {
     savePreferences: (userId: string, changes: Partial<NotificationPreferences>) => Promise<NotificationPreferences>;
     /** Permanences the user is confirmed for, not over at `from` and starting before `to` */
     upcomingPermanences: (userId: string, from: Date, to: Date) => Promise<UpcomingPermanence[]>;
+    /** A phone of this volunteer; a token already known moves to them (another account signed in) */
+    saveDevice?: (userId: string, token: string, platform: string) => Promise<void>;
+    /** Only this volunteer's own phone */
+    removeDevice?: (userId: string, token: string) => Promise<void>;
 }
 
 const preferenceFields = {
@@ -68,6 +72,12 @@ const defaultDeps: NotificationsRouteDeps = {
         select: {id: true, title: true, start: true, end: true},
         orderBy: {start: 'asc'},
     }),
+    saveDevice: async (userId, token, platform) => {
+        await prisma.pushDevice.upsert({where: {token}, create: {userId, token, platform}, update: {userId, platform}});
+    },
+    removeDevice: async (userId, token) => {
+        await prisma.pushDevice.deleteMany({where: {userId, token}});
+    },
 };
 
 // The lead times the settings offer
@@ -80,6 +90,12 @@ const preferencesSchema = z.object({
     permanenceStart: z.boolean(),
     permanenceLead: z.number().int().refine(n => (LEADS as readonly number[]).includes(n), 'unsupported lead time'),
 }).partial().strict();
+
+/** An Expo push token, as the mobile app gets it. */
+const deviceSchema = z.object({
+    token: z.string().regex(/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,200}\]$/),
+    platform: z.enum(['ios', 'android']),
+}).strict();
 
 /** How far ahead the desktop app looks for permanences (it asks again regularly). */
 const UPCOMING_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -101,6 +117,26 @@ export async function registerNotificationsRoutes(app: FastifyInstance, deps: No
         if (!parsed.success) return reply.status(400).send({success: false, error: 'invalid_preferences'});
         const preferences = await deps.savePreferences(userId, parsed.data);
         return reply.send({success: true, preferences});
+    });
+
+    // POST /v1/notifications/devices: the mobile app's phone, where push notifications go
+    app.post('/v1/notifications/devices', async (req, reply) => {
+        const userId = await deps.authenticate(req);
+        if (!userId) return reply.status(401).send('unauthorized');
+        const parsed = deviceSchema.safeParse(req.body ?? {});
+        if (!parsed.success) return reply.status(400).send({success: false, error: 'invalid_device'});
+        await (deps.saveDevice ?? defaultDeps.saveDevice!)(userId, parsed.data.token, parsed.data.platform);
+        return reply.send({success: true});
+    });
+
+    // DELETE /v1/notifications/devices: signing out of the app stops its notifications
+    app.delete('/v1/notifications/devices', async (req, reply) => {
+        const userId = await deps.authenticate(req);
+        if (!userId) return reply.status(401).send('unauthorized');
+        const parsed = deviceSchema.pick({token: true}).safeParse(req.body ?? {});
+        if (!parsed.success) return reply.status(400).send({success: false, error: 'invalid_device'});
+        await (deps.removeDevice ?? defaultDeps.removeDevice!)(userId, parsed.data.token);
+        return reply.send({success: true});
     });
 
     // GET /v1/notifications/permanences: the permanences the volunteer is confirmed for, in progress

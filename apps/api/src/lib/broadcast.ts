@@ -1,3 +1,5 @@
+import {nudgeLiveActivities} from './liveActivity.js';
+
 /**
  * Sends an event through the WebSocket service. `room` targets a channel (its members and
  * those who may read every ticket); null targets every volunteer. `audience: 'bots'` targets
@@ -6,6 +8,8 @@
  * `audience: 'guests'` every visitor's widget, whose connection is then closed (widget switched off).
  */
 export async function broadcast(room: string | null, event: string, data: any, options: {audience?: 'bots' | 'staff' | 'guests'} = {}) {
+    // Whatever the team sees change (an écoute, a presence) may change the Live Activities' figures
+    nudgeLiveActivities();
     try {
         let base = process.env.WS_INTERNAL_URL || process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:5000';
         if (base.startsWith('ws://')) base = 'http://' + base.slice('ws://'.length);

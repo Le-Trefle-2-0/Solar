@@ -3,7 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "workspaces": [
-    "apps/*",
+    "apps/api",
+    "apps/bot",
+    "apps/desktop",
+    "apps/storage",
+    "apps/voice",
+    "apps/web",
+    "apps/ws",
     "packages/*"
   ],
   "scripts": {

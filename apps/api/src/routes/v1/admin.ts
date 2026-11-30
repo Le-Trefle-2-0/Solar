@@ -11,6 +11,7 @@ import {DISCORD_ID, DiscordProfileError, downloadAvatar, fetchDiscordProfile} fr
 import {syncTeamPerson} from '../../lib/teamDiscordSync.js';
 import {DISCORD_BOT_SETTING_KEY} from '../../lib/discordBotSettings.js';
 import {withOtherCategory} from '../../lib/ticketCategories.js';
+import {parseQuickReplies, QUICK_REPLIES_KEY} from '../../lib/quickReplies.js';
 import {forgetWidgetSwitch, WIDGET_ENABLED_KEY} from '../../lib/widgetSwitch.js';
 
 /** Authenticated user holding `permission` (admin.sudo and the owner hold every permission). */
@@ -46,6 +47,14 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         }
         // "Autres" is always offered, last
         return reply.send({categories: withOtherCategory(categories)});
+    });
+
+    // Quick replies for écoutes: any signed-in member (they are not confidential)
+    app.get('/v1/settings/quick-replies', async (req, reply) => {
+        const userId = await authenticate(req);
+        if (!userId) return reply.status(401).send('unauthorized');
+        const setting = await prisma.settings.findUnique({where: {key: QUICK_REPLIES_KEY}});
+        return reply.send({replies: parseQuickReplies(setting?.value)});
     });
 
     app.get('/v1/admin/settings', async (req, reply) => {

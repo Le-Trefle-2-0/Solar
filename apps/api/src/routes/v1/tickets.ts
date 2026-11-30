@@ -11,6 +11,8 @@ import {limitPerMinute} from '../../lib/rateLimit.js';
 import {archiveNote, canArchiveWithoutTransmission, closeTicket, broadcastStatusUpdate} from '../../lib/ticketClosing.js';
 import {assignRefusal, canHandleTickets} from '../../lib/presence.js';
 import {assignmentContext} from './presence.js';
+import {pushTicketAssigned} from '../../lib/push.js';
+import {unreadEcoutes} from '../../lib/unread.js';
 
 async function canReadTicketsAll(userId: string): Promise<boolean> {
     const perms = await getUserPermissions(userId);
@@ -68,6 +70,13 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
             where: {statusName: {in: ['waiting', 'started', 'closed']}},
         });
         return reply.send({success: true, tickets: tickets.map(publicTicket)});
+    });
+
+    // GET /v1/tickets/unread: my écoutes in progress with a message I have not read (the app's icon count)
+    app.get('/v1/tickets/unread', async (req, reply) => {
+        const userId = await deps.authenticate(req);
+        if (!userId) return reply.status(401).send('unauthorized');
+        return reply.send({channelIds: await unreadEcoutes(userId)});
     });
 
     // GET /v1/tickets/history – list closed/commented tickets
@@ -148,6 +157,7 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
                 },
             });
             await broadcastStatusUpdate(ticket.channelId as string, status.id, status.name);
+            if (ticket.channelId) pushTicketAssigned(ticket.id, ticket.channelId, user.id, userId);
             return reply.send({success: true, update: publicTicket(update)});
         } catch (err) {
             if (err instanceof z.ZodError) return reply.status(400).send({success: false, errors: err.flatten()});
