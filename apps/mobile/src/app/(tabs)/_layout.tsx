@@ -9,12 +9,14 @@ import { useCall } from '@/lib/voice/call';
 // platform's updates by itself. Each tab keeps its own stack of screens. During a call, its
 // accessory holds the call's bar, across every tab. On a large screen (iPad, tablet, Chromebook),
 // more of the website's spaces for those allowed: the history of the écoutes and the statistics.
+// On iPad the tab bar can turn into the system's sidebar, as in Music or TV: the system shows it
+// in landscape, and the button at its top shows or hides it.
 export default function TabsLayout() {
   const { call } = useCall();
   const { can } = useSession();
   const wide = useWide();
   return (
-    <NativeTabs>
+    <NativeTabs sidebarAdaptable>
       {call && (
         <NativeTabs.BottomAccessory>
           <MiniCallBar />
