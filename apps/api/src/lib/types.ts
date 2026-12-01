@@ -1,7 +1,10 @@
 export type RoleSlotInput = {
     role: string;
     goalCount: number;
-    part?: string;
+    part?: 'first' | 'second';
+    /** The slot's hours, inside the permanence's (none: the whole permanence). */
+    startsAt?: Date | null;
+    endsAt?: Date | null;
 };
 
 export type EventInput = {

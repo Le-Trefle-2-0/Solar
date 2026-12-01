@@ -54,7 +54,7 @@ test('my registrations: 401 signed out, only mine and not-ended permanences', as
             getActor: async (id) => ({id, roles: ['Bénévole Écoutant'], permissions: []}),
             myRegistrations: async (userId, notEndedAt) => {
                 asked.push({userId, notEndedAt});
-                return [{id: 'r1', eventId: 'e1', roleSlotId: 's1', status: 'confirmed'}];
+                return [{id: 'r1', eventId: 'e1', roleSlotId: 's1', status: 'confirmed', withdrawalRequested: false}];
             },
         });
         return app;
@@ -63,7 +63,37 @@ test('my registrations: 401 signed out, only mine and not-ended permanences', as
     const before = Date.now();
     const res = await make('user1').inject('/v1/events/registrations/mine');
     assert.equal(res.statusCode, 200);
-    assert.deepEqual(res.json().registrations, [{id: 'r1', eventId: 'e1', roleSlotId: 's1', status: 'confirmed'}]);
+    assert.deepEqual(res.json().registrations, [{id: 'r1', eventId: 'e1', roleSlotId: 's1', status: 'confirmed', withdrawalRequested: false}]);
     assert.equal(asked[0].userId, 'user1');
     assert.ok(asked[0].notEndedAt.getTime() >= before);
+});
+
+test('planning requests: 401 signed out, only what this person may handle', async () => {
+    const make = (authedAs: string | null) => {
+        const app = Fastify();
+        void registerEventsRoutes(app, {
+            authenticate: async () => authedAs,
+            getActor: async (id) => ({id, roles: [], permissions: ['permanence.register_other_all']}),
+            planningRequests: async (actor) => (actor.permissions.length ? [{
+                registrationId: 'r1', kind: 'join', requestedAt: new Date('2026-12-01T10:00:00Z'),
+                user: {id: 'u2', name: 'Camille', image: null},
+                event: {id: 'e1', title: 'Permanence', start: new Date('2026-12-03T19:00:00Z'), end: new Date('2026-12-03T22:00:00Z')},
+                slot: {id: 's1', role: 'Bénévole Écoutant', part: 'first', goalCount: 3, registrationsCount: 1},
+            }] : []),
+        });
+        return app;
+    };
+    assert.equal((await make(null).inject({method: 'GET', url: '/v1/events/requests'})).statusCode, 401);
+    const res = await make('m1').inject({method: 'GET', url: '/v1/events/requests'});
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().requests[0].registrationId, 'r1');
+});
+
+test('answering a withdrawal: 401 signed out, 400 on an unknown decision', async () => {
+    assert.equal((await (await build([], null)).inject({
+        method: 'POST', url: '/v1/events/registrations/r1/withdrawal', payload: {decision: 'approve'},
+    })).statusCode, 401);
+    assert.equal((await (await build(['permanence.unregister_other_all'])).inject({
+        method: 'POST', url: '/v1/events/registrations/r1/withdrawal', payload: {decision: 'maybe'},
+    })).statusCode, 400);
 });

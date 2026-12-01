@@ -10,24 +10,34 @@ import { dayKey, MonthCalendar, type DayMark } from '@/components/month-calendar
 import { colors, SOLAR_GREEN } from '@/constants/colors';
 import { api, ApiError } from '@/lib/api';
 import { formatDay, formatRange, formatShortDay } from '@/lib/format';
-import { canActOnOthers, slotTitle, type MyRegistration, type Permanence, type Slot } from '@/lib/planning';
+import { slotTitle, type MyRegistration, type Permanence, type PlanningRequest, type Slot } from '@/lib/planning';
 import { useSession } from '@/lib/session';
 
-function Badge({ label, tone }: { label: string; tone: 'confirmed' | 'pending' }) {
+function Badge({ label, tone }: { label: string; tone: 'confirmed' | 'pending' | 'leaving' }) {
   return (
-    <View style={[styles.badge, tone === 'pending' && styles.badgePending]}>
-      <Text style={[styles.badgeText, tone === 'pending' && styles.badgeTextPending]}>{label}</Text>
+    <View style={[styles.badge, tone !== 'confirmed' && styles.badgePending]}>
+      <Text style={[styles.badgeText, tone !== 'confirmed' && styles.badgeTextPending]}>{label}</Text>
     </View>
   );
 }
 
 const freePlaces = (slot: Slot) => Math.max(0, slot.goalCount - slot.registrationsCount);
 
+const BADGES = {
+  confirmed: 'Inscrit·e',
+  pending: 'Demande',
+  leaving: 'Retrait demandé',
+} as const;
+
+const refusal = (e: unknown) => (e instanceof ApiError && e.message && !/^Erreur \d+$/.test(e.message) ? e.message : 'Réessayez dans un instant.');
+
 export function Planning() {
   const router = useRouter();
   const { roles, can } = useSession();
   const [events, setEvents] = useState<Permanence[] | null>(null);
   const [mine, setMine] = useState<MyRegistration[]>([]);
+  /** Managers: registrations and withdrawals asked after the deadline, on slots they may handle. */
+  const [requests, setRequests] = useState<PlanningRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [registering, setRegistering] = useState<string | null>(null);
@@ -38,12 +48,15 @@ export function Planning() {
 
   const load = useCallback(async () => {
     try {
-      const [list, regs] = await Promise.all([
+      const [list, regs, inbox] = await Promise.all([
         api<{ events: Permanence[] }>('/v1/events'),
         api<{ registrations: MyRegistration[] }>('/v1/events/registrations/mine'),
+        // Older servers have no such route: no requests then
+        api<{ requests: PlanningRequest[] }>('/v1/events/requests').catch(() => ({ requests: [] })),
       ]);
       setEvents(list.events ?? []);
       setMine(regs.registrations ?? []);
+      setRequests(inbox.requests ?? []);
       setLoadedAt(Date.now());
       setError(null);
     } catch {
@@ -62,6 +75,7 @@ export function Planning() {
 
   const statusOf = useCallback((eventId: string) => {
     const regs = mine.filter(r => r.eventId === eventId);
+    if (regs.some(r => r.status === 'confirmed' && r.withdrawalRequested)) return 'leaving' as const;
     if (regs.some(r => r.status === 'confirmed')) return 'confirmed' as const;
     if (regs.some(r => r.status === 'pending')) return 'pending' as const;
     return null;
@@ -73,7 +87,7 @@ export function Planning() {
     [roles, can],
   );
 
-  const { marks, byDay, upcomingMine, requests } = useMemo(() => {
+  const { marks, byDay, upcomingMine } = useMemo(() => {
     const marks = new Map<string, DayMark>();
     const byDay = new Map<string, Permanence[]>();
     const sorted = [...(events ?? [])].sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
@@ -86,18 +100,34 @@ export function Planning() {
       if (!current || current === 'other' || (current === 'open' && mark === 'mine')) marks.set(key, mark);
     }
     const upcomingMine = sorted.filter(e => statusOf(e.id) && new Date(e.end).getTime() >= loadedAt);
-    // Managers: permanences to come with requests on slots they may handle
-    const requests = sorted
-      .filter(e => new Date(e.end).getTime() >= loadedAt)
-      .map(e => ({
-        event: e,
-        count: e.roleSlots
-          .filter(s => canActOnOthers(can, roles, s.role, 'register'))
-          .reduce((n, s) => n + (s.pendingCount ?? 0), 0),
-      }))
-      .filter(r => r.count > 0);
-    return { marks, byDay, upcomingMine, requests };
-  }, [events, statusOf, openSlotsFor, loadedAt, can, roles]);
+    return { marks, byDay, upcomingMine };
+  }, [events, statusOf, openSlotsFor, loadedAt]);
+
+  /** Accept or refuse a request without opening its permanence. */
+  const answer = (r: PlanningRequest) => {
+    const join = r.kind === 'join';
+    const run = async (accept: boolean) => {
+      try {
+        await (join
+          ? api(`/v1/events/registrations/${encodeURIComponent(r.registrationId)}/status`, { body: { status: accept ? 'confirmed' : 'rejected' } })
+          : api(`/v1/events/registrations/${encodeURIComponent(r.registrationId)}/withdrawal`, { body: { decision: accept ? 'approve' : 'refuse' } }));
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        await load();
+      } catch (err) {
+        Alert.alert('Demande non traitée', refusal(err));
+      }
+    };
+    Alert.alert(
+      join ? `Inscrire ${r.user.name} ?` : `Laisser ${r.user.name} se retirer ?`,
+      `${formatDay(r.event.start)}, ${formatRange(r.event.start, r.event.end)}\n${slotTitle(r.slot)} · ${r.slot.registrationsCount}/${r.slot.goalCount}`,
+      [
+        { text: join ? 'Accepter' : 'Accepter le retrait', onPress: () => void run(true) },
+        { text: join ? 'Refuser' : 'Garder inscrit·e', style: 'destructive', onPress: () => void run(false) },
+        { text: 'Voir la permanence', onPress: () => router.push({ pathname: '/permanence/[id]', params: { id: r.event.id } }) },
+        { text: 'Annuler', style: 'cancel' },
+      ],
+    );
+  };
 
   const register = (e: Permanence) => {
     const slots = openSlotsFor(e);
@@ -118,7 +148,7 @@ export function Planning() {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             await load();
           } catch (err) {
-            Alert.alert('Inscription impossible', err instanceof ApiError && !/^Erreur \d+$/.test(err.message) ? err.message : 'Réessayez dans un instant.');
+            Alert.alert('Inscription impossible', refusal(err));
           } finally {
             setRegistering(null);
           }
@@ -159,14 +189,15 @@ export function Planning() {
       {events === null && !error && <ActivityIndicator style={styles.loading} />}
 
       {requests.length > 0 && (
-        <Section title="Demandes à traiter">
-          {requests.map(({ event: e, count }) => (
+        <Section title={`${requests.length} demande${requests.length > 1 ? 's' : ''} à traiter`}>
+          {requests.map(r => (
             <Row
-              key={e.id}
-              title={e.title}
-              subtitle={`${formatShortDay(e.start)} · ${formatRange(e.start, e.end)}`}
-              accessory={<Badge label={`${count} demande${count > 1 ? 's' : ''}`} tone="pending" />}
-              onPress={() => router.push({ pathname: '/permanence/[id]', params: { id: e.id } })}
+              key={r.registrationId}
+              title={`${r.user.name} ${r.kind === 'join' ? 'souhaite s’inscrire' : 'souhaite se retirer'}`}
+              subtitle={`${formatShortDay(r.event.start)} · ${slotTitle(r.slot)} · ${r.slot.registrationsCount}/${r.slot.goalCount}`}
+              accessory={<Badge label={r.kind === 'join' ? 'Inscription' : 'Retrait'} tone="pending" />}
+              onPress={() => answer(r)}
+              accessibilityHint="Accepter ou refuser"
             />
           ))}
         </Section>
@@ -199,7 +230,7 @@ export function Planning() {
                 subtitle={`${formatRange(e.start, e.end)} · ${over ? 'terminée' : free > 0 ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}` : 'complet'}`}
                 accessory={
                   status ? (
-                    <Badge label={status === 'confirmed' ? 'Inscrit·e' : 'Demande'} tone={status} />
+                    <Badge label={BADGES[status]} tone={status} />
                   ) : open.length > 0 ? (
                     registering === e.id ? <ActivityIndicator /> : (
                       <Pressable
@@ -227,7 +258,10 @@ export function Planning() {
               key={e.id}
               title={e.title}
               subtitle={`${formatShortDay(e.start)} · ${formatRange(e.start, e.end)}`}
-              accessory={statusOf(e.id) === 'pending' ? <Badge label="Demande" tone="pending" /> : undefined}
+              accessory={(() => {
+                const status = statusOf(e.id);
+                return status && status !== 'confirmed' ? <Badge label={BADGES[status]} tone={status} /> : undefined;
+              })()}
               onPress={() => router.push({ pathname: '/permanence/[id]', params: { id: e.id } })}
             />
           ))}

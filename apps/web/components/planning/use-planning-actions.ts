@@ -1,0 +1,68 @@
+'use client';
+
+import {useState} from 'react';
+import {toast} from 'sonner';
+import {apiFetch} from '@/lib/api';
+
+const post = (url: string, body: object) => apiFetch(url, {method: 'POST', body: JSON.stringify(body)});
+
+/**
+ * Every change to the planning, with its toast, then `onChanged` to reload. `busy` holds the key
+ * of the action under way (a slot or a registration), so only that control shows it.
+ */
+export function usePlanningActions(onChanged: () => void | Promise<void>) {
+    const [busy, setBusy] = useState<string | null>(null);
+
+    async function run(key: string, action: () => Promise<any>, success: string | ((res: any) => string)) {
+        setBusy(key);
+        try {
+            const res = await action();
+            toast.success(typeof success === 'function' ? success(res) : success);
+            await onChanged();
+            return true;
+        } catch (e: any) {
+            toast.error(e?.message || "L'action n'a pas abouti. Réessayez dans un instant.");
+            return false;
+        } finally {
+            setBusy(null);
+        }
+    }
+
+    return {
+        busy,
+        /** Myself (a request after the deadline), or someone else (confirmed straight away). */
+        register: (eventId: string, slotId: string, user?: { id: string; name: string }) => run(
+            slotId,
+            () => post(`/v1/events/${eventId}/register`, {roleSlotId: slotId, ...(user ? {userId: user.id} : {})}),
+            res => user ? `${user.name} est inscrit·e`
+                : res.registration?.status === 'pending' ? "Demande envoyée aux responsables" : "Vous êtes inscrit·e",
+        ),
+        /** Myself (a request after the deadline), or someone else. */
+        unregister: (eventId: string, slotId: string, user?: { id: string; name: string }) => run(
+            user ? `${slotId}:${user.id}` : slotId,
+            () => post(`/v1/events/${eventId}/unregister`, {roleSlotId: slotId, ...(user ? {userId: user.id} : {})}),
+            res => user ? `${user.name} a été retiré·e`
+                : res.registration?.withdrawalRequested ? "Demande de désinscription envoyée" : "Vous êtes désinscrit·e",
+        ),
+        /** A registration request made after the deadline. */
+        answerJoin: (registrationId: string, accept: boolean) => run(
+            registrationId,
+            () => post(`/v1/events/registrations/${registrationId}/status`, {status: accept ? 'confirmed' : 'rejected'}),
+            accept ? "Inscription acceptée" : "Demande refusée",
+        ),
+        /** A withdrawal request: approve or refuse (manager), cancel (the volunteer). */
+        answerLeave: (registrationId: string, decision: 'approve' | 'refuse' | 'cancel') => run(
+            registrationId,
+            () => post(`/v1/events/registrations/${registrationId}/withdrawal`, {decision}),
+            decision === 'approve' ? "Désinscription acceptée"
+                : decision === 'refuse' ? "Demande refusée : la personne reste inscrite" : "Demande retirée",
+        ),
+        deleteEvent: (eventId: string) => run(
+            eventId,
+            () => apiFetch(`/v1/events/${eventId}`, {method: 'DELETE'}),
+            "Permanence supprimée",
+        ),
+    };
+}
+
+export type PlanningActions = ReturnType<typeof usePlanningActions>;

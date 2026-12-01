@@ -375,7 +375,11 @@ model RoleSlot {
   role          String
   eventId       String
   goalCount     Int
+  /// Older slots: first or second half of the permanence. Kept for older apps; startsAt/endsAt say the hours
   part          String?
+  /// The slot's hours, inside the permanence's; both empty for the whole permanence
+  startsAt      DateTime?
+  endsAt        DateTime?
   registrations EventRegistration[]
   event         Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
@@ -390,6 +394,8 @@ model EventRegistration {
   registeredAt DateTime @default(now())
   eventId      String?
   status       String   @default("confirmed")
+  /// After the deadline a volunteer asks to leave instead of leaving: they stay on the slot until a manager agrees
+  withdrawalRequestedAt DateTime?
   event        Event?   @relation(fields: [eventId], references: [id], onDelete: Cascade)
   roleSlot     RoleSlot @relation(fields: [roleSlotId], references: [id], onDelete: Cascade)
   user         User     @relation(fields: [userId], references: [id])

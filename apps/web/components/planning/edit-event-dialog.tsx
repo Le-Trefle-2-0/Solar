@@ -1,8 +1,8 @@
 'use client';
 
 import {useState} from 'react';
-import {addDays, format} from 'date-fns';
-import {Pencil, Plus, Trash2} from 'lucide-react';
+import {format} from 'date-fns';
+import {Pencil} from 'lucide-react';
 import {toast} from 'sonner';
 import {
     Button,
@@ -12,34 +12,31 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
+    DatePicker,
     DialogTrigger,
-    Input,
     Label,
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
+    TimePicker,
 } from '@/components/ui';
 import {apiFetch} from '@/lib/api';
 import type {EventData} from '@/lib/interface';
+import {slotHours, slotsPayload, timeInPermanence, type SlotDraft} from '@/lib/planning';
+import {followPermanence, SlotsEditor} from '@/components/planning/slots-editor';
 
-type SlotRow = {
-    id?: string;
-    role: string;
-    goalCount: number;
-    part: 'first' | 'second' | 'none';
-    /** Confirmed and pending registrations: such a slot keeps its role and part. */
-    taken: number;
+const toDrafts = (event: EventData): SlotDraft[] => {
+    const start = new Date(event.start);
+    const end = new Date(event.end);
+    return event.roleSlots.map(s => {
+        const {from, to} = slotHours(s, start, end);
+        return {
+            id: s.id,
+            role: s.role,
+            goalCount: s.goalCount,
+            from: format(from, 'HH:mm'),
+            to: format(to, 'HH:mm'),
+            taken: s.registrations?.length ?? (s.registrationsCount + (s.pendingCount ?? 0)),
+        };
+    });
 };
-
-const toRows = (event: EventData): SlotRow[] => event.roleSlots.map(s => ({
-    id: s.id,
-    role: s.role,
-    goalCount: s.goalCount,
-    part: s.part ?? 'none',
-    taken: s.registrations?.length ?? (s.registrationsCount + (s.pendingCount ?? 0)),
-}));
 
 /** Changes the date, hours and slots of a permanence (#284). Needs permanence.open. */
 export function EditEventDialog({event, roles, onSaved}: {
@@ -52,49 +49,45 @@ export function EditEventDialog({event, roles, onSaved}: {
     const [date, setDate] = useState('');
     const [startTime, setStartTime] = useState('');
     const [endTime, setEndTime] = useState('');
-    const [slots, setSlots] = useState<SlotRow[]>([]);
+    const [slots, setSlots] = useState<SlotDraft[]>([]);
 
     function reset() {
         const start = new Date(event.start);
         setDate(format(start, 'yyyy-MM-dd'));
         setStartTime(format(start, 'HH:mm'));
         setEndTime(format(new Date(event.end), 'HH:mm'));
-        setSlots(toRows(event));
+        setSlots(toDrafts(event));
     }
 
-    const update = (idx: number, patch: Partial<SlotRow>) =>
-        setSlots(prev => prev.map((s, i) => i === idx ? {...s, ...patch} : s));
+    const moveTimes = (next: { start: string; end: string }) => {
+        setSlots(prev => followPermanence(prev, {start: startTime, end: endTime}, next));
+        setStartTime(next.start);
+        setEndTime(next.end);
+    };
 
     // A permanence ending at or before its start time ends the next day (e.g. 22:00-01:00)
     const endsNextDay = !!startTime && !!endTime && endTime <= startTime;
-    const removedWithPeople = toRows(event).filter(s => s.taken > 0 && !slots.some(r => r.id === s.id));
+    const removedWithPeople = toDrafts(event).filter(s => s.taken > 0 && !slots.some(r => r.id === s.id));
 
     async function save() {
         if (!date || !startTime || !endTime) return toast.error("Indiquez la date et les horaires.");
         if (!slots.length) return toast.error("Gardez au moins un créneau.");
+        const payload = slotsPayload(slots, date, startTime, endTime);
+        if ('error' in payload) return toast.error(payload.error);
         const start = new Date(`${date}T${startTime}`);
-        let end = new Date(`${date}T${endTime}`);
-        if (endsNextDay) end = addDays(end, 1);
+        let end = timeInPermanence(date, startTime, endTime);
+        if (end <= start) end = new Date(end.getTime() + 86_400_000);
         setSaving(true);
         try {
             await apiFetch(`/v1/events/${event.id}`, {
                 method: 'PUT',
-                body: JSON.stringify({
-                    start: start.toISOString(),
-                    end: end.toISOString(),
-                    roleSlots: slots.map(s => ({
-                        ...(s.id ? {id: s.id} : {}),
-                        role: s.role,
-                        goalCount: Math.max(1, s.goalCount || 1),
-                        part: s.part === 'none' ? null : s.part,
-                    })),
-                }),
+                body: JSON.stringify({start: start.toISOString(), end: end.toISOString(), roleSlots: payload.slots}),
             });
             toast.success("Permanence modifiée");
             setOpen(false);
             onSaved();
-        } catch (e: any) {
-            toast.error(e?.message || "La permanence n'a pas pu être modifiée.");
+        } catch (e) {
+            toast.error(e instanceof Error && e.message ? e.message : "La permanence n'a pas pu être modifiée.");
         } finally {
             setSaving(false);
         }
@@ -110,94 +103,38 @@ export function EditEventDialog({event, roles, onSaved}: {
                     <Pencil className="h-4 w-4"/>
                 </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-[95vw] sm:max-w-xl max-h-[85vh] overflow-y-auto">
+            <DialogContent className="max-w-[95vw] sm:max-w-2xl max-h-[85vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>Modifier la permanence</DialogTitle>
                     <DialogDescription>
-                        Les inscrits restent sur leur créneau. Un créneau qui a des inscrits garde son rôle et sa partie.
+                        Les inscrits restent sur leur créneau.
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="space-y-1">
                         <Label htmlFor="edit-event-date">Date</Label>
-                        <Input id="edit-event-date" type="date" value={date} onChange={e => setDate(e.target.value)}/>
+                        <DatePicker id="edit-event-date" value={date} onChange={setDate}/>
                     </div>
                     <div className="space-y-1">
                         <Label htmlFor="edit-event-start">Début</Label>
-                        <Input id="edit-event-start" type="time" step="60" value={startTime}
-                               onChange={e => setStartTime(e.target.value)}/>
+                        <TimePicker id="edit-event-start" value={startTime} onChange={start => moveTimes({start, end: endTime})}/>
                     </div>
                     <div className="space-y-1">
                         <Label htmlFor="edit-event-end">Fin</Label>
-                        <Input id="edit-event-end" type="time" step="60" value={endTime}
-                               onChange={e => setEndTime(e.target.value)}/>
+                        <TimePicker id="edit-event-end" value={endTime} onChange={end => moveTimes({start: startTime, end})}/>
                     </div>
                 </div>
                 {endsNextDay && <p className="text-xs text-muted-foreground">La permanence se termine le lendemain.</p>}
 
-                <div className="space-y-3 border-t pt-3">
-                    <h3 className="text-sm font-semibold">Créneaux</h3>
-                    {slots.map((slot, idx) => {
-                        const locked = slot.taken > 0;
-                        return (
-                            <div key={slot.id ?? `new-${idx}`}
-                                 className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_1fr_5rem_auto]">
-                                <div className="space-y-1">
-                                    <Label htmlFor={`edit-slot-role-${idx}`}>Rôle</Label>
-                                    <Select value={slot.role} disabled={locked} onValueChange={role => update(idx, {role})}>
-                                        <SelectTrigger id={`edit-slot-role-${idx}`}><SelectValue placeholder="Choisir un rôle"/></SelectTrigger>
-                                        <SelectContent>
-                                            {!roles.some(r => r.name === slot.role) && slot.role && (
-                                                <SelectItem value={slot.role}>{slot.role}</SelectItem>
-                                            )}
-                                            {roles.map(r => <SelectItem key={r.id} value={r.name}>{r.name}</SelectItem>)}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                <div className="space-y-1">
-                                    <Label htmlFor={`edit-slot-part-${idx}`}>Partie</Label>
-                                    <Select value={slot.part} disabled={locked}
-                                            onValueChange={part => update(idx, {part: part as SlotRow['part']})}>
-                                        <SelectTrigger id={`edit-slot-part-${idx}`}><SelectValue/></SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="none">Toute la permanence</SelectItem>
-                                            <SelectItem value="first">Première moitié</SelectItem>
-                                            <SelectItem value="second">Deuxième moitié</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                <div className="space-y-1">
-                                    <Label htmlFor={`edit-slot-count-${idx}`}>Places</Label>
-                                    <Input id={`edit-slot-count-${idx}`} type="number" min={1} max={100} value={slot.goalCount || ''}
-                                           onChange={e => update(idx, {goalCount: parseInt(e.target.value) || 0})}
-                                           onBlur={e => update(idx, {goalCount: Math.max(1, parseInt(e.target.value) || 1)})}/>
-                                </div>
-                                <Button type="button" variant="ghost" size="icon" aria-label={`Retirer le créneau ${idx + 1}`}
-                                        title="Retirer ce créneau"
-                                        onClick={() => setSlots(prev => prev.filter((_, i) => i !== idx))}>
-                                    <Trash2 className="h-4 w-4"/>
-                                </Button>
-                                {locked && (
-                                    <p className="col-span-full -mt-1 text-xs text-muted-foreground">
-                                        {slot.taken} inscrit{slot.taken > 1 ? 's' : ''} sur ce créneau
-                                    </p>
-                                )}
-                            </div>
-                        );
-                    })}
-                    <Button type="button" variant="outline" size="sm" onClick={() => setSlots(prev => [...prev, {
-                        role: roles[0]?.name ?? '', goalCount: 1, part: 'first', taken: 0,
-                    }])}>
-                        <Plus className="h-4 w-4"/> Ajouter un créneau
-                    </Button>
-                    {removedWithPeople.length > 0 && (
-                        <p className="text-xs font-medium text-destructive">
-                            Les inscriptions des créneaux retirés seront supprimées
-                            ({removedWithPeople.reduce((n, s) => n + s.taken, 0)} personne{removedWithPeople.reduce((n, s) => n + s.taken, 0) > 1 ? 's' : ''}).
-                        </p>
-                    )}
-                </div>
+                <SlotsEditor slots={slots} onChange={setSlots} roles={roles} startTime={startTime} endTime={endTime}
+                             idPrefix="edit-slot"/>
+                {removedWithPeople.length > 0 && (
+                    <p className="text-xs font-medium text-destructive">
+                        Les inscriptions des créneaux retirés seront supprimées
+                        ({removedWithPeople.reduce((n, s) => n + s.taken, 0)} personne{removedWithPeople.reduce((n, s) => n + s.taken, 0) > 1 ? 's' : ''}).
+                    </p>
+                )}
 
                 <DialogFooter>
                     <Button variant="outline" onClick={() => setOpen(false)}>Annuler</Button>
