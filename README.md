@@ -265,3 +265,42 @@ créé via l'outil de configuration, celui-ci peut gérer les membres et les inv
 - `npm run dev:bot` : Lance uniquement le bot Discord.
 - `npm run dev:desktop` : Lance l'application de bureau sur le serveur local (`http://localhost:3000`). Voir [apps/desktop/README.md](apps/desktop/README.md) (Rust requis).
 - `npm run build:desktop` : Construit l'installateur de l'application de bureau, branchée sur le serveur de production.
+
+## Versions, vérifications et publication (GitHub Actions)
+
+**Une seule version pour tout Solar** (site, services, app de bureau, app iPhone), gardée identique partout par
+[`scripts/version.mjs`](scripts/version.mjs) : `npm run version:check` la vérifie, et chaque pull request aussi.
+
+**Publier une version**, sans rien changer à la main :
+
+1. *Actions* → *Release* → *Run workflow* → choisir **patch** (corrections), **minor** (nouvelles fonctions) ou
+   **major** (grands changements). La version change partout dans un commit sur `remake`, et la pull request
+   `remake` → `stable` s'ouvre si elle n'existe pas.
+2. Fusionner cette pull request comme d'habitude. Sur `stable`, une version encore jamais publiée devient une
+   **release GitHub** (`vX.Y.Z`, notes tirées des pull requests fusionnées), avec les **installateurs de bureau**
+   (Windows et macOS) attachés. L'**app iPhone** suit d'elle-même : nouvelle version, donc nouveau build TestFlight.
+
+En local, la même chose : `npm run version:bump -- minor`.
+
+**Les workflows** (`.github/workflows/`) :
+
+| Workflow | Quand | Ce qu'il fait |
+|---|---|---|
+| *PR checks* | chaque pull request vers `stable` ou `remake` | build, tests, ESLint et versions, TypeScript, audit npm, revue des dépendances ; l'app iPhone et l'app de bureau seulement quand leur dossier change |
+| *Release* | à la main, puis à chaque fusion dans `stable` | version, release GitHub et installateurs (ci-dessus) |
+| *Desktop installers* | appelé par *Release*, ou à la main | installateurs Windows et macOS (voir `apps/desktop/README.md`) |
+| *App iPhone* | chaque fusion dans `stable` qui touche `apps/mobile` | mise à jour à distance ou build TestFlight (voir `apps/mobile/README.md`) |
+| *Deploy* | chaque fusion dans `stable` (hors apps mobile et bureau) | met `stable` en service sur le serveur de pré-production, avec retour automatique à la version précédente en cas d'échec (voir [`scripts/deploy/README.md`](scripts/deploy/README.md)) |
+
+Les secrets dans le code sont surveillés par **GitGuardian** (application installée sur le dépôt). **Dependabot**
+propose chaque semaine les mises à jour npm, et chaque mois celles des actions GitHub et de l'app de bureau (Rust).
+
+**Secrets du dépôt à créer une fois** (*Settings* → *Secrets and variables* → *Actions*, ou `gh secret set`) :
+`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` (déploiement, donnés par
+`scripts/deploy/install.sh`), `EXPO_TOKEN` (app iPhone), et pour signer l'app Mac `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8`. Sans eux, les workflows
+tournent quand même : rien n'est déployé, l'app iPhone n'est pas publiée, l'app Mac n'est pas signée.
+
+**Installer un serveur** (Node, MySQL, Traefik et HTTPS, Solar sous pm2, déploiement automatique) : une commande,
+voir [`scripts/deploy/README.md`](scripts/deploy/README.md).
+

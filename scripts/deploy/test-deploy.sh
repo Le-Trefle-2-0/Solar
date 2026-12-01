@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Tests solar-deploy.sh without a server: a throwaway repository and SOLAR_HOME, and stand-ins
+# for npm, npx, pm2 and curl. Linux (or WSL): bash scripts/deploy/test-deploy.sh
+
+set -Eeuo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+PASS=0
+
+ok() { PASS=$((PASS + 1)); echo "ok   $*"; }
+ko() { echo "FAIL $*"; exit 1; }
+
+# The repository: a package.json and the deploy scripts, like Solar's
+SRC="$WORK/src"
+mkdir -p "$SRC/scripts/deploy"
+cp "$HERE/solar-deploy.sh" "$HERE/ecosystem.config.cjs" "$SRC/scripts/deploy/"
+echo '{"name":"solar","version":"1.0.0"}' > "$SRC/package.json"
+git -C "$SRC" init --quiet -b stable
+git -C "$SRC" -c user.email=t@t -c user.name=t add -A
+git -C "$SRC" -c user.email=t@t -c user.name=t commit --quiet -m one
+commit_one=$(git -C "$SRC" rev-parse HEAD)
+
+# Stand-ins: they log what they are asked, and fail when a file says so
+BIN="$WORK/bin"
+mkdir -p "$BIN"
+cat > "$BIN/npm" <<'EOF'
+#!/usr/bin/env bash
+echo "npm $*" >> "$STUB_LOG"
+[ "$*" = "run build:all" ] && [ -f "$STUB_DIR/fail-build" ] && { echo "build failed" >&2; exit 1; }
+exit 0
+EOF
+cat > "$BIN/npx" <<'EOF'
+#!/usr/bin/env bash
+echo "npx $*" >> "$STUB_LOG"
+EOF
+cat > "$BIN/pm2" <<'EOF'
+#!/usr/bin/env bash
+echo "pm2 $*" >> "$STUB_LOG"
+[ "$1" = "jlist" ] && { cat "$STUB_DIR/pm2.json" 2>/dev/null || echo '[]'; }
+exit 0
+EOF
+cat > "$BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+# Healthy unless "unhealthy" names the release in service
+target=$(readlink "$SOLAR_HOME/current" 2>/dev/null || true)
+if [ -f "$STUB_DIR/unhealthy" ] && [ "$(cat "$STUB_DIR/unhealthy")" = "$(basename "$target")" ]; then
+  [[ "$*" == *"%{http_code}"* ]] && echo 502
+  exit 22
+fi
+[[ "$*" == *"%{http_code}"* ]] && echo 200
+exit 0
+EOF
+chmod +x "$BIN"/*
+
+export SOLAR_HOME="$WORK/home" STUB_DIR="$WORK/stub" STUB_LOG="$WORK/stub/log"
+mkdir -p "$SOLAR_HOME/shared" "$SOLAR_HOME/bin" "$STUB_DIR"
+echo "SECRET=x" > "$SOLAR_HOME/shared/.env"
+cat > "$SOLAR_HOME/deploy.conf" <<EOF
+REPO_URL="$SRC"
+BRANCH=stable
+KEEP=2
+HEALTH_TIMEOUT=6
+NPM="$BIN/npm"
+NPX="$BIN/npx"
+PM2="$BIN/pm2"
+CURL="$BIN/curl"
+EOF
+deploy() { bash "$HERE/solar-deploy.sh" "$@"; }
+current() { basename "$(readlink "$SOLAR_HOME/current")"; }
+commit_of() { cat "$SOLAR_HOME/current/.solar-commit"; }
+new_commit() {
+    echo "$1" > "$SRC/change.txt"
+    git -C "$SRC" -c user.email=t@t -c user.name=t add -A
+    git -C "$SRC" -c user.email=t@t -c user.name=t commit --quiet -m "$1"
+    sleep 1 # release folders are named to the second
+    git -C "$SRC" rev-parse HEAD
+}
+
+# 1. First deploy: a release, linked, with the shared .env, the steps in order, the script installed
+deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "first deploy"; }
+[ "$(commit_of)" = "$commit_one" ] || ko "current is not the first commit"
+[ -L "$SOLAR_HOME/current/.env" ] && [ "$(cat "$SOLAR_HOME/current/.env")" = "SECRET=x" ] || ko ".env not linked"
+grep -q "npm ci" "$STUB_LOG" && grep -q "npx prisma migrate deploy" "$STUB_LOG" && grep -q "npm run build:all" "$STUB_LOG" || ko "steps missing"
+grep -q "pm2 startOrReload $SOLAR_HOME/current/scripts/deploy/ecosystem.config.cjs --update-env" "$STUB_LOG" || ko "pm2 not restarted from current"
+[ -x "$SOLAR_HOME/bin/solar-deploy" ] || ko "solar-deploy not installed"
+ok "first deploy"
+
+# 2. Same commit again: nothing done
+: > "$STUB_LOG"
+deploy deploy > "$WORK/out" 2>&1 || ko "second deploy"
+grep -q "déjà en service" "$WORK/out" && ! grep -q "npm ci" "$STUB_LOG" || ko "same commit rebuilt"
+ok "same commit: nothing to do"
+
+# 3. A failed build: the version in service stays, the unfinished folder goes
+first=$(current)
+commit_two=$(new_commit two)
+touch "$STUB_DIR/fail-build"
+if deploy deploy > "$WORK/out" 2>&1; then ko "a failed build succeeded"; fi
+rm "$STUB_DIR/fail-build"
+[ "$(current)" = "$first" ] || ko "current changed after a failed build"
+[ "$(ls "$SOLAR_HOME/releases" | wc -l)" = 1 ] || ko "unfinished release left behind"
+ok "failed build: the version in service stays"
+
+# 4. Second version, then an unhealthy third: back to the second by itself
+deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy two"; }
+[ "$(commit_of)" = "$commit_two" ] || ko "two not in service"
+second=$(current)
+commit_three=$(new_commit three)
+# The third release's folder name is not known in advance: any new one is unhealthy
+cat > "$BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+target=$(basename "$(readlink "$SOLAR_HOME/current")")
+if [ "$target" != "$(cat "$STUB_DIR/healthy")" ]; then [[ "$*" == *"%{http_code}"* ]] && echo 502; exit 22; fi
+[[ "$*" == *"%{http_code}"* ]] && echo 200
+exit 0
+EOF
+echo "$second" > "$STUB_DIR/healthy"
+if deploy deploy > "$WORK/out" 2>&1; then ko "an unhealthy release succeeded"; fi
+[ "$(current)" = "$second" ] || ko "not back on two after a failed check"
+grep -q "Retour à la version précédente" "$WORK/out" || ko "rollback not reported"
+ok "unhealthy release: back to the previous one"
+
+# 5. rollback, and old releases pruned (KEEP=2, current and previous always kept)
+cat > "$BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+[[ "$*" == *"%{http_code}"* ]] && echo 200
+exit 0
+EOF
+deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy three"; }
+[ "$(commit_of)" = "$commit_three" ] || ko "three not in service"
+deploy rollback > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "rollback"; }
+[ "$(current)" = "$second" ] || ko "rollback did not go back to two"
+[ "$(ls "$SOLAR_HOME/releases" | wc -l)" -le 3 ] || ko "old releases not pruned"
+ok "rollback and pruning"
+
+# 6. The deploy key runs only the allowed commands
+for bad in "bash" "deploy x;rm -rf /" "deploy \$(id)" "rollback now" "status x" "deploy a b"; do
+    if SSH_ORIGINAL_COMMAND="$bad" deploy ssh > /dev/null 2>&1; then ko "allowed: $bad"; fi
+done
+SSH_ORIGINAL_COMMAND="status" deploy ssh > /dev/null 2>&1 || ko "status refused"
+SSH_ORIGINAL_COMMAND="deploy $commit_three" deploy ssh > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy by commit refused"; }
+[ "$(commit_of)" = "$commit_three" ] || ko "deploy by commit did not deploy it"
+ok "deploy key: only deploy <commit>, rollback, status"
+
+# 7. Services started from another folder (an older install) are replaced
+echo '[{"name":"solar-api","pm2_env":{"pm_cwd":"/home/old/Solar/apps/api"}}]' > "$STUB_DIR/pm2.json"
+: > "$STUB_LOG"
+deploy rollback > /dev/null 2>&1 || ko "rollback with stale pm2"
+grep -q "pm2 delete solar-api" "$STUB_LOG" || ko "stale pm2 service kept"
+ok "pm2 services from an older install replaced"
+
+# 8. A kept release (rolled back from) comes back without being rebuilt
+# Test 7 went back to "two": "three" is still kept, built
+[ "$(commit_of)" = "$commit_two" ] || ko "not on two before reuse"
+: > "$STUB_LOG"
+deploy deploy "$commit_three" > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "redeploy kept release"; }
+[ "$(commit_of)" = "$commit_three" ] || ko "kept release not back in service"
+grep -q "Déjà construite" "$WORK/out" && ! grep -q "npm ci" "$STUB_LOG" || ko "kept release rebuilt"
+ok "kept release: back in service without rebuilding"
+
+echo "$PASS tests passed"

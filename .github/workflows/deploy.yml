@@ -1,0 +1,86 @@
+name: Deploy
+
+# Puts stable in service on the pre-production server (letrefle.org), at each merge. The server
+# does the work (scripts/deploy/solar-deploy.sh): a new release folder built next to the one in
+# service, then the switch, then a check, and back to the previous version if the site does not
+# answer. GitHub's key may only ask for "deploy <commit>", "rollback" or "status"
+# (scripts/deploy/README.md).
+#
+# By hand: Actions > Deploy > Run workflow, to deploy a commit or branch again, roll back, or see
+# the server's state.
+
+on:
+  push:
+    branches:
+      - stable
+    # The apps have their own workflows: nothing changes on the server for them
+    paths-ignore:
+      - "apps/mobile/**"
+      - "apps/desktop/**"
+      - "**/*.md"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy, rollback (version précédente) ou status"
+        type: choice
+        options:
+          - deploy
+          - rollback
+          - status
+        default: deploy
+      ref:
+        description: "Pour deploy : un commit ou une branche (vide = ce commit de stable)"
+        required: false
+
+concurrency:
+  group: deploy-preprod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Pré-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: preprod
+      url: https://letrefle.org
+    steps:
+      - name: Connexion au serveur
+        id: ssh
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::warning::$name missing (scripts/deploy/README.md): nothing deployed"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          # The server's own key, given once: no "trust on first use"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: ${{ inputs.action || 'deploy' }}
+        if: steps.ssh.outputs.ready == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          ACTION: ${{ inputs.action || 'deploy' }}
+          REF: ${{ inputs.ref || github.sha }}
+        run: |
+          case "$ACTION" in
+            deploy) request="deploy $REF" ;;
+            *) request="$ACTION" ;;
+          esac
+          echo "→ $request"
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$request"
