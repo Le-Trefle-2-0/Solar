@@ -38,6 +38,11 @@ export default async function AuthPage({params}: { params: Promise<{ pathname: s
     if (isFirstAccount && pathname === "sign-in") {
         redirect("/auth/sign-up");
     }
+    // Accounts are created by invitation (Bénévoles tab): sign-up only exists for the very first
+    // account, the owner's, at installation
+    if (!isFirstAccount && pathname === "sign-up") {
+        redirect("/auth/sign-in");
+    }
 
     return (
         <div className="flex flex-col gap-4 w-full items-center">
