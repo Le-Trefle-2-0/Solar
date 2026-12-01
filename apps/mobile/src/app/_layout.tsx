@@ -10,6 +10,7 @@ import { EcoutesProvider } from '@/lib/ecoutes';
 import { PushNotifications } from '@/lib/notifications';
 import { PermanenceLiveActivity } from '@/lib/permanence-live-activity';
 import { SessionProvider, useSession } from '@/lib/session';
+import { SoundCues } from '@/lib/sound-cues';
 import { SocketProvider } from '@/lib/socket';
 import { CallProvider } from '@/lib/voice/call';
 
@@ -73,6 +74,7 @@ function RootStack() {
         <CallProvider>
           <AppLockProvider>
             <PushNotifications />
+            <SoundCues />
             <PermanenceLiveActivity />
             {stack}
           </AppLockProvider>

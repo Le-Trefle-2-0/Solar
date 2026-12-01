@@ -37,6 +37,9 @@ export default function ParametresScreen() {
         <ListItem onPress={() => router.push('/notifications')} supportingText="Messages, écoutes, rappels de permanence">
           <Text>Notifications</Text>
         </ListItem>
+        <ListItem onPress={() => router.push('/sons')} supportingText="Écouter les sons de l’application">
+          <Text>Sons</Text>
+        </ListItem>
         {lock.available && (
           <ListItem
             supportingText={`Demander ${lock.method} en revenant dans Solar après plus d’une minute`}

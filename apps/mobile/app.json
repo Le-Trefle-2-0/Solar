@@ -77,6 +77,13 @@
         {
           "enablePushNotifications": true
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Solar utilise le micro pendant les appels vocaux des écoutes et des permanences.",
+          "enableBackgroundPlayback": false
+        }
       ]
     ],
     "experiments": {

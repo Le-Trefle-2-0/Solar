@@ -6,6 +6,7 @@ import { RTCAudioSession } from 'react-native-webrtc';
 
 import { api, getToken } from '@/lib/api';
 import { useEcoutes } from '@/lib/ecoutes';
+import { playEvent, setInCall } from '@/lib/sounds';
 import { VoiceSession, type VoiceParticipant, type VoiceRoom, type VoiceStatus } from '@/lib/voice/session';
 
 /**
@@ -111,6 +112,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     callId.current = null;
     session.current = null;
     setCall(null);
+    if (s) playEvent('voiceLeave');
+    setInCall(false);
     if (useCallKit && id && reason !== 'system') {
       // 1: failed, 2: remote ended. Ended here: endCall, which the system animates
       if (reason === 'local') RNCallKeep.endCall(id);
@@ -137,6 +140,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const setMuted = useCallback((muted: boolean) => {
     const s = session.current;
     if (!s) return;
+    if (s.muted !== muted) playEvent(muted ? 'voiceMute' : 'voiceUnmute');
     void s.setMuted(muted);
     setCall(c => (c ? { ...c, muted } : c));
     // The system's interface shows the same state
@@ -164,6 +168,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     });
     RNCallKeep.addEventListener('didPerformSetMutedCallAction', ({ muted, callUUID }) => {
       if (callUUID !== callId.current || !session.current || session.current.muted === muted) return;
+      playEvent(muted ? 'voiceMute' : 'voiceUnmute');
       void session.current.setMuted(muted);
       setCall(c => (c ? { ...c, muted } : c));
     });
@@ -199,6 +204,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const id = uuid();
     callId.current = id;
     let connectedOnce = false;
+    /** Who else is in the call, for the sounds of arrivals and departures. */
+    let others: Set<string> | null = null;
+    setInCall(true);
     const s = new VoiceSession(
       room,
       async () => {
@@ -218,12 +226,21 @@ export function CallProvider({ children }: { children: ReactNode }) {
           if (firstConnection) {
             connectedOnce = true;
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            playEvent('voiceJoin');
             if (useCallKit) RNCallKeep.reportConnectedOutgoingCallWithUUID(id);
           }
           setCall(c => (c ? { ...c, status, connectedAt: firstConnection ? Date.now() : c.connectedAt } : c));
         },
         onParticipants: participants => {
-          if (session.current === s) setCall(c => (c ? { ...c, participants } : c));
+          if (session.current !== s) return;
+          setCall(c => (c ? { ...c, participants } : c));
+          // The first list is who was already there: no sound for them
+          const present = new Set(participants.map(p => p.peerId));
+          if (others) {
+            if ([...present].some(id => !others!.has(id))) playEvent('voiceJoin');
+            else if ([...others].some(id => !present.has(id))) playEvent('voiceLeave');
+          }
+          others = present;
         },
       },
     );
