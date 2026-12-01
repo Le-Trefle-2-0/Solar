@@ -34,6 +34,8 @@ EOF
 cat > "$BIN/npx" <<'EOF'
 #!/usr/bin/env bash
 echo "npx $*" >> "$STUB_LOG"
+[ -f "$STUB_DIR/fail-migrate" ] && { echo "migration failed" >&2; exit 1; }
+exit 0
 EOF
 cat > "$BIN/pm2" <<'EOF'
 #!/usr/bin/env bash
@@ -84,6 +86,11 @@ deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "first deploy"; }
 [ -L "$SOLAR_HOME/current/.env" ] && [ "$(cat "$SOLAR_HOME/current/.env")" = "SECRET=x" ] || ko ".env not linked"
 grep -q "npm ci" "$STUB_LOG" && grep -q "npx prisma migrate deploy" "$STUB_LOG" && grep -q "npm run build:all" "$STUB_LOG" || ko "steps missing"
 grep -q "pm2 startOrReload $SOLAR_HOME/current/scripts/deploy/ecosystem.config.cjs --update-env" "$STUB_LOG" || ko "pm2 not restarted from current"
+# Built while running, then stopped (maintenance page), then migrated, then started
+line() { grep -n "$1" "$STUB_LOG" | head -1 | cut -d: -f1; }
+[ "$(line 'npm run build:all')" -lt "$(line 'pm2 stop /^solar-/')" ] || ko "services stopped before the build"
+[ "$(line 'pm2 stop /^solar-/')" -lt "$(line 'npx prisma migrate deploy')" ] || ko "migrations while the services run"
+[ "$(line 'npx prisma migrate deploy')" -lt "$(line 'pm2 startOrReload')" ] || ko "services started before the migrations"
 [ -x "$SOLAR_HOME/bin/solar-deploy" ] || ko "solar-deploy not installed"
 ok "first deploy"
 
@@ -97,11 +104,23 @@ ok "same commit: nothing to do"
 first=$(current)
 commit_two=$(new_commit two)
 touch "$STUB_DIR/fail-build"
+: > "$STUB_LOG"
 if deploy deploy > "$WORK/out" 2>&1; then ko "a failed build succeeded"; fi
 rm "$STUB_DIR/fail-build"
+! grep -q "pm2 stop" "$STUB_LOG" || ko "services stopped for a failed build"
 [ "$(current)" = "$first" ] || ko "current changed after a failed build"
 [ "$(ls "$SOLAR_HOME/releases" | wc -l)" = 1 ] || ko "unfinished release left behind"
-ok "failed build: the version in service stays"
+ok "failed build: the version in service stays, never stopped"
+
+# 3b. A failed migration: the services, stopped for it, start again on the version in service
+touch "$STUB_DIR/fail-migrate"
+: > "$STUB_LOG"
+if deploy deploy > "$WORK/out" 2>&1; then ko "a failed migration succeeded"; fi
+rm "$STUB_DIR/fail-migrate"
+[ "$(current)" = "$first" ] || ko "current changed after a failed migration"
+grep -q "pm2 restart /^solar-/" "$STUB_LOG" || ko "services not restarted after a failed migration"
+[ "$(ls "$SOLAR_HOME/releases" | wc -l)" = 1 ] || ko "release of a failed migration left behind"
+ok "failed migration: the previous version starts again"
 
 # 4. Second version, then an unhealthy third: back to the second by itself
 deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy two"; }
@@ -121,6 +140,15 @@ if deploy deploy > "$WORK/out" 2>&1; then ko "an unhealthy release succeeded"; f
 [ "$(current)" = "$second" ] || ko "not back on two after a failed check"
 grep -q "Retour à la version précédente" "$WORK/out" || ko "rollback not reported"
 ok "unhealthy release: back to the previous one"
+
+# 4b. Nothing answers, not even the previous version: stopped, the maintenance page shows
+echo "none" > "$STUB_DIR/healthy"
+: > "$STUB_LOG"
+if deploy deploy > "$WORK/out" 2>&1; then ko "a release succeeded with nothing answering"; fi
+[ "$(tail -1 "$STUB_LOG")" = "pm2 stop /^solar-/" ] || ko "services left running with nothing answering"
+echo "$second" > "$STUB_DIR/healthy"
+deploy rollback > /dev/null 2>&1 || true
+ok "nothing answers: services stopped, maintenance page"
 
 # 5. rollback, and old releases pruned (KEEP=2, current and previous always kept)
 cat > "$BIN/curl" <<'EOF'

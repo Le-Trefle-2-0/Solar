@@ -8,9 +8,13 @@
 #     shared/.env                the configuration, linked into every release
 #     deploy.conf                REPO_URL, BRANCH, KEEP, ports (written by install.sh)
 #
-# A new version is built next to the one in service, which keeps running: a failed install,
-# migration or build changes nothing. Then the link switches, pm2 restarts the services, and if
-# they do not answer within HEALTH_TIMEOUT seconds, the previous version comes back by itself.
+# 1. The new version is installed and built next to the one in service, which keeps running: a
+#    failed install or build changes nothing.
+# 2. The services stop: the proxy (Traefik) shows its maintenance page.
+# 3. The migrations run. If they fail, the previous version starts again.
+# 4. The link switches and pm2 starts the services. The site is back once the API and the site
+#    answer; if they do not within HEALTH_TIMEOUT seconds, the previous version comes back, and if
+#    it does not answer either, the maintenance page stays.
 #
 #   solar-deploy deploy [commit|branch]   the branch's latest commit by default
 #   solar-deploy rollback                 back to the previous release
@@ -176,22 +180,34 @@ cmd_deploy() {
     echo "$commit" > "$dir/.solar-commit"
     ln -s "$SHARED/.env" "$dir/.env"
 
-    # Until the switch, a failure only removes the unfinished folder: the version in service stays
-    trap 'log "Échec avant la mise en service : la version actuelle continue de tourner"; rm -rf "$dir"' ERR
+    # Built while the version in service keeps running: a failure only removes the unfinished folder
+    trap 'log "Échec du build : la version actuelle continue de tourner"; rm -rf "$dir"' ERR
 
     section "Dépendances"
     (cd "$dir" && SOLAR_COMMIT="$commit" "$NPM" ci --no-audit --no-fund)
 
-    section "Migrations de la base"
-    (cd "$dir" && "$NPX" prisma migrate deploy)
-
     section "Build"
     (cd "$dir" && SOLAR_COMMIT="$commit" "$NPM" run build:all)
     trap - ERR
-
     touch "$dir/.solar-built"
 
+    # From here the database changes: the services stop, and the proxy shows its maintenance page
+    # until the new version answers (or the previous one is back)
+    section "Maintenance : arrêt des services"
+    stop_services
+    trap 'log "Échec des migrations : la version précédente repart"; rm -rf "$dir"; "$PM2" restart "/^solar-/" > /dev/null 2>&1 || true' ERR
+
+    section "Migrations de la base"
+    (cd "$dir" && "$NPX" prisma migrate deploy)
+    trap - ERR
+
     activate "$name" "$current"
+}
+
+# All of Solar's services stopped (pm2 keeps them, stopped): the proxy shows the maintenance page
+stop_services() {
+    "$PM2" stop "/^solar-/" > /dev/null 2>&1 || true
+    log "Services arrêtés : page de maintenance"
 }
 
 # Puts a built release in service: the link, pm2, the check; back to `previous` if it does not answer
@@ -208,14 +224,20 @@ activate() {
         log "Le site et l'API répondent : $name est en service"
     else
         log "Pas de réponse après ${HEALTH_TIMEOUT}s"
+        local back=0
         if [ -n "$previous" ] && [ "$previous" != "$name" ] && [ -d "$RELEASES/$previous" ]; then
             log "Retour à la version précédente : $previous"
             switch_to "$previous"
             restart_services
-            wait_healthy && log "La version précédente répond de nouveau" || log "La version précédente ne répond pas non plus"
+            if wait_healthy; then
+                back=1
+                log "La version précédente répond de nouveau"
+            fi
             # Gone, so that a later rollback never goes back to it
             rm -rf "${RELEASES:?}/$name"
         fi
+        # Nothing answers: stopped, so visitors get the maintenance page rather than errors
+        [ "$back" = 1 ] || stop_services
         fail "déploiement de $(release_commit "$name") annulé (journaux : pm2 logs --lines 100)"
     fi
 

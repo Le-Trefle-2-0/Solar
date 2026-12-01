@@ -21,12 +21,16 @@ Le workflow [`deploy.yml`](../../.github/workflows/deploy.yml) appelle `solar-de
   repo/                               copie du dépôt, mise à jour à chaque déploiement
 ```
 
-1. La nouvelle version est construite **à côté** de celle en service, qui continue de tourner : `npm ci`, les
-   migrations, `npm run build:all`. Si une étape échoue, son dossier est supprimé et rien ne change pour les
+1. La nouvelle version est installée et construite **à côté** de celle en service, qui continue de tourner :
+   `npm ci`, `npm run build:all`. Si une étape échoue, son dossier est supprimé et rien ne change pour les
    utilisateurs.
-2. Le lien `current` bascule d'un coup, et pm2 redémarre les services (quelques secondes).
-3. L'API (`/health`) et le site doivent répondre dans les 2 minutes. Sinon, la version précédente revient
-   d'elle-même, et le workflow GitHub passe au rouge.
+2. Les services s'arrêtent : Traefik affiche la **page de maintenance**.
+3. Les migrations de la base. Si elles échouent, la version précédente repart.
+4. Le lien `current` bascule et pm2 démarre les services. Le site revient dès que l'API (`/health`) et le site
+   répondent. Sinon, dans les 2 minutes, la version précédente revient ; si elle ne répond pas non plus, les
+   services restent arrêtés et la page de maintenance reste affichée. Le workflow GitHub passe alors au rouge.
+
+Seules les étapes 2 à 4 coupent le site : en général moins d'une minute, migrations comprises.
 
 Une version déjà construite et encore gardée (après un retour en arrière) revient en service sans être
 reconstruite.
