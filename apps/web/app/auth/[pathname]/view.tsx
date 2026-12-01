@@ -10,6 +10,7 @@ import {toast} from "sonner";
 import {useRouter} from "next/navigation";
 import {Fingerprint, Key, Loader2, ShieldCheck} from "lucide-react";
 import Link from "next/link";
+import Image from "next/image";
 import {InputOTP, InputOTPGroup, InputOTPSlot} from "@/components/ui/input-otp";
 
 export function AuthView({pathname}: { pathname: string }) {
@@ -266,6 +267,8 @@ export function AuthView({pathname}: { pathname: string }) {
     return (
         <main className="flex grow flex-col items-center justify-center p-4 w-full">
             <div className="w-full max-w-[400px]">
+                <Image src="/solar/solar-logo-signature-couleur.svg" alt="Solar, un outil du Trèfle 2.0"
+                       width={915} height={462} priority className="mx-auto mb-6 h-auto w-48"/>
                 <Card>
                     <CardHeader>
                         <CardTitle>{cardTitle}</CardTitle>

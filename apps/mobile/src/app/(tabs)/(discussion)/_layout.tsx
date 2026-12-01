@@ -1,0 +1,10 @@
+import { Stack } from 'expo-router/stack';
+
+// A conversation: the small title, as in the Permanence tab
+export default function DiscussionLayout() {
+  return (
+    <Stack screenOptions={{ headerTransparent: true, headerBackButtonDisplayMode: 'minimal' }}>
+      <Stack.Screen name="discussion" options={{ title: 'Discussion' }} />
+    </Stack>
+  );
+}

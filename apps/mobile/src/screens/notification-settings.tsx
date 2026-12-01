@@ -5,6 +5,7 @@ import { ActionSheetIOS, ActivityIndicator, Alert, Linking, Platform, ScrollView
 
 import { Row, Section } from '@/components/grouped';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
+import { readable } from '@/lib/layout';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
 
@@ -78,7 +79,7 @@ export function NotificationSettings() {
   };
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
+    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.background }} contentContainerStyle={[styles.content, readable]}>
       <Stack.Screen options={{ title: 'Notifications', headerLargeTitleEnabled: false }} />
 
       {allowed === false && (

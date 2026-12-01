@@ -40,7 +40,6 @@ import {
 import {Collapsible, CollapsibleContent, CollapsibleTrigger} from "@/components/ui/collapsible";
 import Image from "next/image";
 import {apiFetch} from "@/lib/api";
-import logo from "@/public/logo.svg";
 import {Socket} from "socket.io-client";
 import {useSocket} from "@/context/Socket";
 import {VoiceDock} from "@/components/voice/voice-dock";
@@ -288,24 +287,22 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
 
     return (
         <Sidebar variant="inset" {...props}>
-            <SidebarHeader>
-                <SidebarMenu>
-                    <SidebarMenuItem>
-                        <SidebarMenuButton size="lg" asChild>
-                            <Link href="/app">
-                                <div
-                                    className="text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                                    {/* Decorative: the name next to it says the same */}
-                                    <Image src={logo} alt="" height={80}/>
-                                </div>
-                                <div className="grid flex-1 text-left text-sm leading-tight">
-                                    <span className="truncate font-medium">Le Trèfle 2.0</span>
-                                    <span className="truncate text-xs">Association d'écoute</span>
-                                </div>
-                            </Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                </SidebarMenu>
+            {/* The kit's "signature" logo as drawn (Solar, un outil du Trèfle 2.0), in colour or negative
+                with the theme, its "S" lined up with the menu's icons; folded sidebar: the small-size symbol */}
+            <SidebarHeader className="px-5 pt-4 pb-1 group-data-[collapsible=icon]:px-2">
+                <Link href="/app"
+                      className="block w-fit rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+                    <Image src="/solar/solar-logo-signature-couleur.svg" alt="Solar, un outil du Trèfle 2.0"
+                           width={915} height={462} priority
+                           className="h-16 w-auto dark:hidden group-data-[collapsible=icon]:hidden"/>
+                    <Image src="/solar/solar-logo-signature-negatif.svg" alt="Solar, un outil du Trèfle 2.0"
+                           width={915} height={462} priority
+                           className="hidden h-16 w-auto dark:block group-data-[collapsible=icon]:!hidden"/>
+                    <Image src="/solar/solar-symbole-couleur-petite-taille.svg" alt="Solar" width={32} height={32}
+                           className="hidden size-8 group-data-[collapsible=icon]:block dark:group-data-[collapsible=icon]:hidden"/>
+                    <Image src="/solar/solar-symbole-negatif-petite-taille.svg" alt="Solar" width={32} height={32}
+                           className="hidden size-8 dark:group-data-[collapsible=icon]:block"/>
+                </Link>
             </SidebarHeader>
             {/* Vertical scroll only: nothing in the list may push the sidebar sideways */}
             <SidebarContent className="overflow-x-hidden overflow-y-auto">

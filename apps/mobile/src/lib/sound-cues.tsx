@@ -1,5 +1,4 @@
 import * as Notifications from 'expo-notifications';
-import { usePathname } from 'expo-router';
 import { useEffect, useRef } from 'react';
 
 import { useEcoutes } from '@/lib/ecoutes';
@@ -9,6 +8,19 @@ import { playEvent, REPEAT_EVERY_MS, REPEAT_FOR_MS } from '@/lib/sounds';
 
 /** Two messages within this delay in the same écoute: one sound. */
 const MESSAGE_SOUND_GAP_MS = 4000;
+
+/** The écoute whose conversation is on screen (full screen, or beside the list on iPad). */
+let viewing: string | null = null;
+
+/** Called by the conversation of an écoute while it is shown: its messages make no sound. */
+export function useViewingChannel(channelId: string) {
+  useEffect(() => {
+    viewing = channelId;
+    return () => {
+      if (viewing === channelId) viewing = null;
+    };
+  }, [channelId]);
+}
 
 type MessageEvent = { channel?: { id?: string }; author?: { id?: string } };
 type TicketOpenedEvent = { ticketId?: number; channelId?: string };
@@ -24,13 +36,6 @@ export function SoundCues() {
   const { me, can } = useSession();
   const { socket } = useSocket();
   const { mine, waiting, presence } = useEcoutes();
-  const pathname = usePathname();
-
-  const screen = useRef(pathname);
-  useEffect(() => {
-    screen.current = pathname;
-  }, [pathname]);
-
   // An écoute assigned to me: one that was not mine in the previous list (the first is the start)
   const assigned = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -71,7 +76,7 @@ export function SoundCues() {
       const channelId = m?.channel?.id;
       if (!channelId || !mineIds.current.has(channelId) || m.author?.id === me?.id) return;
       // Already reading it
-      if (screen.current === `/ecoute/${channelId}`) return;
+      if (viewing === channelId) return;
       const last = lastMessageSound.current.get(channelId) ?? 0;
       if (Date.now() - last < MESSAGE_SOUND_GAP_MS) return;
       lastMessageSound.current.set(channelId, Date.now());

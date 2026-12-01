@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 
 import { PrimaryButton, TextButton } from '@/components/button';
 import { colors } from '@/constants/colors';
@@ -29,6 +29,7 @@ function message(error: { code?: string; message?: string; status?: number } | n
 
 export function SignIn() {
   const { accessError, signOut } = useSession();
+  const scheme = useColorScheme();
   const [step, setStep] = useState<Step>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -74,8 +75,16 @@ export function SignIn() {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Image source={require('@/assets/images/splash-icon.png')} style={styles.logo} contentFit="contain" accessibilityIgnoresInvertColors />
-        <Text style={styles.title} accessibilityRole="header">Solar</Text>
+        {/* Solar's logo (the app's, not the association's), in colour or negative with the theme */}
+        <Image
+          source={scheme === 'dark' ? require('@/assets/images/solar-logo-dark.png') : require('@/assets/images/solar-logo.png')}
+          style={styles.logo}
+          contentFit="contain"
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel="Solar"
+          accessibilityIgnoresInvertColors
+        />
         <Text style={styles.subtitle}>
           {step === 'credentials'
             ? 'Connectez-vous avec votre compte Le Trèfle 2.0.'
@@ -188,9 +197,10 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   logo: {
-    width: 88,
-    height: 88,
+    width: 200,
+    height: 80,
     alignSelf: 'center',
+    marginBottom: 8,
   },
   title: {
     fontSize: 28,

@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
 import { api, ApiError } from '@/lib/api';
 import { formatDay, sameDay } from '@/lib/format';
+import { centeringInset, readable } from '@/lib/layout';
 import { useSession } from '@/lib/session';
 import { useSocket } from '@/lib/socket';
 import { authorLabel, type Message, type Reaction } from '@/lib/types';
@@ -76,6 +77,8 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
   const [loadingMore, setLoadingMore] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  /** The conversation's own width (a column on iPad): the composer's content stays under the messages. */
+  const [width, setWidth] = useState(0);
   const [typing, setTyping] = useState<string | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSent = useRef(0);
@@ -277,7 +280,10 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
 
   return (
     // The parent already starts below the navigation bar: no extra offset
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      onLayout={e => setWidth(e.nativeEvent.layout.width)}>
       {banner}
       {loading ? (
         <View style={styles.center}><ActivityIndicator /></View>
@@ -289,7 +295,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
           data={data}
           inverted
           keyExtractor={m => String(m.id)}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, readable]}
           onEndReached={() => void loadOlder()}
           onEndReachedThreshold={0.3}
           keyboardDismissMode="interactive"
@@ -346,7 +352,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
       />
 
       {writable && replyTo && (
-        <View style={styles.replying}>
+        <View style={[styles.replying, { paddingHorizontal: centeringInset(width, 16) }]}>
           <SymbolView name={{ ios: 'arrowshape.turn.up.left.fill', android: 'reply' }} size={14} tintColor={SOLAR_GREEN} />
           <View style={styles.replyingText}>
             <Text style={styles.replyingAuthor} numberOfLines={1}>Réponse à {authorLabel(replyTo, me?.id)}</Text>
@@ -359,7 +365,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
       )}
 
       {writable ? (
-        <View style={[styles.composer, replyTo && styles.composerReplying, { paddingBottom: bottom }]}>
+        <View style={[styles.composer, replyTo && styles.composerReplying, { paddingBottom: bottom, paddingHorizontal: centeringInset(width, 12) }]}>
           {quickReplies && (
             <Pressable
               onPress={() => void pickQuickReply()}
@@ -392,7 +398,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
           </Pressable>
         </View>
       ) : footer ? (
-        <View style={[styles.readOnly, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={[styles.readOnly, { paddingBottom: Math.max(insets.bottom, 12), paddingHorizontal: centeringInset(width, 24) }]}>
           {typeof footer === 'string' ? <Text style={styles.muted}>{footer}</Text> : footer}
         </View>
       ) : null}

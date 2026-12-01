@@ -23,6 +23,7 @@ export async function generateMetadata({params}: { params: Promise<{ pathname: s
     return constructMetadata({
         title,
         noIndex: true,
+        brand: "solar",
     });
 }
 

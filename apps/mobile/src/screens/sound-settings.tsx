@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 
 import { Row, Section } from '@/components/grouped';
 import { colors } from '@/constants/colors';
+import { readable } from '@/lib/layout';
 import { playSound, SOUND_EVENTS } from '@/lib/sounds';
 
 const GROUPS = [
@@ -14,7 +15,7 @@ const GROUPS = [
 /** The app's sounds, to hear them: the same as on the website, with nothing to set. */
 export function SoundSettings() {
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
+    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.background }} contentContainerStyle={[styles.content, readable]}>
       <Stack.Screen options={{ title: 'Sons', headerLargeTitleEnabled: false }} />
       {GROUPS.map((group, i) => (
         <Section

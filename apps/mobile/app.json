@@ -28,11 +28,20 @@
     "android": {
       "package": "org.letrefle.solar",
       "adaptiveIcon": {
-        "backgroundColor": "#F7FAF6",
+        "backgroundColor": "#F6F6F6",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.CALL_PHONE",
+        "android.permission.READ_PHONE_NUMBERS",
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "output": "static",
@@ -43,11 +52,12 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F7FAF6",
+          "backgroundColor": "#F6F6F6",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 140,
+          "imageWidth": 160,
           "dark": {
-            "backgroundColor": "#202020"
+            "backgroundColor": "#202020",
+            "image": "./assets/images/splash-icon-dark.png"
           }
         }
       ],
@@ -61,6 +71,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/images/notification-icon.png",
           "color": "#8cc088"
         }
       ],

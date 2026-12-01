@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 're
 import { PrimaryButton, TextButton } from '@/components/button';
 import { EmptyState } from '@/components/grouped';
 import { colors } from '@/constants/colors';
+import { readable } from '@/lib/layout';
 import { api, ApiError } from '@/lib/api';
 import { formatDay, formatRange, formatShortDay, formatTime } from '@/lib/format';
 import { placesLabel, slotTitle, type Permanence, type Slot } from '@/lib/planning';
@@ -82,7 +83,7 @@ export function PermanenceDetail({ id }: { id: string }) {
   const over = new Date(event.end).getTime() < loadedAt;
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
+    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.background }} contentContainerStyle={[styles.content, readable]}>
       <Stack.Screen options={{ title: event.title, headerLargeTitleEnabled: false }} />
 
       <View style={styles.header}>

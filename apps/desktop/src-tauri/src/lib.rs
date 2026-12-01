@@ -265,8 +265,17 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 show_main(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
+    // Solar's tray icons (icons/, from the identity kit): on macOS a black "template" image that the
+    // system recolours for a light or dark menu bar; elsewhere the small symbol in colour
+    #[cfg(target_os = "macos")]
+    {
+        tray = tray
+            .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?)
+            .icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        tray = tray.icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?);
     }
     tray.build(app)?;
     Ok(())

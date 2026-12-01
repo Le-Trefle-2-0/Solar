@@ -9,11 +9,14 @@ import { useEcoutes } from '@/lib/ecoutes';
 import { playEvent, setInCall } from '@/lib/sounds';
 import { VoiceSession, type VoiceParticipant, type VoiceRoom, type VoiceStatus } from '@/lib/voice/session';
 
+import { startCallService, stopCallService } from '../../../modules/call-service/src';
+
 /**
  * The one call in progress, shown in iOS's own call interface (CallKit): the green pill and the
  * Dynamic Island, mute, hang up and audio output from the system, audio that goes on in the
- * background, and a phone call arriving handled like any other. On Android the call runs without
- * the system's call interface for now.
+ * background, and a phone call arriving handled like any other. On Android, a foreground service
+ * (modules/call-service) keeps the microphone and the audio going in the background, with an
+ * ongoing notification that brings the call back.
  *
  * Hanging up an écoute's call, from the app or the system, ends it for both: the écoute goes on in
  * text. A dropped connection only leaves: the call can be joined again.
@@ -114,6 +117,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setCall(null);
     if (s) playEvent('voiceLeave');
     setInCall(false);
+    stopCallService();
     if (useCallKit && id && reason !== 'system') {
       // 1: failed, 2: remote ended. Ended here: endCall, which the system animates
       if (reason === 'local') RNCallKeep.endCall(id);
@@ -193,6 +197,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const id = callId.current;
     if (useCallKit && id) RNCallKeep.endCall(id);
     s?.leave();
+    stopCallService();
   }, []);
 
   const start = useCallback(async (room: VoiceRoom, title: string) => {
@@ -227,6 +232,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
             connectedOnce = true;
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             playEvent('voiceJoin');
+            // Once the microphone is ours (Android refuses a microphone service before)
+            startCallService(title, 'Appel en cours · touchez pour y revenir');
             if (useCallKit) RNCallKeep.reportConnectedOutgoingCallWithUUID(id);
           }
           setCall(c => (c ? { ...c, status, connectedAt: firstConnection ? Date.now() : c.connectedAt } : c));

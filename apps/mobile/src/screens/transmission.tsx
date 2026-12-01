@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, Text
 
 import { Row, Section } from '@/components/grouped';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
+import { readable } from '@/lib/layout';
 import { api, ApiError } from '@/lib/api';
 import { useEcoutes } from '@/lib/ecoutes';
 import { ecouteTitle } from '@/lib/format';
@@ -124,7 +125,7 @@ export function Transmission({ channelId }: { channelId: string }) {
   return (
     <ScrollView
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, readable]}
       contentInsetAdjustmentBehavior="automatic"
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"

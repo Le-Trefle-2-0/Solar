@@ -8,6 +8,7 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 import { EmptyState, Row, Section } from '@/components/grouped';
 import { dayKey, MonthCalendar, type DayMark } from '@/components/month-calendar';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
+import { readable, useWide } from '@/lib/layout';
 import { api, ApiError } from '@/lib/api';
 import { formatDay, formatRange, formatShortDay } from '@/lib/format';
 import { slotTitle, type MyRegistration, type Permanence, type PlanningRequest, type Slot } from '@/lib/planning';
@@ -40,6 +41,7 @@ export function Planning() {
   const [requests, setRequests] = useState<PlanningRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const wide = useWide();
   const [registering, setRegistering] = useState<string | null>(null);
   /** When the list was read: "today" and the deadlines are judged from there. */
   const [loadedAt, setLoadedAt] = useState(0);
@@ -165,11 +167,9 @@ export function Planning() {
 
   const dayEvents = byDay.get(selectedDay) ?? [];
 
-  return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ backgroundColor: colors.background }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}>
+  const refresher = <RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />;
+  const headerButton = (
+    <>
       {can('permanence.open') && (
         <Stack.Screen
           options={{
@@ -185,9 +185,16 @@ export function Planning() {
           }}
         />
       )}
+    </>
+  );
+  const statusView = (
+    <>
       {error && <EmptyState title="Erreur" message={error} />}
       {events === null && !error && <ActivityIndicator style={styles.loading} />}
-
+    </>
+  );
+  const requestsView = (
+    <>
       {requests.length > 0 && (
         <Section title={`${requests.length} demande${requests.length > 1 ? 's' : ''} à traiter`}>
           {requests.map(r => (
@@ -202,7 +209,10 @@ export function Planning() {
           ))}
         </Section>
       )}
-
+    </>
+  );
+  const calendarView = (
+    <>
       {shownMonth && (
         <MonthCalendar
           month={shownMonth}
@@ -213,7 +223,10 @@ export function Planning() {
           onChangeMonth={delta => setMonth(new Date(shownMonth.getFullYear(), shownMonth.getMonth() + delta, 1))}
         />
       )}
-
+    </>
+  );
+  const dayView = (
+    <>
       {events !== null && selectedDay && (
         <Section title={formatDay(new Date(`${selectedDay}T12:00:00`))}>
           {dayEvents.length === 0 ? (
@@ -250,7 +263,10 @@ export function Planning() {
           })}
         </Section>
       )}
-
+    </>
+  );
+  const upcomingView = (
+    <>
       {upcomingMine.length > 0 && (
         <Section title="Mes prochaines permanences">
           {upcomingMine.map(e => (
@@ -267,11 +283,61 @@ export function Planning() {
           ))}
         </Section>
       )}
+    </>
+  );
+
+  // Large screen: the calendar and what to answer on the left, the chosen day on the right
+  if (wide) {
+    return (
+      <View style={styles.split}>
+        {headerButton}
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          style={styles.sidebar}
+          refreshControl={refresher}>
+          {statusView}
+          {requestsView}
+          {calendarView}
+          {upcomingView}
+        </ScrollView>
+        <ScrollView contentInsetAdjustmentBehavior="automatic" style={styles.dayPane} contentContainerStyle={readable}>
+          {dayView}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={readable}
+      refreshControl={refresher}>
+      {headerButton}
+      {statusView}
+      {requestsView}
+      {calendarView}
+      {dayView}
+      {upcomingView}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  split: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: colors.background,
+  },
+  sidebar: {
+    width: 420,
+    flexGrow: 0,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: colors.separator,
+  },
+  dayPane: {
+    flex: 1,
+  },
   loading: {
     marginVertical: 32,
   },

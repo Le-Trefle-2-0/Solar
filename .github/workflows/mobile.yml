@@ -1,10 +1,13 @@
-name: App iPhone
+name: Apps mobiles
 
-# Keeps the pre-production iPhone app (TestFlight) up to date with stable, by itself:
+# Keeps the pre-production apps up to date with stable, by themselves, for iPhone, iPad and
+# Android (phones, tablets, Chromebooks):
 # - JavaScript only changed (screens, texts, logic): an over-the-air update on the "preprod"
-#   channel, which testers get when they reopen the app;
-# - native side changed (a library, a permission, Expo's version, the app's version): a new build,
-#   sent to TestFlight.
+#   channel, which the apps get when they are reopened;
+# - native side changed (a library, a permission, Expo's version, the app's version): new builds.
+#   iOS: sent to TestFlight. Android: an APK (no Play Store), attached to the version's GitHub
+#   release as Solar-Android.apk, so the latest one is always at
+#   https://github.com/Le-Trefle-2-0/Solar/releases/latest/download/Solar-Android.apk
 # Expo's action tells them apart with the app's native "fingerprint" (runtimeVersion policy in
 # app.json). Needs the EXPO_TOKEN secret, and the App Store Connect key stored on EAS
 # (apps/mobile/README.md).
@@ -22,11 +25,11 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   deploy:
-    name: Mise à jour ou build TestFlight
+    name: Mises à jour ou builds
     runs-on: ubuntu-latest
     steps:
       - name: Expo token
@@ -62,7 +65,7 @@ jobs:
         working-directory: apps/mobile
         run: npm ci
 
-      - name: Mise à jour ou build
+      - name: iPhone et iPad (mise à jour ou build TestFlight)
         if: steps.token.outputs.present == 'true'
         uses: expo/expo-github-action/continuous-deploy-fingerprint@v9
         with:
@@ -72,3 +75,23 @@ jobs:
           environment: preview
           platform: ios
           auto-submit-builds: true
+
+      # No store: the APK goes on the GitHub release (next step)
+      - name: Android (mise à jour ou build APK)
+        id: android
+        if: steps.token.outputs.present == 'true'
+        uses: expo/expo-github-action/continuous-deploy-fingerprint@v9
+        with:
+          working-directory: apps/mobile
+          profile: preprod
+          branch: preprod
+          environment: preview
+          platform: android
+
+      - name: APK sur la release
+        if: steps.token.outputs.present == 'true' && steps.android.outputs.android-build-id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ID: ${{ steps.android.outputs.android-build-id }}
+          NEW_BUILD: ${{ steps.android.outputs.android-did-start-new-build }}
+        run: bash scripts/mobile/attach-apk.sh

@@ -22,6 +22,7 @@ export const metadata = constructMetadata({
     title: "Solar - Le Trèfle 2.0",
     description: "Logiciel d'écoute",
     noIndex: true,
+    brand: "solar",
 });
 
 export default async function RootLayout({

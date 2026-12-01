@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, View 
 import { PrimaryButton } from '@/components/button';
 import { EmptyState, Row, Section } from '@/components/grouped';
 import { colors } from '@/constants/colors';
+import { readable } from '@/lib/layout';
 import { api, ApiError } from '@/lib/api';
 import { formatShortDay } from '@/lib/format';
 
@@ -74,7 +75,7 @@ export function EcouteInfo({ channelId }: { channelId: string }) {
   if (!info) return <View style={styles.loading}><ActivityIndicator /></View>;
 
   return (
-    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
+    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={[styles.content, readable]}>
       <Section footer="À indiquer dans un signalement : il identifie la personne sans révéler qui elle est.">
         <Row title="Numéro d’anonymat" detail={info.anonymityNumber} />
         <Row title="Origine" detail={info.source === 'web' ? 'Site' : 'Discord'} />
