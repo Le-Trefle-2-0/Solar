@@ -17,7 +17,7 @@ Le workflow [`deploy.yml`](../../.github/workflows/deploy.yml) appelle `solar-de
 ~/solar/
   releases/20261201-143000-a1b2c3d/   une version par dossier (les 3 dernières sont gardées)
   current -> releases/…               la version en service : pm2 passe par ce lien
-  shared/.env                         la configuration, liée dans chaque version
+  shared/.env                         la configuration, copiée dans chaque version
   repo/                               copie du dépôt, mise à jour à chaque déploiement
 ```
 
@@ -101,6 +101,9 @@ FORCE=1 solar-deploy deploy      # reconstruire la même version (après un chan
 pm2 logs --lines 100             # les journaux des services
 ```
 
-Après un changement du `.env` qui ne touche pas `NEXT_PUBLIC_*` : `pm2 reload all --update-env`.
+La configuration se change dans `~/solar/shared/.env`, puis :
+
+- `solar-deploy reload-env` : copiée dans la version en service, services relancés (secrets, adresses internes…) ;
+- `FORCE=1 solar-deploy deploy` pour les `NEXT_PUBLIC_*`, que le site lit à la construction.
 
 Tests du script, sans serveur (Linux ou WSL, et dans chaque pull request) : `bash scripts/deploy/test-deploy.sh`.

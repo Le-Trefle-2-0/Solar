@@ -5,7 +5,7 @@
 #     repo/                      a bare clone of the repository, fetched at each deploy
 #     releases/<date>-<commit>/  one folder per version, built in place
 #     current -> releases/…      the version in service (pm2 runs through this link)
-#     shared/.env                the configuration, linked into every release
+#     shared/.env                the configuration, copied into every release
 #     deploy.conf                REPO_URL, BRANCH, KEEP, ports (written by install.sh)
 #
 # 1. The new version is installed and built next to the one in service, which keeps running: a
@@ -19,6 +19,8 @@
 #   solar-deploy deploy [commit|branch]   the branch's latest commit by default
 #   solar-deploy rollback                 back to the previous release
 #   solar-deploy status                   the release in service, the others, pm2
+#   solar-deploy reload-env               after editing shared/.env (not NEXT_PUBLIC_*: those need
+#                                         FORCE=1 solar-deploy deploy, the site reads them at build)
 #   solar-deploy ssh                      for GitHub's deploy key (authorized_keys command=…):
 #                                         runs only one of the commands above
 #
@@ -178,10 +180,13 @@ cmd_deploy() {
     mkdir -p "$dir"
     git -C "$REPO" archive --format=tar "$commit" | tar -x -C "$dir"
     echo "$commit" > "$dir/.solar-commit"
-    ln -s "$SHARED/.env" "$dir/.env"
+    # A copy, not a link: Next.js's build refuses links that lead out of the project
+    # (apps/web/.env -> ../../.env -> outside), and fails the whole build
+    install -m 0600 "$SHARED/.env" "$dir/.env"
 
     # Built while the version in service keeps running: a failure only removes the unfinished folder
-    trap 'log "Échec du build : la version actuelle continue de tourner"; rm -rf "$dir"' ERR
+    # (Once, from the script itself: the trap is inherited by the steps' subshells)
+    trap '[ "$BASH_SUBSHELL" = 0 ] && { log "Échec du build : la version actuelle continue de tourner"; rm -rf "$dir"; }' ERR
 
     section "Dépendances"
     (cd "$dir" && SOLAR_COMMIT="$commit" "$NPM" ci --no-audit --no-fund)
@@ -195,7 +200,7 @@ cmd_deploy() {
     # until the new version answers (or the previous one is back)
     section "Maintenance : arrêt des services"
     stop_services
-    trap 'log "Échec des migrations : la version précédente repart"; rm -rf "$dir"; "$PM2" restart "/^solar-/" > /dev/null 2>&1 || true' ERR
+    trap '[ "$BASH_SUBSHELL" = 0 ] && { log "Échec des migrations : la version précédente repart"; rm -rf "$dir"; "$PM2" restart "/^solar-/" > /dev/null 2>&1 || true; }' ERR
 
     section "Migrations de la base"
     (cd "$dir" && "$NPX" prisma migrate deploy)
@@ -262,6 +267,18 @@ cmd_rollback() {
     log "$previous est en service"
 }
 
+# After an edit of shared/.env: copied into the version in service, services restarted with it.
+# NEXT_PUBLIC_* values are read when the site is built: for those, FORCE=1 solar-deploy deploy.
+cmd_reload_env() {
+    exec 9> "$LOCK"
+    flock -w 1800 9 || fail "un déploiement est en cours"
+    [ -L "$CURRENT" ] || fail "aucune version en service"
+    install -m 0600 "$SHARED/.env" "$CURRENT/.env"
+    "$PM2" reload "/^solar-/" --update-env > /dev/null
+    wait_healthy || fail "les services ne répondent pas après le changement du .env (pm2 logs --lines 100)"
+    log ".env rechargé dans $(current_release)"
+}
+
 cmd_status() {
     local current
     current=$(current_release)
@@ -292,6 +309,7 @@ case "${1:-}" in
     deploy) shift; cmd_deploy "$@" ;;
     rollback) cmd_rollback ;;
     status) cmd_status ;;
+    reload-env) cmd_reload_env ;;
     ssh) cmd_ssh ;;
-    *) echo "Usage : solar-deploy deploy [commit|branche] | rollback | status"; exit 1 ;;
+    *) echo "Usage : solar-deploy deploy [commit|branche] | rollback | status | reload-env"; exit 1 ;;
 esac
