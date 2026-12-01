@@ -280,7 +280,7 @@ else
     install -o "$SOLAR_USER" -g "$SOLAR_USER" -m 0600 /dev/null "$ENV_PATH"
     cat > "$ENV_PATH" <<EOF
 # Solar's configuration on this server (written by install.sh). After a change:
-#   solar-deploy deploy  with FORCE=1 for NEXT_PUBLIC_* (read at build time), or pm2 reload all
+#   solar-deploy reload-env, or FORCE=1 solar-deploy deploy for NEXT_PUBLIC_* (read at build time)
 
 NODE_ENV=production
 DATABASE_URL="$database_url"

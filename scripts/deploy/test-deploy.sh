@@ -83,7 +83,10 @@ new_commit() {
 # 1. First deploy: a release, linked, with the shared .env, the steps in order, the script installed
 deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "first deploy"; }
 [ "$(commit_of)" = "$commit_one" ] || ko "current is not the first commit"
-[ -L "$SOLAR_HOME/current/.env" ] && [ "$(cat "$SOLAR_HOME/current/.env")" = "SECRET=x" ] || ko ".env not linked"
+# A real file (Next.js refuses links leading out of the project), readable by its owner only
+[ -f "$SOLAR_HOME/current/.env" ] && [ ! -L "$SOLAR_HOME/current/.env" ] || ko ".env is not a copy"
+[ "$(cat "$SOLAR_HOME/current/.env")" = "SECRET=x" ] || ko ".env content"
+[ "$(stat -c %a "$SOLAR_HOME/current/.env")" = 600 ] || ko ".env readable by others"
 grep -q "npm ci" "$STUB_LOG" && grep -q "npx prisma migrate deploy" "$STUB_LOG" && grep -q "npm run build:all" "$STUB_LOG" || ko "steps missing"
 grep -q "pm2 startOrReload $SOLAR_HOME/current/scripts/deploy/ecosystem.config.cjs --update-env" "$STUB_LOG" || ko "pm2 not restarted from current"
 # Built while running, then stopped (maintenance page), then migrated, then started
@@ -187,5 +190,21 @@ deploy deploy "$commit_three" > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "redep
 [ "$(commit_of)" = "$commit_three" ] || ko "kept release not back in service"
 grep -q "Déjà construite" "$WORK/out" && ! grep -q "npm ci" "$STUB_LOG" || ko "kept release rebuilt"
 ok "kept release: back in service without rebuilding"
+
+# 9. reload-env: the shared .env copied into the version in service, services reloaded
+echo "SECRET=y" > "$SOLAR_HOME/shared/.env"
+: > "$STUB_LOG"
+deploy reload-env > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "reload-env"; }
+[ "$(cat "$SOLAR_HOME/current/.env")" = "SECRET=y" ] || ko ".env not reloaded"
+grep -q "pm2 reload /^solar-/ --update-env" "$STUB_LOG" || ko "services not reloaded"
+ok "reload-env"
+
+# 10. A failure reported once (the trap is not run again by the steps' subshells)
+commit_four=$(new_commit four)
+touch "$STUB_DIR/fail-build"
+deploy deploy > "$WORK/out" 2>&1 && ko "failed build succeeded"
+rm "$STUB_DIR/fail-build"
+[ "$(grep -c "Échec du build" "$WORK/out")" = 1 ] || ko "failure reported $(grep -c "Échec du build" "$WORK/out") times"
+ok "failure reported once"
 
 echo "$PASS tests passed"
