@@ -8,7 +8,6 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-    Page,
     Tabs,
     TabsContent,
     TabsList,
@@ -20,27 +19,94 @@ import {Label} from "@/components/ui/label";
 import {Input} from "@/components/ui/input";
 import {InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot,} from "@/components/ui/input-otp";
 import {Button} from "@/components/ui/button";
-import {useEffect, useState} from "react";
-import {useRouter} from "next/navigation";
+import {useCallback, useEffect, useState} from "react";
+import {usePathname, useRouter, useSearchParams} from "next/navigation";
 import {toast} from "sonner";
 import {
     ArrowLeft,
     ArrowRight,
+    Bell,
+    Contrast,
     Copy,
+    Info,
+    KeyRound,
+    Palette,
+    ShieldCheck,
+    UserRound,
+    Volume2,
     Download,
     Fingerprint,
     Key,
     Loader2,
     LogOut,
+    Music,
+    X,
     Monitor,
     Smartphone,
-    Trash2
+    Trash2,
+    Upload
 } from "lucide-react";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
 import {NotificationSettings} from "@/components/settings/notification-settings";
+import {AppearanceSettings} from "@/components/settings/appearance-settings";
+import {AccessibilitySettings} from "@/components/settings/accessibility-settings";
+import {AudioSettings} from "@/components/settings/audio-settings";
+import {VoiceModeSettings} from "@/components/settings/voice-mode-settings";
+import {SoundSettings} from "@/components/settings/sound-settings";
+import {AboutSettings} from "@/components/settings/about-settings";
+import {describeDevice} from "@/lib/devices";
+import {signOutEverywhere} from "@/lib/sign-out";
+import {cn} from "@/lib/utils";
+
+/** The sections of the settings, in the order of the menu; `?section=` opens one directly. */
+const SECTIONS = [
+    {group: "Mon compte", items: [
+        {value: "profile", label: "Profil", icon: UserRound},
+        {value: "account", label: "Connexion", icon: KeyRound},
+        {value: "security", label: "Sécurité", icon: ShieldCheck},
+    ]},
+    {group: "Application", items: [
+        {value: "notifications", label: "Notifications", icon: Bell},
+        {value: "appearance", label: "Apparence", icon: Palette},
+        {value: "accessibility", label: "Accessibilité", icon: Contrast},
+        {value: "audio", label: "Audio", icon: Volume2},
+        {value: "sounds", label: "Sons", icon: Music},
+    ]},
+    {group: "Solar", items: [
+        {value: "about", label: "À propos", icon: Info},
+    ]},
+] as const;
+
+const SECTION_VALUES: string[] = SECTIONS.flatMap(g => g.items.map(i => i.value));
+const SECTION_LABELS: Record<string, string> = Object.fromEntries(
+    SECTIONS.flatMap(g => g.items.map(i => [i.value, i.label] as const)));
 
 export default function SettingsPage() {
     const router = useRouter();
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
+    const requested = searchParams.get("section") ?? "";
+    const section = SECTION_VALUES.includes(requested) ? requested : "profile";
+    // In the address, so a section can be linked to and survives a reload
+    const openSection = (value: string) => router.replace(`${pathname}?section=${value}`, {scroll: false});
+    const sectionLabel = SECTION_LABELS[section] ?? "";
+
+    /** Back to where the settings were opened from (sections replace each other in the history). */
+    const close = useCallback(() => {
+        if (window.history.length > 1) router.back();
+        else router.push("/app");
+    }, [router]);
+
+    // Escape closes the settings, as in Discord, unless a dialog or a menu is open: Escape is theirs then
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape" || e.defaultPrevented) return;
+            if (document.querySelector('[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper]')) return;
+            close();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [close]);
     const {data: session, isPending} = useSession();
     const [loading, setLoading] = useState(false);
 
@@ -64,12 +130,17 @@ export default function SettingsPage() {
 
     // Sessions & OAuth States
     const [sessions, setSessions] = useState<any[]>([]);
+    /** Why the list could not be read: better-auth only lists sessions within 24 h of signing in. */
+    const [sessionsError, setSessionsError] = useState<'stale' | 'failed' | null>(null);
     const [accounts, setAccounts] = useState<any[]>([]);
 
     const fetchSessions = async () => {
         const {data, error} = await authClient.listSessions();
         if (data && !error) {
             setSessions(data);
+            setSessionsError(null);
+        } else {
+            setSessionsError(error?.code === "SESSION_NOT_FRESH" ? 'stale' : 'failed');
         }
     };
 
@@ -417,18 +488,60 @@ export default function SettingsPage() {
     };
 
     return (
-        <Page title="Paramètres" description="Gérez vos informations personnelles et les réglages de votre compte.">
-            <div className="max-w-4xl space-y-6">
-                <Tabs defaultValue="profile" className="w-full">
-                    <TabsList className="grid w-full grid-cols-4">
-                        <TabsTrigger value="profile">Profil</TabsTrigger>
-                        <TabsTrigger value="account">Compte</TabsTrigger>
-                        <TabsTrigger value="security">Sécurité</TabsTrigger>
-                        <TabsTrigger value="notifications">Notifications</TabsTrigger>
-                    </TabsList>
+        // The whole window, over the app and its sidebar, as Discord's settings
+        <div role="region" aria-label="Paramètres" className="fixed inset-0 z-40 flex bg-background">
+                <Tabs value={section} onValueChange={openSection} orientation="vertical"
+                      className="flex h-full w-full flex-col gap-0 md:flex-row">
+                    {/* The menu: a column on the left (its grey reaching the window's edge); a row on phones */}
+                    <aside className="relative shrink-0 border-b bg-muted/70 md:flex md:flex-[1_0_232px] md:justify-end md:overflow-y-auto md:border-b-0">
+                        <div className="overflow-x-auto pr-14 md:w-[232px] md:overflow-visible md:py-14 md:pl-5 md:pr-2">
+                            <p className="hidden px-2.5 pb-4 text-lg font-semibold md:block">Paramètres</p>
+                            <TabsList aria-label="Sections des paramètres"
+                                      className="flex h-auto w-max items-stretch justify-start gap-1 rounded-none border-0 bg-transparent p-2 shadow-none md:w-full md:flex-col md:gap-0.5 md:p-0">
+                                {SECTIONS.map(group => (
+                                    <div key={group.group} className="contents md:block">
+                                        <p className="hidden px-2.5 pb-1.5 pt-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground md:block">
+                                            {group.group}
+                                        </p>
+                                        {group.items.map(({value, label, icon: Icon}) => (
+                                            <TabsTrigger key={value} value={value}
+                                                         className={cn(
+                                                             "h-9 shrink-0 justify-start gap-2.5 rounded-md px-2.5 py-1.5 text-[15px] font-medium text-foreground/70",
+                                                             "hover:bg-foreground/[0.07] hover:text-foreground",
+                                                             // The current section: a solid background, as Discord's
+                                                             "data-[state=active]:bg-foreground/[0.14] data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none",
+                                                             "dark:data-[state=active]:bg-foreground/[0.16] md:w-full",
+                                                         )}>
+                                                <Icon className="size-4" aria-hidden/> {label}
+                                            </TabsTrigger>
+                                        ))}
+                                        <div className="mx-2.5 my-2 hidden h-px bg-foreground/10 md:block" role="separator"/>
+                                    </div>
+                                ))}
+                            </TabsList>
+                            <button type="button"
+                                    onClick={() => signOutEverywhere(() => {
+                                        toast.success("Déconnecté avec succès");
+                                        router.push("/auth/sign-in");
+                                    })}
+                                    className="mt-0.5 hidden h-9 w-full items-center justify-between rounded-md px-2.5 text-[15px] font-medium text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:flex">
+                                Se déconnecter <LogOut className="size-4" aria-hidden/>
+                            </button>
+                        </div>
+                        {/* Phones: closing sits at the end of the menu's row */}
+                        <button type="button" onClick={close} aria-label="Fermer les paramètres"
+                                className="absolute right-2 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full border border-foreground/30 text-foreground/70 hover:bg-foreground/10 md:hidden">
+                            <X className="size-4" aria-hidden/>
+                        </button>
+                    </aside>
+
+                    <main className="min-h-0 flex-1 overflow-y-auto md:flex-[1_1_800px]">
+                        <div className="flex max-w-[860px] items-start gap-6 px-4 py-6 md:px-10 md:py-14">
+                            <div className="min-w-0 max-w-[740px] flex-1">
+                                <h1 className="mb-6 text-xl font-semibold">{sectionLabel}</h1>
 
                     {/* Profil Tab */}
-                    <TabsContent value="profile" className="space-y-6 mt-6">
+                    <TabsContent value="profile" className="min-w-0 space-y-6">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Informations publiques</CardTitle>
@@ -446,15 +559,22 @@ export default function SettingsPage() {
                                         </Avatar>
                                         <div className="space-y-4 flex-1 max-w-sm">
                                             <div className="space-y-2">
-                                                <Label htmlFor="imageFile">Photo de profil (Upload)</Label>
-                                                <Input
+                                                <Label htmlFor="imageFile">Photo de profil</Label>
+                                                <Button type="button" variant="outline" className="gap-2"
+                                                        onClick={() => document.getElementById("imageFile")?.click()}>
+                                                    <Upload className="h-4 w-4" aria-hidden/>
+                                                    Choisir une photo
+                                                </Button>
+                                                <input
                                                     id="imageFile"
                                                     name="imageFile"
                                                     type="file"
                                                     accept="image/png,image/jpeg,image/jpg"
-                                                    className="cursor-pointer"
+                                                    className="sr-only"
+                                                    tabIndex={-1}
                                                     onChange={handleImageUpload}
                                                 />
+                                                <p className="text-xs text-muted-foreground">JPEG ou PNG.</p>
                                             </div>
                                         </div>
                                     </div>
@@ -488,7 +608,7 @@ export default function SettingsPage() {
                         </Card>
                     </TabsContent>
 
-                    <TabsContent value="account" className="space-y-6 mt-6">
+                    <TabsContent value="account" className="min-w-0 space-y-6">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Adresse e-mail</CardTitle>
@@ -584,7 +704,7 @@ export default function SettingsPage() {
                     </TabsContent>
 
                     {/* Security Tab */}
-                    <TabsContent value="security" className="space-y-6 mt-6">
+                    <TabsContent value="security" className="min-w-0 space-y-6">
                         <Card>
                             <CardHeader>
                                 <CardTitle>Double authentification (A2F)</CardTitle>
@@ -672,28 +792,51 @@ export default function SettingsPage() {
                                 <CardDescription>Gérez les appareils connectés à votre compte.</CardDescription>
                             </CardHeader>
                             <CardContent className="space-y-4">
-                                {sessions.length > 0 ? (
+                                {sessionsError === 'stale' ? (
+                                    <div className="flex flex-col items-center gap-3 py-4 text-center">
+                                        <p className="text-sm text-muted-foreground">
+                                            Par sécurité, vos appareils ne s&apos;affichent que dans les 24 heures qui suivent
+                                            une connexion. Reconnectez-vous pour les voir.
+                                        </p>
+                                        <Button variant="outline" size="sm" onClick={async () => {
+                                            await authClient.signOut();
+                                            router.push("/auth/sign-in");
+                                        }}>
+                                            Me reconnecter
+                                        </Button>
+                                    </div>
+                                ) : sessionsError === 'failed' ? (
+                                    <p className="text-sm text-muted-foreground text-center py-4">
+                                        La liste des appareils n&apos;a pas pu être chargée.
+                                    </p>
+                                ) : sessions.length > 0 ? (
                                     <div className="space-y-3">
-                                        {sessions.map((s) => (
+                                        {[...sessions]
+                                            // This device first, then the most recently used
+                                            .sort((a, b) => Number(b.id === session.session.id) - Number(a.id === session.session.id)
+                                                || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+                                            .map((s) => {
+                                            const device = describeDevice(s.userAgent);
+                                            return (
                                             <div key={s.id}
                                                  className="flex items-center justify-between p-4 border rounded-lg bg-muted/30">
                                                 <div className="flex items-center gap-3">
-                                                    {s.userAgent?.toLowerCase().includes("mobile") ? (
-                                                        <Smartphone className="h-5 w-5 text-muted-foreground"/>
+                                                    {device.kind === "phone" ? (
+                                                        <Smartphone className="h-5 w-5 text-muted-foreground" aria-hidden/>
                                                     ) : (
-                                                        <Monitor className="h-5 w-5 text-muted-foreground"/>
+                                                        <Monitor className="h-5 w-5 text-muted-foreground" aria-hidden/>
                                                     )}
                                                     <div>
-                                                        <p className="text-sm font-medium">
-                                                            {s.userAgent || "Appareil inconnu"}
+                                                        <p className="text-sm font-medium" title={s.userAgent || undefined}>
+                                                            {device.label}
                                                             {s.id === session.session.id && (
                                                                 <span
-                                                                    className="ml-2 text-[10px] bg-primary/20 text-primary px-1.5 py-0.5 rounded uppercase font-bold">Actuelle</span>
+                                                                    className="ml-2 text-[10px] bg-primary/20 text-primary px-1.5 py-0.5 rounded uppercase font-bold">Cet appareil</span>
                                                             )}
                                                         </p>
                                                         <p className="text-xs text-muted-foreground">
-                                                            IP: {s.ipAddress || "Inconnue"} • Dernière
-                                                            activité: {new Date(s.updatedAt).toLocaleDateString()}
+                                                            Connecté le {new Date(s.createdAt).toLocaleDateString("fr-FR", {day: "numeric", month: "long"})}
+                                                            {" "}• IP : {s.ipAddress || "inconnue"}
                                                         </p>
                                                     </div>
                                                 </div>
@@ -702,7 +845,7 @@ export default function SettingsPage() {
                                                         variant="ghost"
                                                         size="icon"
                                                         className="h-8 w-8 text-destructive"
-                                                        aria-label={`Déconnecter l'appareil ${s.userAgent || "inconnu"}`}
+                                                        aria-label={`Déconnecter ${device.label}`}
                                                         title="Déconnecter cet appareil"
                                                         onClick={() => handleRevokeSession(s.token)}
                                                         disabled={loading}
@@ -711,7 +854,8 @@ export default function SettingsPage() {
                                                     </Button>
                                                 )}
                                             </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 ) : (
                                     <p className="text-sm text-muted-foreground text-center py-4">Aucune autre session
@@ -720,28 +864,47 @@ export default function SettingsPage() {
                             </CardContent>
                         </Card>
 
-                        <Card className="border-destructive/20">
-                            <CardHeader>
-                                <CardTitle className="text-destructive">Zone de danger</CardTitle>
-                                <CardDescription>Actions irréversibles concernant votre compte.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <Button variant="destructive" className="gap-2"
-                                        // Not built yet: said at once, without asking for the password first
-                                        onClick={() => toast.error("La suppression de compte n'est pas encore disponible : contactez un administrateur.")}>
-                                    <Trash2 className="h-4 w-4"/>
-                                    Supprimer mon compte
-                                </Button>
-                            </CardContent>
-                        </Card>
+                        {/* No self-deletion: accounts are removed by an administrator (Bénévoles tab) */}
                     </TabsContent>
 
                     {/* Notifications Tab */}
-                    <TabsContent value="notifications" className="space-y-6 mt-6">
+                    <TabsContent value="notifications" className="min-w-0 space-y-6">
                         <NotificationSettings/>
                     </TabsContent>
+
+                    <TabsContent value="appearance" className="min-w-0 space-y-6">
+                        <AppearanceSettings/>
+                    </TabsContent>
+
+                    <TabsContent value="accessibility" className="min-w-0 space-y-6">
+                        <AccessibilitySettings/>
+                    </TabsContent>
+
+                    <TabsContent value="audio" className="min-w-0 space-y-6">
+                        <AudioSettings/>
+                        <VoiceModeSettings/>
+                    </TabsContent>
+
+                    <TabsContent value="sounds" className="min-w-0 space-y-6">
+                        <SoundSettings/>
+                    </TabsContent>
+
+                    <TabsContent value="about" className="min-w-0 space-y-6">
+                        <AboutSettings userId={user.id}/>
+                    </TabsContent>
+                            </div>
+
+                            {/* Discord's close button: a ring with "Échap" under it, following the scroll */}
+                            <div className="sticky top-0 hidden shrink-0 flex-col items-center gap-1.5 md:flex">
+                                <button type="button" onClick={close} aria-label="Fermer les paramètres" aria-keyshortcuts="Escape"
+                                        className="flex size-9 items-center justify-center rounded-full border-2 border-foreground/35 text-foreground/70 transition-colors hover:border-foreground/70 hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                    <X className="size-[18px]" aria-hidden/>
+                                </button>
+                                <span aria-hidden className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Échap</span>
+                            </div>
+                        </div>
+                    </main>
                 </Tabs>
-            </div>
 
             {/* A2F Dialog */}
             <Dialog open={isTwoFactorDialogOpen} onOpenChange={(open) => {
@@ -949,6 +1112,6 @@ export default function SettingsPage() {
                     </form>
                 </DialogContent>
             </Dialog>
-        </Page>
+        </div>
     );
 }

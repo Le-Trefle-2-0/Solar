@@ -1,9 +1,22 @@
 import type {NextConfig} from "next";
 import {config} from "dotenv";
 import path from "path";
+import {execSync} from "child_process";
+import {version} from "./package.json";
 
 // Load .env from project root
 config({path: path.resolve(__dirname, "../../.env")});
+
+/** The commit the site is built from, for the settings' "À propos" (empty outside a git checkout). */
+function commit(): string {
+    // Given by the deploy script (scripts/deploy): its release folders have no .git
+    if (process.env.SOLAR_COMMIT) return process.env.SOLAR_COMMIT.slice(0, 7);
+    try {
+        return execSync("git rev-parse --short HEAD", {stdio: ["ignore", "pipe", "ignore"]}).toString().trim();
+    } catch {
+        return "";
+    }
+}
 
 const nextConfig: NextConfig = {
     /* config options here */
@@ -28,6 +41,12 @@ const nextConfig: NextConfig = {
         ],
     },
     devIndicators: false,
+    // Shown in Paramètres > À propos, and copied into bug reports
+    env: {
+        NEXT_PUBLIC_APP_VERSION: version,
+        NEXT_PUBLIC_COMMIT: commit(),
+        NEXT_PUBLIC_BUILD_TIME: new Date().toISOString(),
+    },
     // Development only: a phone on the local network opens the site at the computer's address;
     // without this, Next.js withholds its scripts from it and pages never become interactive
     allowedDevOrigins: ['192.168.1.37', '192.168.1.38'],
