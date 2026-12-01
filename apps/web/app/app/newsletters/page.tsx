@@ -1,5 +1,6 @@
 "use client"
 import React, {useEffect, useState} from "react";
+import {useConfirm} from "@/components/ui/confirm-dialog";
 import {apiFetch} from "@/lib/api";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
 import {Button} from "@/components/ui/button";
@@ -12,6 +13,7 @@ import {toast} from "sonner";
 import {Page} from "@/components/ui";
 
 export default function NewslettersPage() {
+    const [confirm, confirmDialog] = useConfirm();
     const [newsletters, setNewsletters] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const router = useRouter();
@@ -46,7 +48,7 @@ export default function NewslettersPage() {
     };
 
     const deleteNewsletter = async (id: string) => {
-        if (!confirm("Voulez-vous vraiment supprimer cette newsletter ?")) return;
+        if (!await confirm({title: "Supprimer cette newsletter ?", action: "Supprimer", destructive: true})) return;
         try {
             await apiFetch(`/v1/newsletters/${id}`, {method: 'DELETE'});
             toast.success("Newsletter supprimée");
@@ -61,6 +63,7 @@ export default function NewslettersPage() {
             title="Gestion des Newsletters"
             description="Créez, éditez et programmez vos communications pour les bénévoles."
         >
+            {confirmDialog}
             <div className="flex justify-end mb-6">
                 <Button onClick={createNewsletter} className="gap-2">
                     <Plus className="h-4 w-4"/> Nouvelle newsletter

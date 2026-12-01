@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect, useState} from "react";
+import {useConfirm} from "@/components/ui/confirm-dialog";
 import {Copy, Headphones, Loader2, Phone, PhoneCall, PhoneOff, PhoneMissed} from "lucide-react";
 import {toast} from "sonner";
 import {Button} from "@/components/ui/button";
@@ -62,6 +63,7 @@ interface TicketVoiceProps {
  * Supervisors see whether a call is going on.
  */
 export function TicketVoiceControls({channelId, status, voice, assignedUserId, currentUserId, label}: TicketVoiceProps) {
+    const [confirm, confirmDialog] = useConfirm();
     const {room, status: voiceStatus, join, leave} = useVoice();
     const {rooms, available} = useVoiceStatus();
     const {socket} = useSocket();
@@ -110,7 +112,12 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
     };
 
     const endVoice = async () => {
-        if (!confirm("Arrêter le vocal ? L'appel se termine pour vous et pour la personne ; l'écoute continue par écrit.")) return;
+        if (!await confirm({
+            title: "Arrêter le vocal ?",
+            description: "L'appel se termine pour vous et pour la personne ; l'écoute continue par écrit.",
+            action: "Arrêter le vocal",
+            destructive: true,
+        })) return;
         setBusy(true);
         try {
             await apiFetch("/v1/voice/tickets/end", {method: "POST", body: JSON.stringify({channelId})});
@@ -144,6 +151,7 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
 
     return (
         <div className="flex items-center gap-2">
+            {confirmDialog}
             {isVoice && (
                 <span role="status"
                       className={cn("inline-flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm font-medium", state.tone)}>

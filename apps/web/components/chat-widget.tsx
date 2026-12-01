@@ -1,5 +1,6 @@
 "use client";
 import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {useConfirm} from "@/components/ui/confirm-dialog";
 import {createPortal} from 'react-dom';
 import {CalendarClock, EyeOff, Heart, Lock, LogOut, MessageCircle, Send, X} from 'lucide-react';
 import {apiFetch} from '@/lib/api';
@@ -39,6 +40,7 @@ const formatOpening = (iso: string) => new Date(iso).toLocaleString('fr-FR', {
 });
 
 export default function ChatWidget() {
+    const [confirm, confirmDialog] = useConfirm();
     const pathname = usePathname();
     const [open, setOpen] = useState(false);
     const [consented, setConsented] = useState<boolean>(false);
@@ -348,7 +350,12 @@ export default function ChatWidget() {
 
     const handleCloseTicket = useCallback(async () => {
         if (!channelId) return;
-        if (!confirm('Voulez-vous vraiment fermer cette écoute ?')) return;
+        if (!await confirm({
+            title: 'Terminer cette écoute ?',
+            description: 'La conversation sera close. Vous pourrez en commencer une nouvelle ensuite.',
+            action: 'Terminer',
+            cancel: 'Continuer',
+        })) return;
         setActionError(null);
         try {
             const res = await apiFetch('/v1/widget/close', {method: 'POST'});
@@ -358,7 +365,7 @@ export default function ChatWidget() {
             console.error('[widget] Error closing ticket:', e);
             setActionError("L'écoute n'a pas pu être terminée. Réessayez dans un instant.");
         }
-    }, [channelId]);
+    }, [channelId, confirm]);
 
     const handleSend = useCallback(async () => {
         const text = input.trim();
@@ -479,6 +486,7 @@ export default function ChatWidget() {
 
     const ui = (
         <>
+            {confirmDialog}
             {open && (
                 <div
                     className="fixed inset-0 z-[9998] bg-black/30 pointer-events-auto"

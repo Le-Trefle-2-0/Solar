@@ -1,6 +1,7 @@
 "use client";
 
 import {apiFetch} from "@/lib/api";
+import {useConfirm} from "@/components/ui/confirm-dialog";
 import {useEffect, useRef, useState} from "react";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
 import {Button} from "@/components/ui/button";
@@ -48,6 +49,7 @@ const parsePerms = (json?: string): string[] => {
 };
 
 export function RolesManager() {
+    const [confirm, confirmDialog] = useConfirm();
     const [roles, setRoles] = useState<Role[]>([]);
     const [me, setMe] = useState<Me | null>(null);
     const [loading, setLoading] = useState(true);
@@ -161,7 +163,12 @@ export function RolesManager() {
     };
 
     const handleDelete = async (id: string) => {
-        if (!confirm("Supprimer ce rôle ? Les membres qui l'ont le perdront.")) return;
+        if (!await confirm({
+            title: "Supprimer ce rôle ?",
+            description: "Les membres qui l'ont le perdront.",
+            action: "Supprimer",
+            destructive: true,
+        })) return;
         if (id.startsWith("new-")) {
             setRoles(prev => prev.filter(r => r.id !== id));
             setEditingRole(null);
@@ -177,12 +184,14 @@ export function RolesManager() {
     };
 
     const handleReset = async () => {
-        if (!confirm(
-            "Rétablir la configuration par défaut des rôles ?\n\n" +
-            "Les rôles par défaut retrouvent leur nom, leur ordre, leur icône et leurs permissions. " +
-            "Tous les autres rôles sont supprimés et retirés de leurs membres. " +
-            "Les membres gardent les rôles par défaut qu'ils ont déjà."
-        )) return;
+        if (!await confirm({
+            title: "Rétablir la configuration par défaut des rôles ?",
+            description: "Les rôles par défaut retrouvent leur nom, leur ordre, leur icône et leurs permissions. " +
+                "Tous les autres rôles sont supprimés et retirés de leurs membres. " +
+                "Les membres gardent les rôles par défaut qu'ils ont déjà.",
+            action: "Rétablir",
+            destructive: true,
+        })) return;
         try {
             await apiFetch("/v1/admin/roles/reset", {method: "POST"});
             toast.success("Rôles réinitialisés");
@@ -250,6 +259,7 @@ export function RolesManager() {
 
     return (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {confirmDialog}
             <Card className="md:col-span-1">
                 <CardHeader>
                     <div className="flex items-center justify-between">
