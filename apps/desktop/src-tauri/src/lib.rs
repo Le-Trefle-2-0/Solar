@@ -12,6 +12,7 @@ mod dev_notifications;
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
+    webview::{PermissionKind, PermissionResponse},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
@@ -34,6 +35,9 @@ const HOME: &str = "/app";
 const SIGN_IN_HOSTS: &[&str] = &["discord.com"];
 /// Marks that the "Solar keeps running" notice was shown once.
 const TRAY_HINT_FILE: &str = "tray-hint-shown";
+/// Added to the webview's user agent, so the server tells the app from a browser (the "Sessions
+/// actives" list names it "Application Solar").
+const USER_AGENT_TAG: &str = concat!("SolarDesktop/", env!("CARGO_PKG_VERSION"));
 
 /// Links followed inside the window must stay on Solar: every other site opens in the browser.
 /// Runs in every page, before the page's own scripts.
@@ -271,8 +275,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let handle = app.clone();
     let server = server();
+    let permission_server = server.clone();
     let bundled = bundled_origin(app);
-    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("Solar")
         .inner_size(1280.0, 820.0)
         .min_inner_size(900.0, 600.0)
@@ -289,8 +294,56 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 let _ = handle.opener().open_url(url.as_str(), None::<&str>);
             }
             false
-        })
-        .build()
+        });
+    // The microphone for Solar's own server, without the engine's permission bubble (Edge's on
+    // Windows, Safari's on macOS), as an app does: Discord's Electron app answers the same request
+    // itself. Any other site, and any other permission, keeps the usual question. The system's
+    // own microphone setting still applies (asked once by macOS).
+    let builder = builder.on_permission_request(move |webview, kind| {
+        let ours = webview.url().is_ok_and(|page| same_origin(&page, &permission_server));
+        if ours && matches!(kind, PermissionKind::Microphone) {
+            PermissionResponse::Allow
+        } else {
+            PermissionResponse::Default
+        }
+    });
+    // Windows: sounds (a new écoute) play even before anyone has clicked in the window, which
+    // often starts hidden in the tray. The first flags are WebView2's defaults in Tauri, kept.
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required",
+    );
+    // WKWebView's own user agent never changes (Safari's version is not in it): ours is it plus the tag
+    #[cfg(target_os = "macos")]
+    let builder = builder.user_agent(&format!(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) {USER_AGENT_TAG}"
+    ));
+    let window = builder.build()?;
+    #[cfg(windows)]
+    tag_user_agent(&window);
+    Ok(window)
+}
+
+/// WebView2's user agent follows Edge's version: the tag is added to it, before the loading page
+/// opens the server.
+#[cfg(windows)]
+fn tag_user_agent(window: &WebviewWindow) {
+    let _ = window.with_webview(|webview| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings2;
+        use windows::core::{Interface, HSTRING, PWSTR};
+
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let Ok(settings) = core.Settings().and_then(|s| s.cast::<ICoreWebView2Settings2>()) else { return };
+        let mut current = PWSTR::null();
+        if settings.UserAgent(&mut current).is_err() {
+            return;
+        }
+        let agent = current.to_string().unwrap_or_default();
+        windows::Win32::System::Com::CoTaskMemFree(Some(current.0 as *const _));
+        if !agent.is_empty() && !agent.contains("SolarDesktop/") {
+            let _ = settings.SetUserAgent(&HSTRING::from(format!("{agent} {USER_AGENT_TAG}")));
+        }
+    });
 }
 
 pub fn run() {

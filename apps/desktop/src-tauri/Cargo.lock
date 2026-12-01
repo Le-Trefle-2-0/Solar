@@ -3308,7 +3308,7 @@ dependencies = [
 
 [[package]]
 name = "solar-desktop"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "tauri",
@@ -3320,6 +3320,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
  "tauri-winrt-notification",
+ "webview2-com",
+ "windows",
  "winreg",
 ]
 
