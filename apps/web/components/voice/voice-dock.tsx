@@ -6,7 +6,7 @@ import {cn} from "@/lib/utils";
 
 /** Sidebar footer panel while connected to a voice room: room, participants, mute, leave. */
 export function VoiceDock() {
-    const {room, status, participants, muted, toggleMute, leave} = useVoice();
+    const {room, status, participants, muted, pushToTalk, toggleMute, leave} = useVoice();
     if (!room) return <div className="h-12"/>;
 
     const connecting = status === "connecting" || status === "reconnecting";
@@ -22,6 +22,13 @@ export function VoiceDock() {
                             {connecting ? (status === "reconnecting" ? "Reconnexion…" : "Connexion…") : "Vocal connecté"}
                         </div>
                         <div className="truncate text-muted-foreground">{room.label}</div>
+                        {pushToTalk && !connecting && (
+                            <div role="status" className={cn("mt-0.5 truncate", pushToTalk.talking ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-muted-foreground")}>
+                                {pushToTalk.talking
+                                    ? "Micro ouvert"
+                                    : <>Maintenez <kbd className="rounded border bg-background px-1 font-sans text-[10px]">{pushToTalk.label}</kbd> pour parler</>}
+                            </div>
+                        )}
                     </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">

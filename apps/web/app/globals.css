@@ -116,7 +116,8 @@ html, body {
     --accent: #8cc088;
     --accent-foreground: #202020;
     --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
+    /* Cards and separators visible on the dark background (they were at 10%: barely there) */
+    --border: oklch(1 0 0 / 16%);
     --input: oklch(1 0 0 / 35%);
     --ring: #8cc088;
     --chart-1: oklch(0.488 0.243 264.376);
@@ -130,7 +131,7 @@ html, body {
     --sidebar-primary-foreground: #202020;
     --sidebar-accent: #8cc088;
     --sidebar-accent-foreground: #202020;
-    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-border: oklch(1 0 0 / 16%);
     --sidebar-ring: oklch(0.556 0 0);
 }
 
@@ -359,4 +360,221 @@ html, body {
 .hover\:text-primary:hover,
 .group:focus-within .group-focus-within\:text-primary {
     color: var(--primary-text);
+}
+
+/*
+ * Display preferences of this device (Paramètres > Accessibilité, lib/accessibility.ts), set as
+ * attributes of <html> before the first paint.
+ */
+html[data-text-size="large"] {
+    font-size: 112.5%;
+}
+
+html[data-text-size="larger"] {
+    font-size: 125%;
+}
+
+html[data-reduce-motion="on"] *,
+html[data-reduce-motion="on"] *::before,
+html[data-reduce-motion="on"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+}
+
+html[data-contrast="high"] {
+    --muted-foreground: #262626 !important;
+    --border: #6b6b6b;
+    --input: #4a4a4a;
+}
+
+html.dark[data-contrast="high"] {
+    --muted-foreground: #e6e6e6 !important;
+    --border: oklch(1 0 0 / 45%);
+    --input: oklch(1 0 0 / 60%);
+}
+
+html[data-underline-links="on"] a:not([data-slot="button"]):not([role="button"]) {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+html[data-strong-focus="on"] :focus-visible {
+    outline: 3px solid var(--ring) !important;
+    outline-offset: 3px !important;
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--ring) 25%, transparent) !important;
+}
+
+/* Reading fonts (Paramètres > Accessibilité): everything but code */
+html[data-font="legible"] body,
+html[data-font="legible"] body *:not(code, pre, kbd, samp, [data-font-preview]) {
+    font-family: 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, sans-serif !important;
+}
+
+html[data-font="dyslexic"] body,
+html[data-font="dyslexic"] body *:not(code, pre, kbd, samp, [data-font-preview]) {
+    font-family: 'OpenDyslexic', ui-sans-serif, system-ui, sans-serif !important;
+}
+
+/* OpenDyslexic is wide: lines a little more spaced to stay readable */
+html[data-font="dyslexic"] body {
+    line-height: 1.6;
+}
+
+/* Compact message display (Paramètres > Apparence): tighter messages, smaller avatars */
+html[data-density="compact"] [data-slot="message"] {
+    margin-bottom: 0;
+    padding-top: 1px;
+    padding-bottom: 1px;
+}
+
+html[data-density="compact"] [data-slot="message"][data-last-in-block] {
+    margin-bottom: 0.625rem;
+}
+
+html[data-density="compact"] [data-slot="message-gutter"] {
+    width: 2rem;
+    padding-top: 0.125rem;
+}
+
+html[data-density="compact"] [data-slot="message-gutter"] [data-slot="avatar"] {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.5rem;
+}
+
+/*
+ * Dark theme safety net for fixed Tailwind colours written for the light theme only (text-red-600,
+ * bg-orange-50…): a readable light shade or a translucent tint instead. Inside the utilities layer
+ * and with :where(), so an explicit dark: variant on the element always wins.
+ */
+@layer utilities {
+    .dark :where(.text-red-500), .dark :where(.text-red-600) { color: var(--color-red-300); }
+    .dark :where(.text-red-700), .dark :where(.text-red-800) { color: var(--color-red-300); }
+    .dark :where(.text-red-900) { color: var(--color-red-200); }
+    .dark :where(.bg-red-50), .dark :where(.bg-red-100) { background-color: color-mix(in oklab, var(--color-red-500) 16%, transparent); }
+    .dark :where(.hover\:bg-red-50):hover, .dark :where(.hover\:bg-red-100):hover { background-color: color-mix(in oklab, var(--color-red-500) 22%, transparent); }
+    .dark :where(.border-red-100), .dark :where(.border-red-200), .dark :where(.border-red-300) { border-color: color-mix(in oklab, var(--color-red-400) 45%, transparent); }
+    .dark :where(.text-orange-500), .dark :where(.text-orange-600) { color: var(--color-orange-400); }
+    .dark :where(.text-orange-700), .dark :where(.text-orange-800) { color: var(--color-orange-300); }
+    .dark :where(.text-orange-900) { color: var(--color-orange-200); }
+    .dark :where(.bg-orange-50), .dark :where(.bg-orange-100) { background-color: color-mix(in oklab, var(--color-orange-500) 16%, transparent); }
+    .dark :where(.hover\:bg-orange-50):hover, .dark :where(.hover\:bg-orange-100):hover { background-color: color-mix(in oklab, var(--color-orange-500) 22%, transparent); }
+    .dark :where(.border-orange-100), .dark :where(.border-orange-200), .dark :where(.border-orange-300) { border-color: color-mix(in oklab, var(--color-orange-400) 45%, transparent); }
+    .dark :where(.text-amber-500), .dark :where(.text-amber-600) { color: var(--color-amber-400); }
+    .dark :where(.text-amber-700), .dark :where(.text-amber-800) { color: var(--color-amber-300); }
+    .dark :where(.text-amber-900) { color: var(--color-amber-200); }
+    .dark :where(.bg-amber-50), .dark :where(.bg-amber-100) { background-color: color-mix(in oklab, var(--color-amber-500) 16%, transparent); }
+    .dark :where(.hover\:bg-amber-50):hover, .dark :where(.hover\:bg-amber-100):hover { background-color: color-mix(in oklab, var(--color-amber-500) 22%, transparent); }
+    .dark :where(.border-amber-100), .dark :where(.border-amber-200), .dark :where(.border-amber-300) { border-color: color-mix(in oklab, var(--color-amber-400) 45%, transparent); }
+    .dark :where(.text-yellow-500), .dark :where(.text-yellow-600) { color: var(--color-yellow-400); }
+    .dark :where(.text-yellow-700), .dark :where(.text-yellow-800) { color: var(--color-yellow-300); }
+    .dark :where(.text-yellow-900) { color: var(--color-yellow-200); }
+    .dark :where(.bg-yellow-50), .dark :where(.bg-yellow-100) { background-color: color-mix(in oklab, var(--color-yellow-500) 16%, transparent); }
+    .dark :where(.hover\:bg-yellow-50):hover, .dark :where(.hover\:bg-yellow-100):hover { background-color: color-mix(in oklab, var(--color-yellow-500) 22%, transparent); }
+    .dark :where(.border-yellow-100), .dark :where(.border-yellow-200), .dark :where(.border-yellow-300) { border-color: color-mix(in oklab, var(--color-yellow-400) 45%, transparent); }
+    .dark :where(.text-lime-500), .dark :where(.text-lime-600) { color: var(--color-lime-400); }
+    .dark :where(.text-lime-700), .dark :where(.text-lime-800) { color: var(--color-lime-300); }
+    .dark :where(.text-lime-900) { color: var(--color-lime-200); }
+    .dark :where(.bg-lime-50), .dark :where(.bg-lime-100) { background-color: color-mix(in oklab, var(--color-lime-500) 16%, transparent); }
+    .dark :where(.hover\:bg-lime-50):hover, .dark :where(.hover\:bg-lime-100):hover { background-color: color-mix(in oklab, var(--color-lime-500) 22%, transparent); }
+    .dark :where(.border-lime-100), .dark :where(.border-lime-200), .dark :where(.border-lime-300) { border-color: color-mix(in oklab, var(--color-lime-400) 45%, transparent); }
+    .dark :where(.text-green-500), .dark :where(.text-green-600) { color: var(--color-green-400); }
+    .dark :where(.text-green-700), .dark :where(.text-green-800) { color: var(--color-green-300); }
+    .dark :where(.text-green-900) { color: var(--color-green-200); }
+    .dark :where(.bg-green-50), .dark :where(.bg-green-100) { background-color: color-mix(in oklab, var(--color-green-500) 16%, transparent); }
+    .dark :where(.hover\:bg-green-50):hover, .dark :where(.hover\:bg-green-100):hover { background-color: color-mix(in oklab, var(--color-green-500) 22%, transparent); }
+    .dark :where(.border-green-100), .dark :where(.border-green-200), .dark :where(.border-green-300) { border-color: color-mix(in oklab, var(--color-green-400) 45%, transparent); }
+    .dark :where(.text-emerald-500), .dark :where(.text-emerald-600) { color: var(--color-emerald-400); }
+    .dark :where(.text-emerald-700), .dark :where(.text-emerald-800) { color: var(--color-emerald-300); }
+    .dark :where(.text-emerald-900) { color: var(--color-emerald-200); }
+    .dark :where(.bg-emerald-50), .dark :where(.bg-emerald-100) { background-color: color-mix(in oklab, var(--color-emerald-500) 16%, transparent); }
+    .dark :where(.hover\:bg-emerald-50):hover, .dark :where(.hover\:bg-emerald-100):hover { background-color: color-mix(in oklab, var(--color-emerald-500) 22%, transparent); }
+    .dark :where(.border-emerald-100), .dark :where(.border-emerald-200), .dark :where(.border-emerald-300) { border-color: color-mix(in oklab, var(--color-emerald-400) 45%, transparent); }
+    .dark :where(.text-teal-500), .dark :where(.text-teal-600) { color: var(--color-teal-400); }
+    .dark :where(.text-teal-700), .dark :where(.text-teal-800) { color: var(--color-teal-300); }
+    .dark :where(.text-teal-900) { color: var(--color-teal-200); }
+    .dark :where(.bg-teal-50), .dark :where(.bg-teal-100) { background-color: color-mix(in oklab, var(--color-teal-500) 16%, transparent); }
+    .dark :where(.hover\:bg-teal-50):hover, .dark :where(.hover\:bg-teal-100):hover { background-color: color-mix(in oklab, var(--color-teal-500) 22%, transparent); }
+    .dark :where(.border-teal-100), .dark :where(.border-teal-200), .dark :where(.border-teal-300) { border-color: color-mix(in oklab, var(--color-teal-400) 45%, transparent); }
+    .dark :where(.text-sky-500), .dark :where(.text-sky-600) { color: var(--color-sky-400); }
+    .dark :where(.text-sky-700), .dark :where(.text-sky-800) { color: var(--color-sky-300); }
+    .dark :where(.text-sky-900) { color: var(--color-sky-200); }
+    .dark :where(.bg-sky-50), .dark :where(.bg-sky-100) { background-color: color-mix(in oklab, var(--color-sky-500) 16%, transparent); }
+    .dark :where(.hover\:bg-sky-50):hover, .dark :where(.hover\:bg-sky-100):hover { background-color: color-mix(in oklab, var(--color-sky-500) 22%, transparent); }
+    .dark :where(.border-sky-100), .dark :where(.border-sky-200), .dark :where(.border-sky-300) { border-color: color-mix(in oklab, var(--color-sky-400) 45%, transparent); }
+    .dark :where(.text-blue-500), .dark :where(.text-blue-600) { color: var(--color-blue-400); }
+    .dark :where(.text-blue-700), .dark :where(.text-blue-800) { color: var(--color-blue-300); }
+    .dark :where(.text-blue-900) { color: var(--color-blue-200); }
+    .dark :where(.bg-blue-50), .dark :where(.bg-blue-100) { background-color: color-mix(in oklab, var(--color-blue-500) 16%, transparent); }
+    .dark :where(.hover\:bg-blue-50):hover, .dark :where(.hover\:bg-blue-100):hover { background-color: color-mix(in oklab, var(--color-blue-500) 22%, transparent); }
+    .dark :where(.border-blue-100), .dark :where(.border-blue-200), .dark :where(.border-blue-300) { border-color: color-mix(in oklab, var(--color-blue-400) 45%, transparent); }
+    .dark :where(.text-indigo-500), .dark :where(.text-indigo-600) { color: var(--color-indigo-400); }
+    .dark :where(.text-indigo-700), .dark :where(.text-indigo-800) { color: var(--color-indigo-300); }
+    .dark :where(.text-indigo-900) { color: var(--color-indigo-200); }
+    .dark :where(.bg-indigo-50), .dark :where(.bg-indigo-100) { background-color: color-mix(in oklab, var(--color-indigo-500) 16%, transparent); }
+    .dark :where(.hover\:bg-indigo-50):hover, .dark :where(.hover\:bg-indigo-100):hover { background-color: color-mix(in oklab, var(--color-indigo-500) 22%, transparent); }
+    .dark :where(.border-indigo-100), .dark :where(.border-indigo-200), .dark :where(.border-indigo-300) { border-color: color-mix(in oklab, var(--color-indigo-400) 45%, transparent); }
+    .dark :where(.text-violet-500), .dark :where(.text-violet-600) { color: var(--color-violet-400); }
+    .dark :where(.text-violet-700), .dark :where(.text-violet-800) { color: var(--color-violet-300); }
+    .dark :where(.text-violet-900) { color: var(--color-violet-200); }
+    .dark :where(.bg-violet-50), .dark :where(.bg-violet-100) { background-color: color-mix(in oklab, var(--color-violet-500) 16%, transparent); }
+    .dark :where(.hover\:bg-violet-50):hover, .dark :where(.hover\:bg-violet-100):hover { background-color: color-mix(in oklab, var(--color-violet-500) 22%, transparent); }
+    .dark :where(.border-violet-100), .dark :where(.border-violet-200), .dark :where(.border-violet-300) { border-color: color-mix(in oklab, var(--color-violet-400) 45%, transparent); }
+    .dark :where(.text-purple-500), .dark :where(.text-purple-600) { color: var(--color-purple-400); }
+    .dark :where(.text-purple-700), .dark :where(.text-purple-800) { color: var(--color-purple-300); }
+    .dark :where(.text-purple-900) { color: var(--color-purple-200); }
+    .dark :where(.bg-purple-50), .dark :where(.bg-purple-100) { background-color: color-mix(in oklab, var(--color-purple-500) 16%, transparent); }
+    .dark :where(.hover\:bg-purple-50):hover, .dark :where(.hover\:bg-purple-100):hover { background-color: color-mix(in oklab, var(--color-purple-500) 22%, transparent); }
+    .dark :where(.border-purple-100), .dark :where(.border-purple-200), .dark :where(.border-purple-300) { border-color: color-mix(in oklab, var(--color-purple-400) 45%, transparent); }
+    .dark :where(.text-pink-500), .dark :where(.text-pink-600) { color: var(--color-pink-400); }
+    .dark :where(.text-pink-700), .dark :where(.text-pink-800) { color: var(--color-pink-300); }
+    .dark :where(.text-pink-900) { color: var(--color-pink-200); }
+    .dark :where(.bg-pink-50), .dark :where(.bg-pink-100) { background-color: color-mix(in oklab, var(--color-pink-500) 16%, transparent); }
+    .dark :where(.hover\:bg-pink-50):hover, .dark :where(.hover\:bg-pink-100):hover { background-color: color-mix(in oklab, var(--color-pink-500) 22%, transparent); }
+    .dark :where(.border-pink-100), .dark :where(.border-pink-200), .dark :where(.border-pink-300) { border-color: color-mix(in oklab, var(--color-pink-400) 45%, transparent); }
+    .dark :where(.text-rose-500), .dark :where(.text-rose-600) { color: var(--color-rose-300); }
+    .dark :where(.text-rose-700), .dark :where(.text-rose-800) { color: var(--color-rose-300); }
+    .dark :where(.text-rose-900) { color: var(--color-rose-200); }
+    .dark :where(.bg-rose-50), .dark :where(.bg-rose-100) { background-color: color-mix(in oklab, var(--color-rose-500) 16%, transparent); }
+    .dark :where(.hover\:bg-rose-50):hover, .dark :where(.hover\:bg-rose-100):hover { background-color: color-mix(in oklab, var(--color-rose-500) 22%, transparent); }
+    .dark :where(.border-rose-100), .dark :where(.border-rose-200), .dark :where(.border-rose-300) { border-color: color-mix(in oklab, var(--color-rose-400) 45%, transparent); }
+    .dark :where(.text-gray-500, .text-gray-600) { color: var(--muted-foreground); }
+    .dark :where(.text-gray-700, .text-gray-800, .text-gray-900) { color: var(--foreground); }
+    .dark :where(.bg-gray-50, .bg-gray-100) { background-color: var(--muted); }
+    .dark :where(.border-gray-200, .border-gray-300) { border-color: var(--border); }
+    .dark :where(.text-neutral-500, .text-neutral-600) { color: var(--muted-foreground); }
+    .dark :where(.text-neutral-700, .text-neutral-800, .text-neutral-900) { color: var(--foreground); }
+    .dark :where(.bg-neutral-50, .bg-neutral-100) { background-color: var(--muted); }
+    .dark :where(.border-neutral-200, .border-neutral-300) { border-color: var(--border); }
+    .dark :where(.text-slate-500, .text-slate-600) { color: var(--muted-foreground); }
+    .dark :where(.text-slate-700, .text-slate-800, .text-slate-900) { color: var(--foreground); }
+    .dark :where(.bg-slate-50, .bg-slate-100) { background-color: var(--muted); }
+    .dark :where(.border-slate-200, .border-slate-300) { border-color: var(--border); }
+    .dark :where(.text-zinc-500, .text-zinc-600) { color: var(--muted-foreground); }
+    .dark :where(.text-zinc-700, .text-zinc-800, .text-zinc-900) { color: var(--foreground); }
+    .dark :where(.bg-zinc-50, .bg-zinc-100) { background-color: var(--muted); }
+    .dark :where(.border-zinc-200, .border-zinc-300) { border-color: var(--border); }
+    .dark :where(.text-stone-500, .text-stone-600) { color: var(--muted-foreground); }
+    .dark :where(.text-stone-700, .text-stone-800, .text-stone-900) { color: var(--foreground); }
+    .dark :where(.bg-stone-50, .bg-stone-100) { background-color: var(--muted); }
+    .dark :where(.border-stone-200, .border-stone-300) { border-color: var(--border); }
+}
+
+/*
+ * Sidebar items turn brand green when hovered, open or current: their secondary text (an e-mail, a
+ * count) takes the dark text of that green, not its own grey, which was unreadable on it.
+ */
+[data-sidebar="menu-button"]:is(:hover, [data-state="open"], [data-active="true"]),
+[data-sidebar="menu-sub-button"]:is(:hover, [data-active="true"]) {
+    color: var(--sidebar-accent-foreground);
+}
+
+/* In the base layer, as the forced .text-muted-foreground it overrides (important rules in a layer win over unlayered ones) */
+@layer base {
+    [data-sidebar="menu-button"]:is(:hover, [data-state="open"], [data-active="true"]) :is(.text-muted-foreground, .text-sidebar-foreground, [class*="text-muted-foreground/"]),
+    [data-sidebar="menu-sub-button"]:is(:hover, [data-active="true"]) :is(.text-muted-foreground, .text-sidebar-foreground, [class*="text-muted-foreground/"]) {
+        color: color-mix(in oklab, var(--sidebar-accent-foreground) 80%, var(--sidebar-accent)) !important;
+    }
 }

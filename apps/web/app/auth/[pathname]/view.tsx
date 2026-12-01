@@ -486,14 +486,7 @@ export function AuthView({pathname}: { pathname: string }) {
                                     <Link href="/auth/sign-in" className="text-primary hover:underline font-medium">
                                         Retour à la connexion
                                     </Link>
-                                ) : (
-                                    <>
-                                        Vous n'avez pas de compte ?{" "}
-                                        <Link href="/auth/sign-up" className="text-primary hover:underline font-medium">
-                                            S'inscrire
-                                        </Link>
-                                    </>
-                                )}
+                                ) : null}
                             </div>
                         </CardFooter>
                     )}

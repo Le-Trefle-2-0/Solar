@@ -6,8 +6,12 @@ import {getActor, hasPermission} from '../../lib/permissions.js';
 import {
     findEvent,
     findEventByChannel,
+    answerWithdrawal,
+    findPlanningRequests,
     findSlotCandidates,
     getEvents,
+    getEventsBetween,
+    type PlanningRequest,
     registerUserToEvent,
     saveEvent,
     unregisterUserToEvent,
@@ -21,7 +25,11 @@ import {registerAvailableUsersRoutes} from './availableUsers.js';
 const SlotSchema = z.object({
     role: z.string().min(1).max(191),
     goalCount: z.number().int().min(1).max(100),
+    /** Older apps: a half of the permanence. */
     part: z.enum(["first", "second"]).nullish(),
+    /** The slot's hours, inside the permanence's; none for the whole permanence. */
+    startsAt: z.coerce.date().nullish(),
+    endsAt: z.coerce.date().nullish(),
 });
 
 const EventSchema = z.object({
@@ -55,21 +63,35 @@ export interface MyRegistration {
     eventId: string;
     roleSlotId: string;
     status: string;
+    /** Asked to leave after the deadline: still on the slot until a manager agrees. */
+    withdrawalRequested: boolean;
 }
 
 export interface EventsDeps {
     authenticate: (req: FastifyRequest) => Promise<string | null | undefined>;
     getActor: (userId: string) => Promise<PlanningActor | null>;
     myRegistrations?: (userId: string, notEndedAt: Date) => Promise<MyRegistration[]>;
+    planningRequests?: (actor: PlanningActor) => Promise<PlanningRequest[]>;
 }
 
 const findMyRegistrations = async (userId: string, notEndedAt: Date): Promise<MyRegistration[]> =>
     (await prisma.eventRegistration.findMany({
         where: {userId, roleSlot: {event: {end: {gte: notEndedAt}}}},
-        select: {id: true, roleSlotId: true, status: true, roleSlot: {select: {eventId: true}}},
-    })).map(r => ({id: r.id, eventId: r.roleSlot.eventId, roleSlotId: r.roleSlotId, status: r.status}));
+        select: {id: true, roleSlotId: true, status: true, withdrawalRequestedAt: true, roleSlot: {select: {eventId: true}}},
+    })).map(r => ({
+        id: r.id,
+        eventId: r.roleSlot.eventId,
+        roleSlotId: r.roleSlotId,
+        status: r.status,
+        withdrawalRequested: !!r.withdrawalRequestedAt,
+    }));
 
-const defaultDeps: EventsDeps = {authenticate, getActor, myRegistrations: findMyRegistrations};
+const defaultDeps: EventsDeps = {
+    authenticate,
+    getActor,
+    myRegistrations: findMyRegistrations,
+    planningRequests: actor => findPlanningRequests(actor),
+};
 
 export async function registerEventsRoutes(app: FastifyInstance, deps: EventsDeps = defaultDeps) {
     /** The signed-in person with their roles and permissions, or null once a 401 is sent. */
@@ -129,9 +151,34 @@ export async function registerEventsRoutes(app: FastifyInstance, deps: EventsDep
         }
     });
 
+    // GET /v1/events/requests: what waits for me as a manager, registrations and withdrawals
+    // asked after the deadline on the slots I may handle (empty for everyone else)
+    app.get('/v1/events/requests', async (req, reply) => {
+        const actor = await actorOf(req, reply);
+        if (!actor) return;
+        try {
+            const requests = await (deps.planningRequests ?? findPlanningRequests)(actor);
+            return reply.send({success: true, requests});
+        } catch (err) {
+            return fail(req, reply, err);
+        }
+    });
+
+    // GET /v1/events: every permanence with its counts; with ?from&to (at most 6 weeks apart), the
+    // permanences starting in that range with who is on each slot (a week of the website's planning)
     app.get('/v1/events', async (req, reply) => {
         if (!await actorOf(req, reply)) return;
         try {
+            const range = z.object({from: z.coerce.date(), to: z.coerce.date()})
+                // 6 weeks, plus the hour a change of time zone offset adds (a month grid of 6 weeks in October)
+                .refine(r => r.from < r.to && r.to.getTime() - r.from.getTime() <= 42 * 24 * 3600_000 + 3600_000,
+                    {message: "Période invalide (6 semaines au plus)."})
+                .safeParse(req.query);
+            const {from, to} = (req.query ?? {}) as {from?: string; to?: string};
+            if (from || to) {
+                if (!range.success) return reply.status(400).send({success: false, message: range.error.issues[0]?.message});
+                return reply.send({success: true, events: await getEventsBetween(range.data.from, range.data.to)});
+            }
             return reply.send({success: true, events: await getEvents()});
         } catch (err) {
             return fail(req, reply, err);
@@ -274,6 +321,20 @@ export async function registerEventsRoutes(app: FastifyInstance, deps: EventsDep
         try {
             const {status} = z.object({status: z.enum(['confirmed', 'rejected'])}).parse(req.body ?? {});
             await updateRegistrationStatus(registrationId, status, actor);
+            return reply.send({success: true});
+        } catch (err) {
+            return fail(req, reply, err);
+        }
+    });
+
+    // A request to leave after the deadline: a manager approves or refuses it, the volunteer may cancel it
+    app.post('/v1/events/registrations/:registrationId/withdrawal', async (req, reply) => {
+        const actor = await actorOf(req, reply);
+        if (!actor) return;
+        const {registrationId} = req.params as { registrationId: string };
+        try {
+            const {decision} = z.object({decision: z.enum(['approve', 'refuse', 'cancel'])}).parse(req.body ?? {});
+            await answerWithdrawal(registrationId, decision, actor);
             return reply.send({success: true});
         } catch (err) {
             return fail(req, reply, err);

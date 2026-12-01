@@ -1,34 +1,13 @@
 'use client';
 
-import {useEffect, useState} from 'react';
-import type {EventData} from "@/lib/interface";
-import PlanningCalendar from "@/components/calendar";
-import {apiFetch} from "@/lib/api";
 import {Page} from "@/components/ui";
+import {PlanningView} from "@/components/planning/planning-view";
 
 export default function PlanningPage() {
-    const [events, setEvents] = useState<EventData[]>([]);
-
-    const fetchEvents = async () => {
-        try {
-            const data = await apiFetch('/v1/events');
-            setEvents(data.events || data || []);
-        } catch (e) {
-            console.error('Failed to fetch events', e);
-        }
-    };
-
-    useEffect(() => {
-        fetchEvents();
-    }, []);
-
     return (
-        <Page title="Planning" description="Consultez et inscrivez-vous aux sessions d'écoute" className="p-0"
-              containerClassName="overflow-y-hidden">
-            <PlanningCalendar
-                events={events}
-                onRefresh={fetchEvents}
-            />
+        <Page title="Planning"
+              description="Inscriptions libres jusqu'au lundi 12h de chaque semaine, puis sur validation d'un·e responsable.">
+            <PlanningView/>
         </Page>
     );
 }

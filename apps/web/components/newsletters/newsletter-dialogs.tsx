@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {Calendar} from "@/components/ui/calendar";
-import {Input} from "@/components/ui/input";
+import {TimePicker} from "@/components/ui/time-picker";
 import {Label} from "@/components/ui/label";
 import {format} from "date-fns";
 import {fr} from "date-fns/locale";
@@ -121,12 +121,7 @@ export function ScheduleDialog({open, onOpenChange, onSchedule, saving}: Schedul
                     </div>
                     <div className="grid gap-2">
                         <Label htmlFor="time">Heure d'envoi</Label>
-                        <Input
-                            id="time"
-                            type="time"
-                            value={time}
-                            onChange={(e) => setTime(e.target.value)}
-                        />
+                        <TimePicker id="time" value={time} onChange={setTime}/>
                     </div>
                 </div>
                 <DialogFooter>

@@ -14,12 +14,34 @@ export interface Slot {
   id: string;
   role: string;
   part: 'first' | 'second' | null;
+  /** The slot's hours inside the permanence; none for the whole permanence (older servers: part). */
+  startsAt?: string | null;
+  endsAt?: string | null;
   goalCount: number;
   registrationsCount: number;
   /** Requests waiting for a manager (GET /v1/events) */
   pendingCount?: number;
+  /** Volunteers who asked to leave after the deadline (still on the slot). */
+  withdrawalCount?: number;
   /** Only in GET /v1/events/:id. */
-  registrations?: { id: string; status: string; user: { id: string; name: string; image?: string | null } }[];
+  registrations?: {
+    id: string;
+    status: string;
+    /** Asked to leave after the deadline: stays on the slot until a manager agrees. */
+    withdrawalRequested?: boolean;
+    user: { id: string; name: string; image?: string | null };
+  }[];
+}
+
+/** A request waiting for a manager (GET /v1/events/requests). */
+export interface PlanningRequest {
+  registrationId: string;
+  /** join: registering after the deadline; leave: withdrawing after it. */
+  kind: 'join' | 'leave';
+  requestedAt: string;
+  user: { id: string; name: string; image: string | null };
+  event: { id: string; title: string; start: string; end: string };
+  slot: Pick<Slot, 'id' | 'role' | 'part' | 'startsAt' | 'endsAt' | 'goalCount' | 'registrationsCount'>;
 }
 
 /** GET /v1/events/registrations/mine */
@@ -28,12 +50,19 @@ export interface MyRegistration {
   eventId: string;
   roleSlotId: string;
   status: 'confirmed' | 'pending' | string;
+  /** Asked to leave after the deadline (older servers leave it out). */
+  withdrawalRequested?: boolean;
 }
 
 export const partLabel = (part: Slot['part']) => (part === 'first' ? '1re partie' : part === 'second' ? '2e partie' : null);
 
-/** "Bénévole Écoutant · 1re partie" */
-export const slotTitle = (slot: Slot) => [slot.role, partLabel(slot.part)].filter(Boolean).join(' · ');
+const hour = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', 'h');
+
+/** "Bénévole Écoutant · 20h00-21h30", "· 1re partie" from older servers, or the role alone. */
+export const slotTitle = (slot: Pick<Slot, 'role' | 'part' | 'startsAt' | 'endsAt'>) =>
+  [slot.role, slot.startsAt && slot.endsAt ? `${hour(slot.startsAt)}-${hour(slot.endsAt)}` : partLabel(slot.part)]
+    .filter(Boolean)
+    .join(' · ');
 
 /** "2 places sur 3", or "Complet". */
 /**

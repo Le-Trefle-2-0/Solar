@@ -2,6 +2,11 @@ import type {Viewport} from "next"
 import {Barlow_Condensed, Geist, Geist_Mono} from "next/font/google"
 import type {ReactNode} from "react"
 
+// The reading fonts of Paramètres > Accessibilité: declared here, only downloaded once chosen
+import "@fontsource/atkinson-hyperlegible-next/400.css"
+import "@fontsource/atkinson-hyperlegible-next/700.css"
+import "@fontsource/opendyslexic/400.css"
+import "@fontsource/opendyslexic/700.css"
 import "./globals.css"
 
 import {Providers} from "./providers"
@@ -10,6 +15,8 @@ import ChatWidget from "@/components/chat-widget";
 import prisma from "@/lib/prisma";
 import CounterDevTracker from "@/components/counter-dev-tracker";
 import {SkipLink} from "@/components/skip-link";
+import {ACCESSIBILITY_SCRIPT} from "@/lib/accessibility";
+import Script from "next/script";
 
 
 const geistSans = Geist({
@@ -57,7 +64,10 @@ export default async function RootLayout({
 
     return (
         <html lang="fr" suppressHydrationWarning>
-        <head />
+        <head>
+            {/* The display preferences of this device, before the first paint (Paramètres > Accessibilité) */}
+            <Script id="solar-accessibility" strategy="beforeInteractive">{ACCESSIBILITY_SCRIPT}</Script>
+        </head>
         <body className={`${geistSans.variable} ${geistMono.variable} ${barlowCondensed.variable} antialiased`}
               suppressHydrationWarning>
         <SkipLink/>

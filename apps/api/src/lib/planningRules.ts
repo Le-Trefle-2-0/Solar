@@ -58,7 +58,60 @@ export function registrationDeadline(eventStart: Date, timeZone = PLANNING_TIME_
     return zonedTimeToInstant(monday.getUTCFullYear(), monday.getUTCMonth() + 1, monday.getUTCDate(), 12, 0, timeZone);
 }
 
-export type SlotEdit = {id?: string; role: string; goalCount: number; part?: 'first' | 'second' | null};
+/**
+ * What "leave this slot" does for the person registered. Before the deadline, or for a request
+ * not accepted yet, or for someone who manages the slot: they leave. After the deadline a
+ * confirmed volunteer asks instead, and stays on the slot until a manager agrees.
+ */
+export function selfLeaveOutcome({status, withdrawalRequested, afterDeadline}: {
+    status: string;
+    withdrawalRequested: boolean;
+    afterDeadline: boolean;
+}): 'leave' | 'request' | {error: string} {
+    // Managers too: leaving at the last minute always goes through someone else
+    if (status === 'pending' || !afterDeadline) return 'leave';
+    if (withdrawalRequested) return {error: 'Votre demande de désinscription attend déjà un·e responsable.'};
+    return 'request';
+}
+
+export type SlotHours = {startsAt: Date | null; endsAt: Date | null; part: 'first' | 'second' | null};
+
+/**
+ * A slot's hours inside its permanence. Explicit hours must fit in the permanence; a "part" (older
+ * apps) becomes the matching half. The whole permanence is stored as no hours at all.
+ */
+export function resolveSlotHours(
+    event: {start: Date; end: Date},
+    slot: {startsAt?: Date | null; endsAt?: Date | null; part?: 'first' | 'second' | null},
+    label = 'Un créneau',
+): SlotHours | {error: string} {
+    const middle = new Date(event.start.getTime() + Math.floor((event.end.getTime() - event.start.getTime()) / 2000) * 1000);
+    let startsAt = slot.startsAt ?? null;
+    let endsAt = slot.endsAt ?? null;
+    let part = slot.part ?? null;
+    if (!startsAt && !endsAt && part) {
+        [startsAt, endsAt] = part === 'first' ? [event.start, middle] : [middle, event.end];
+    } else {
+        startsAt ??= event.start;
+        endsAt ??= event.end;
+        part = null;
+    }
+    if (startsAt >= endsAt) return {error: `${label} doit commencer avant de finir.`};
+    if (startsAt < event.start || endsAt > event.end) return {error: `${label} doit tenir dans les horaires de la permanence.`};
+    if (startsAt.getTime() === event.start.getTime() && endsAt.getTime() === event.end.getTime()) {
+        return {startsAt: null, endsAt: null, part: null};
+    }
+    return {startsAt, endsAt, part};
+}
+
+export type SlotEdit = {
+    id?: string;
+    role: string;
+    goalCount: number;
+    part?: 'first' | 'second' | null;
+    startsAt?: Date | null;
+    endsAt?: Date | null;
+};
 export type ExistingSlot = {id: string; role: string; part: string | null; registrations: number};
 
 /**
@@ -82,9 +135,9 @@ export function planSlotChanges(existing: ExistingSlot[], wanted: SlotEdit[]):
         if (!current) return {error: "Un créneau modifié n'appartient pas à cette permanence."};
         if (kept.has(slot.id)) return {error: 'Un créneau apparaît deux fois.'};
         kept.add(slot.id);
-        const samePlace = current.role === slot.role && (current.part ?? null) === (slot.part ?? null);
-        if (current.registrations > 0 && !samePlace) {
-            return {error: `Le créneau « ${current.role} » a des inscrits : son rôle et sa partie ne peuvent plus changer.`};
+        // Its hours may move (they must still fit in the permanence), its role may not
+        if (current.registrations > 0 && current.role !== slot.role) {
+            return {error: `Le créneau « ${current.role} » a des inscrits : son rôle ne peut plus changer.`};
         }
         update.push({...slot, id: slot.id});
     }

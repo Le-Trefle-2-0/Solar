@@ -1,0 +1,2 @@
+# Shell scripts run on Linux servers: Unix line endings, whatever the computer that checks them out
+*.sh text eol=lf

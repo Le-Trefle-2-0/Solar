@@ -1,0 +1,125 @@
+name: Desktop installers
+
+# Builds Solar for Windows (.exe installer) and macOS (.dmg, Apple silicon and Intel).
+# - Called by the Release workflow for each new version: the installers go on its GitHub release.
+# - Started by hand (Actions > Desktop installers > Run workflow): the installers are attached to
+#   the run (Artifacts), for a test build.
+#
+# macOS: signed and notarised when the APPLE_* secrets are set (apps/desktop/README.md), unsigned
+# otherwise. Windows: unsigned for now.
+
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: "Serveur chargé par l'application (origine HTTPS, sans chemin)"
+        required: true
+        default: "https://letrefle.org"
+  workflow_call:
+    inputs:
+      server:
+        type: string
+        default: "https://letrefle.org"
+      release-tag:
+        description: "The GitHub release that receives the installers (v1.2.3)"
+        type: string
+        required: true
+
+concurrency:
+  group: desktop-installers-${{ inputs.release-tag || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            args: ""
+            rust-targets: ""
+            bundle: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          - name: macOS
+            os: macos-latest
+            # One app for Apple silicon and Intel Macs
+            args: "--target universal-apple-darwin"
+            rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+            bundle: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+    runs-on: ${{ matrix.os }}
+    env:
+      # The server is fixed at build time (src-tauri/build.rs)
+      SOLAR_URL: ${{ inputs.server || 'https://letrefle.org' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release-tag || github.ref }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - run: npm ci
+
+      # Signing and notarisation, only when the secrets exist: without them the app is built unsigned
+      - name: Apple signing
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ] || [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "::warning::APPLE_CERTIFICATE / APPLE_SIGNING_IDENTITY missing: the Mac app is built unsigned"
+            exit 0
+          fi
+          {
+            echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
+            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+          } >> "$GITHUB_ENV"
+          if [ -n "$APPLE_API_KEY_P8" ] && [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_ISSUER" ]; then
+            key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+            printf '%s' "$APPLE_API_KEY_P8" > "$key"
+            {
+              echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+              echo "APPLE_API_KEY=$APPLE_API_KEY"
+              echo "APPLE_API_KEY_PATH=$key"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::warning::APPLE_API_* missing: the Mac app is signed but not notarised"
+          fi
+
+      - name: Build
+        run: npm run build -w apps/desktop -- ${{ matrix.args }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Solar-${{ matrix.name }}
+          path: ${{ matrix.bundle }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach to the release
+        if: inputs.release-tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release-tag }}" ${{ matrix.bundle }} --clobber

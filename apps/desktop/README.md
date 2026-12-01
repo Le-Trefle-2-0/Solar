@@ -55,8 +55,27 @@ En développement :
 
 ## Construire les installateurs
 
+### Sur GitHub (Windows et macOS)
+
+Le workflow [`desktop-installers.yml`](../../.github/workflows/desktop-installers.yml) construit les deux sur les
+machines de GitHub (gratuit : le dépôt est public) :
+
+- **à chaque nouvelle version** de Solar (workflow *Release*, voir le README principal) : les installateurs sont
+  attachés à la release GitHub ;
+- **à la main**, pour un essai : onglet *Actions* → *Desktop installers* → *Run workflow*, avec l'adresse du
+  serveur (`https://letrefle.org` par défaut). Les installateurs sont alors en bas de la page du run
+  (*Artifacts*), gardés 30 jours. Le bouton n'apparaît qu'une fois le workflow sur `stable`.
+
+`Solar-Windows` est un `.exe`, `Solar-macOS` un `.dmg` pour les Mac Apple silicon et Intel.
+
+### Sur cet ordinateur
+
 ```bash
-npm run build:desktop
+SOLAR_URL=https://letrefle.org npm run build:desktop
+```
+
+```powershell
+$env:SOLAR_URL = "https://letrefle.org"; npm run build:desktop
 ```
 
 Les fichiers sont dans `apps/desktop/src-tauri/target/release/bundle/` : `nsis/*.exe` sur Windows, `dmg/*.dmg` et
@@ -64,15 +83,64 @@ Les fichiers sont dans `apps/desktop/src-tauri/target/release/bundle/` : `nsis/*
 
 Les icônes (`src-tauri/icons/`) viennent du logo du site ; pour les refaire : `npm run icons -w apps/desktop`.
 
+## Signature macOS (une fois)
+
+Sans signature, macOS refuse d'ouvrir l'application téléchargée. Avec les secrets ci-dessous, le workflow la signe
+avec le certificat « Developer ID Application » du compte développeur et la fait notariser par Apple.
+
+Seul le **titulaire du compte** (Account Holder) peut créer ce certificat. Tout se fait depuis Windows, dans
+Git Bash :
+
+1. **La demande de certificat**, avec une clé privée qui reste sur l'ordinateur :
+
+   ```bash
+   mkdir -p ~/solar-signing && cd ~/solar-signing
+   openssl req -new -newkey rsa:2048 -nodes -keyout developer-id.key -out developer-id.csr \
+     -subj "/emailAddress=VOTRE_EMAIL/CN=Le Trefle 2.0/C=FR"
+   ```
+
+2. **Le certificat** : [developer.apple.com → Certificates](https://developer.apple.com/account/resources/certificates/add)
+   → *Developer ID Application* (profil *G2 Sub-CA*) → envoyer `developer-id.csr` → télécharger
+   `developerID_application.cer` dans `~/solar-signing`.
+
+3. **Le fichier `.p12`** (certificat et clé ensemble, protégés par un mot de passe à choisir) :
+
+   ```bash
+   cd ~/solar-signing
+   openssl x509 -inform DER -in developerID_application.cer -out developer-id.pem
+   # Le chiffrement que le trousseau de macOS accepte encore
+   openssl pkcs12 -export -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1 \
+     -inkey developer-id.key -in developer-id.pem -out developer-id.p12
+   openssl x509 -in developer-id.pem -noout -subject   # le nom exact, pour APPLE_SIGNING_IDENTITY
+   ```
+
+   Le nom ressemble à `Developer ID Application: Le Trefle 2.0 (ZRWJ69SJ6S)` (la valeur de `CN=`).
+
+4. **Les secrets du dépôt** (avec `gh`, connecté avec un compte administrateur du dépôt). La notarisation utilise
+   la clé App Store Connect déjà utilisée par EAS (`apps/mobile/eas.json`) :
+
+   ```bash
+   cd ~/solar-signing
+   base64 -w0 developer-id.p12 | gh secret set APPLE_CERTIFICATE -R Le-Trefle-2-0/Solar
+   gh secret set APPLE_CERTIFICATE_PASSWORD -R Le-Trefle-2-0/Solar          # le mot de passe du .p12
+   gh secret set APPLE_SIGNING_IDENTITY -R Le-Trefle-2-0/Solar              # le nom de l'étape 3
+   gh secret set APPLE_API_KEY -R Le-Trefle-2-0/Solar --body 7KPMQ3PNJ9
+   gh secret set APPLE_API_ISSUER -R Le-Trefle-2-0/Solar                    # ascApiKeyIssuerId de eas.json
+   gh secret set APPLE_API_KEY_P8 -R Le-Trefle-2-0/Solar < ~/.appstoreconnect/AuthKey_7KPMQ3PNJ9.p8
+   ```
+
+5. Garder `developer-id.p12` et son mot de passe en lieu sûr (gestionnaire de mots de passe), puis supprimer
+   `developer-id.key` : le `.p12` le contient.
+
+Sans ces secrets, le workflow construit quand même l'application Mac, non signée : il faut alors faire clic droit
+→ *Ouvrir* au premier lancement (ou *Réglages Système* → *Confidentialité et sécurité* → *Ouvrir quand même*).
+
 ## Reste à faire avant la diffusion
 
-- **Signature macOS** : certificat « Developer ID Application » du compte développeur, puis notarisation
-  (variables `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` au moment du build).
 - **Signature Windows** : sans signature, Windows affiche « Windows a protégé votre ordinateur » (« Informations
   complémentaires » puis « Exécuter quand même »). Piste gratuite : SignPath Foundation, pour les projets
   open source.
-- **Mises à jour automatiques** (`tauri-plugin-updater`, signées avec une clé propre à Solar) et construction
-  dans GitHub Actions.
+- **Mises à jour automatiques** (`tauri-plugin-updater`, signées avec une clé propre à Solar).
 - **À vérifier sur un vrai appareil** : un appel vocal complet (micro) sur Windows et sur macOS, et la connexion
   par clé d'accès (passkey) sur macOS.
 - Linux : plus tard.

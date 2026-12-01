@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import {useConfirm} from "@/components/ui/confirm-dialog";
+import {SuggestInput} from "@/components/ui/suggest-input";
 import {
     Card,
     CardContent,
@@ -86,6 +88,7 @@ interface TeamCategory {
 }
 
 export function TeamSettings() {
+    const [confirm, confirmDialog] = useConfirm();
     const [categories, setCategories] = useState<TeamCategory[]>([]);
     const [people, setPeople] = useState<TeamPerson[]>([]);
     const [loading, setLoading] = useState(true);
@@ -149,7 +152,12 @@ export function TeamSettings() {
     };
 
     const handleDeleteCategory = async (id: string) => {
-        if (!confirm("Êtes-vous sûr de vouloir supprimer cette catégorie et toutes ses assignations ?")) return;
+        if (!await confirm({
+            title: "Supprimer cette catégorie ?",
+            description: "Toutes ses assignations seront supprimées avec elle.",
+            action: "Supprimer",
+            destructive: true,
+        })) return;
         setSaving(true);
         try {
             await apiFetch(`/v1/admin/team/categories/${id}`, {
@@ -183,7 +191,7 @@ export function TeamSettings() {
     };
 
     const handleDeleteMember = async (id: string) => {
-        if (!confirm("Supprimer cette assignation ?")) return;
+        if (!await confirm({title: "Supprimer cette assignation ?", action: "Supprimer", destructive: true})) return;
         setSaving(true);
         try {
             await apiFetch(`/v1/admin/team/members/${id}`, {
@@ -257,7 +265,11 @@ export function TeamSettings() {
     };
 
     const unlinkPerson = async (id: string) => {
-        if (!confirm("Délier ce profil de Discord ? Le nom et la photo actuels seront conservés et ne changeront plus.")) return;
+        if (!await confirm({
+            title: "Délier ce profil de Discord ?",
+            description: "Le nom et la photo actuels seront conservés et ne changeront plus.",
+            action: "Délier",
+        })) return;
         setSaving(true);
         try {
             await apiFetch(`/v1/admin/team/people/${id}/unlink`, {method: "POST"});
@@ -272,7 +284,12 @@ export function TeamSettings() {
     };
 
     const handleDeletePerson = async (id: string) => {
-        if (!confirm("Supprimer cette personne ? Toutes ses assignations seront également supprimées.")) return;
+        if (!await confirm({
+            title: "Supprimer cette personne ?",
+            description: "Toutes ses assignations seront également supprimées.",
+            action: "Supprimer",
+            destructive: true,
+        })) return;
         setSaving(true);
         try {
             await apiFetch(`/v1/admin/team/people/${id}`, {
@@ -328,6 +345,7 @@ export function TeamSettings() {
 
     return (
         <div className="space-y-12">
+            {confirmDialog}
             {/* --- SECTION PERSONNES --- */}
             <div className="space-y-6">
                 <div className="flex justify-between items-center">
@@ -760,22 +778,18 @@ export function TeamSettings() {
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="mem-team">Équipe spécifique (Optionnel)</Label>
-                            <Input 
-                                id="mem-team" 
-                                value={editingMember?.teamName || ""} 
-                                onChange={(e) => setEditingMember({ ...editingMember, teamName: e.target.value })}
+                            <SuggestInput
+                                id="mem-team"
+                                value={editingMember?.teamName || ""}
+                                onChange={(teamName) => setEditingMember({ ...editingMember, teamName })}
                                 placeholder="ex: Modération"
-                                list="existing-teams"
-                            />
-                            <datalist id="existing-teams">
-                                {Array.from(new Set(
+                                // The teams already used in this category
+                                suggestions={Array.from(new Set(
                                     categories.find(c => c.id === editingMember?.categoryId)
                                         ?.members.map(m => m.teamName)
-                                        .filter(Boolean) || []
-                                )).map(team => (
-                                    <option key={team} value={team!} />
+                                        .filter((t): t is string => !!t) || []
                                 ))}
-                            </datalist>
+                            />
                         </div>
                     </div>
                     <DialogFooter>

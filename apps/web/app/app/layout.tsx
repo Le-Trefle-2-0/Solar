@@ -141,7 +141,7 @@ export default async function RootLayout({
 
     return (
         <SocketProvider>
-            {/* Native notifications, in the desktop app only */}
+            {/* Sounds of the app (Paramètres > Sons), and native notifications in the desktop app */}
             <DesktopNotifications userId={access.userId}
                                   mayAttribute={can(access.permissions, "tickets.attribute")}/>
             <VoiceProvider>

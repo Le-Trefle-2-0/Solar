@@ -30,6 +30,8 @@ import {
     SelectItem,
     SelectTrigger,
     SelectValue,
+    RadioGroup,
+    RadioGroupItem,
 } from "@/components/ui";
 import {Check, ExternalLink, Hash, KeyRound, Loader2, MoreHorizontal, RefreshCw} from "lucide-react";
 import {formatDistanceToNow} from "date-fns";
@@ -623,12 +625,11 @@ function ChannelsStep({onBack, onDone, refresh}: {
                     {messages === null ? (
                         <div className="flex justify-center py-2" role="status"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground"/><span className="sr-only">Chargement…</span></div>
                     ) : (
-                        <div className="space-y-1.5">
+                        <RadioGroup value={message} onValueChange={setMessage} aria-label="Message d'ouverture" className="gap-1.5">
                             {messages.map(m => (
                                 <label key={m.id}
                                        className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm ${message === m.id ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}>
-                                    <input type="radio" name="opening-message" className="mt-1 accent-[var(--primary)]"
-                                           checked={message === m.id} onChange={() => setMessage(m.id)}/>
+                                    <RadioGroupItem value={m.id} className="mt-0.5"/>
                                     <span className="min-w-0 flex-1">
                                         <span className="line-clamp-2 break-words" title={m.preview}>{m.preview}</span>
                                         <span className="block text-xs text-muted-foreground">
@@ -638,8 +639,7 @@ function ChannelsStep({onBack, onDone, refresh}: {
                                 </label>
                             ))}
                             <label className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm ${message === NEW_MESSAGE ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}>
-                                <input type="radio" name="opening-message" className="mt-1 accent-[var(--primary)]"
-                                       checked={message === NEW_MESSAGE} onChange={() => setMessage(NEW_MESSAGE)}/>
+                                <RadioGroupItem value={NEW_MESSAGE} className="mt-0.5"/>
                                 <span>
                                     <span className="block">Publier un nouveau message</span>
                                     <span className="block text-xs text-muted-foreground">
@@ -647,7 +647,7 @@ function ChannelsStep({onBack, onDone, refresh}: {
                                     </span>
                                 </span>
                             </label>
-                        </div>
+                        </RadioGroup>
                     )}
                 </fieldset>
             )}

@@ -9,7 +9,7 @@
     "scheme": "solar",
     "userInterfaceStyle": "automatic",
     "runtimeVersion": {
-      "policy": "appVersion"
+      "policy": "fingerprint"
     },
     "updates": {
       "url": "https://u.expo.dev/26c4ce81-b6cc-4f48-97ce-2b135daa84b5"

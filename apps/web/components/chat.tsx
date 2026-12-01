@@ -18,6 +18,8 @@ import {
 import * as LucideIcons from "lucide-react";
 import React, {FormEvent, useEffect, useRef, useState} from "react";
 import {EventData, formVolunteer, Msg, MsgWithID} from "@/lib/interface";
+import {format} from "date-fns";
+import {slotHours} from "@/lib/planning";
 import {TicketInfoDialog} from "@/components/ticket-info-dialog";
 import {PermanencePresence} from "@/components/permanence-presence";
 import {ObservationBar, SpectatePanel, useSpectate} from "@/components/spectate-panel";
@@ -1476,7 +1478,10 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                                     <div className="flex justify-between items-center mb-3">
                                                         <h5 className="font-semibold capitalize">
                                                             {roleOrderAndLabels[slot.role] || slot.role}
-                                                            {slot.part && ` — ${slot.part === 'first' ? '1ère partie' : '2ème partie'}`}
+                                                            {(slot.startsAt || slot.part) && (() => {
+                                                                const {from, to} = slotHours(slot, new Date(eventInfo.start), new Date(eventInfo.end));
+                                                                return ` — ${format(from, "HH'h'mm")}-${format(to, "HH'h'mm")}`;
+                                                            })()}
                                                         </h5>
                                                         <Badge variant="outline">
                                                             {slot.registrationsCount} / {slot.goalCount}

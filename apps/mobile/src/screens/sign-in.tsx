@@ -160,7 +160,7 @@ export function SignIn() {
         )}
 
         <Text style={styles.footnote}>
-          Mot de passe oublié ou pas encore de compte ? Rendez-vous sur le site de Solar.
+          Mot de passe oublié ? Rendez-vous sur le site de Solar.
         </Text>
       </ScrollView>
     </KeyboardAvoidingView>

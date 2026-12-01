@@ -99,6 +99,8 @@ export const auth = betterAuth({
         additionalFields: userAdditionalFields,
         // From the settings page: the new address is confirmed through a link sent to it
         changeEmail: {enabled: true},
+        // Nobody deletes their own account: an administrator does, from the Bénévoles tab (deleteUserAction)
+        deleteUser: {enabled: false},
     },
     database: prismaAdapter(prisma, {
         provider: "mysql", // or "mysql", "postgresql", ...etc
@@ -242,7 +244,8 @@ export const auth = betterAuth({
             if (path.includes("sign-up")) {
                 const userCount = await prisma.user.count();
                 if (userCount > 0) {
-                    throw new Error("Registration is closed. Please contact an administrator.");
+                    // Accounts are created by invitation only (Bénévoles tab); this is for the first, the owner's
+                    throw new APIError("FORBIDDEN", {message: "Les comptes sont créés sur invitation."});
                 }
             }
             return context;

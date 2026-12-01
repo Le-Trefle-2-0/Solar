@@ -22,6 +22,7 @@ import {
     PopoverContent,
     PopoverTrigger
 } from "@/components/ui";
+import {Textarea} from "@/components/ui/textarea";
 import {EmojiPicker, EmojiPickerContent, EmojiPickerFooter, EmojiPickerSearch} from "@/components/ui/emoji-picker";
 import {Bot, Ellipsis, IdCardLanyard, Pencil, Reply, SmilePlus, Trash2} from "lucide-react";
 import Image from "next/image";
@@ -235,6 +236,9 @@ export function Message(props: {
     const messageContent = (
         <div
             id={`message-${id}`}
+            // Read by the "Compact" message display (globals.css)
+            data-slot="message"
+            data-last-in-block={isLastInBlock ? "" : undefined}
             className={cn(
                 "relative group w-full flex flex-row gap-2 transition-colors duration-200 rounded-lg px-2",
                 isLastInBlock ? 'mb-6' : 'mb-1',
@@ -324,7 +328,7 @@ export function Message(props: {
                     </>
                 )}
             </div>
-            <div className="w-12 flex-shrink-0 flex flex-col items-center justify-start pt-2">
+            <div data-slot="message-gutter" className="w-12 flex-shrink-0 flex flex-col items-center justify-start pt-2">
                 {showAuthorInfo ? (
                     <Avatar className="h-10 w-10 rounded-xl border">
                         <AvatarImage src={profilePicture || ""} alt={authorName}/>
@@ -386,7 +390,7 @@ export function Message(props: {
                 )}
                 {isEditing ? (
                     <div className="flex flex-col gap-2">
-                        <textarea
+                        <Textarea
                             aria-label="Modifier le message"
                             value={editContent}
                             onChange={(e) => setEditContent(e.target.value)}
@@ -401,7 +405,7 @@ export function Message(props: {
                                     handleSaveEdit();
                                 }
                             }}
-                            className="w-full p-2 rounded-lg border border-input bg-background focus:outline-none focus:ring-2 focus:ring-ring resize-none"
+                            className="resize-none bg-background"
                         />
                         <div className="flex gap-2">
                             <Button size="sm" onClick={handleSaveEdit} disabled={!editContent.trim()}>

@@ -47,6 +47,9 @@ export function SlotManagement({ eventId, slot, over, onChanged }: { eventId: st
   const decide = (registrationId: string, status: 'confirmed' | 'rejected') =>
     run(() => api(`/v1/events/registrations/${encodeURIComponent(registrationId)}/status`, { body: { status } }), 'Demande non traitée');
 
+  const decideLeave = (registrationId: string, decision: 'approve' | 'refuse') =>
+    run(() => api(`/v1/events/registrations/${encodeURIComponent(registrationId)}/withdrawal`, { body: { decision } }), 'Demande non traitée');
+
   const remove = (userId: string, name: string) =>
     Alert.alert(`Retirer ${name} ?`, slotTitle(slot), [
       { text: 'Annuler', style: 'cancel' },
@@ -99,7 +102,8 @@ export function SlotManagement({ eventId, slot, over, onChanged }: { eventId: st
 
   const regs = slot.registrations ?? [];
   const pending = regs.filter(r => r.status === 'pending');
-  const others = regs.filter(r => r.status === 'confirmed' && r.user.id !== me?.id);
+  const leaving = regs.filter(r => r.status === 'confirmed' && r.withdrawalRequested);
+  const others = regs.filter(r => r.status === 'confirmed' && !r.withdrawalRequested && r.user.id !== me?.id);
 
   return (
     <View style={styles.box}>
@@ -115,6 +119,23 @@ export function SlotManagement({ eventId, slot, over, onChanged }: { eventId: st
           ))}
         </View>
       )}
+      {leaving.length > 0 && mayRemove && (
+        <View style={styles.group}>
+          <Text style={styles.groupTitle}>Demandent à se retirer</Text>
+          {leaving.map(r => (
+            <View key={r.id} style={styles.person}>
+              <Text style={styles.name} numberOfLines={1}>{r.user.id === me?.id ? 'Vous' : r.user.name}</Text>
+              {/* Someone else answers my own request (admins excepted) */}
+              {(r.user.id !== me?.id || can('admin.sudo')) && (
+                <>
+                  <Action title="Garder" onPress={() => void decideLeave(r.id, 'refuse')} />
+                  <Action title="Accepter" tone="accept" onPress={() => void decideLeave(r.id, 'approve')} />
+                </>
+              )}
+            </View>
+          ))}
+        </View>
+      )}
       {mayRemove && others.length > 0 && (
         <View style={styles.group}>
           <Text style={styles.groupTitle}>Inscrit·es</Text>
@@ -126,7 +147,7 @@ export function SlotManagement({ eventId, slot, over, onChanged }: { eventId: st
           ))}
         </View>
       )}
-      {mayRegister && (busy ? <ActivityIndicator style={styles.busy} /> : <Action title="+ Ajouter quelqu’un" onPress={() => void add()} />)}
+      {mayRegister && (busy ? <ActivityIndicator style={styles.busy} /> : <Action title="+ Ajouter quelqu’un (sans validation)" onPress={() => void add()} />)}
     </View>
   );
 }

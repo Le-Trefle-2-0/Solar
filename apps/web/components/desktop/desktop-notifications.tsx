@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect, useRef} from "react";
-import {useRouter} from "next/navigation";
+import {usePathname, useRouter} from "next/navigation";
 import {useSocket} from "@/context/Socket";
 import {apiFetch} from "@/lib/api";
 import {isDesktop, isWindowActive, PREFERENCES_CHANGED_EVENT, showNotification} from "@/lib/desktop";
@@ -21,6 +21,7 @@ import {
     permanencesDue,
     Throttle,
 } from "@/lib/notification-rules";
+import {playEvent, readSoundPrefs, REPEAT_EVERY_MS, REPEAT_FOR_MS} from "@/lib/sounds";
 
 /** Coming back to the app within this delay after a notice opens what it was about. */
 const FOLLOW_MS = 2 * 60 * 1000;
@@ -51,25 +52,51 @@ function saveShown(ids: Set<string>) {
     }
 }
 
+/** Two messages within this delay in the same écoute: one sound. */
+const MESSAGE_SOUND_GAP_MS = 4000;
+
+/** "Every event on" for the sounds, which have their own choices (Paramètres > Sons). */
+const ALL_ON: NotificationPreferences = {...DEFAULT_PREFERENCES, ticketMessage: true, ticketAssigned: true, ticketOpened: true, permanenceStart: true};
+
 /**
- * Native notifications of the desktop app, while its window is hidden, minimized or behind
- * another one: a message in one of my écoutes, an écoute assigned to me, a permanence I am
- * registered for about to start, and, for those who may assign écoutes (`mayAttribute`), a new
- * écoute waiting while they are on a permanence. Renders nothing, and does nothing in a browser.
+ * What happens in the app that the volunteer should know about: a message in one of my écoutes,
+ * an écoute assigned to me, a permanence I am registered for about to start, and, for those who
+ * may assign écoutes (`mayAttribute`), a new écoute waiting while they are on a permanence.
+ *
+ * - Sounds (Paramètres > Sons), in the browser and the desktop app. A new écoute's sound comes back
+ *   until someone takes it; a message is silent when its conversation is already in front of me.
+ * - Native notifications, in the desktop app only, while its window is hidden, minimized or
+ *   behind another one.
+ *
+ * Renders nothing.
  */
 export function DesktopNotifications({userId, mayAttribute}: { userId: string, mayAttribute: boolean }) {
     const {socket} = useSocket();
     const router = useRouter();
+    const pathname = usePathname();
+    /** The page in front, for "this conversation is already open": kept up to date by an effect. */
+    const currentPath = useRef(pathname);
+    useEffect(() => {
+        currentPath.current = pathname;
+    }, [pathname]);
+    /** New écoutes still waiting whose sound comes back: channel id → when it first rang. */
+    const ringing = useRef(new Map<string, number>());
+    /** Écoutes waiting for a volunteer, from the latest list. */
+    const waiting = useRef(new Set<string>());
+    const lastMessageSound = useRef(new Map<string, number>());
     const prefs = useRef<NotificationPreferences>(DEFAULT_PREFERENCES);
     const assigned = useRef<Map<string, number> | null>(null);
     const throttle = useRef(new Throttle());
     const pending = useRef<{ path: string, at: number } | null>(null);
     // My permanences in progress or coming: reminders, and whether I am on duty
     const permanences = useRef<Permanence[]>([]);
-    const enabled = typeof window !== 'undefined' && isDesktop();
+    // Native notices: the desktop app only. Sounds: everywhere.
+    const desktop = typeof window !== 'undefined' && isDesktop();
+    const enabled = typeof window !== 'undefined';
 
     // Shows a notice when the volunteer is not looking at the app, and remembers where it leads
     const notify = useRef(async (notice: Notice) => {
+        if (!desktop) return;
         if (await isWindowActive()) return debug(notice.key, 'skipped: the window is in front');
         if (!throttle.current.allow(notice.key, Date.now())) return debug(notice.key, 'skipped: shown less than a minute ago');
         const shown = await showNotification(notice.title, notice.body);
@@ -80,7 +107,7 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
     // Preferences: on start, and whenever the settings page changes them
     useEffect(() => {
         if (!enabled) return;
-        debug('active', {mayAttribute});
+        debug('active', {mayAttribute, desktop});
         const load = () => apiFetch('/v1/notifications/preferences')
             .then(res => {
                 if (res?.success) prefs.current = {...DEFAULT_PREFERENCES, ...res.preferences};
@@ -104,11 +131,20 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
             try {
                 const res = await apiFetch('/v1/tickets');
                 if (cancelled || !res?.success) return;
-                const current = assignedEcoutes(res.tickets ?? [], userId);
+                const tickets = res.tickets ?? [];
+                const current = assignedEcoutes(tickets, userId);
                 debug('my écoutes in progress', [...current.values()]);
+                // Taken since: their sound stops
+                waiting.current = new Set(tickets
+                    .filter((t: { statusName?: string, channelId?: string | null }) => t.statusName === 'waiting' && t.channelId)
+                    .map((t: { channelId: string }) => t.channelId));
+                for (const channelId of ringing.current.keys()) {
+                    if (!waiting.current.has(channelId)) ringing.current.delete(channelId);
+                }
                 // The first list is the starting point, not news
                 if (assigned.current) {
                     for (const notice of newlyAssigned(assigned.current, current, prefs.current)) void notify.current(notice);
+                    if (newlyAssigned(assigned.current, current, ALL_ON).length) playEvent('ticketAssigned');
                 }
                 assigned.current = current;
             } catch {
@@ -120,12 +156,27 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
             const notice = messageNotice(message, assigned.current, userId, prefs.current);
             if (notice) void notify.current(notice);
             else debug('message in', message?.channel?.id, 'not notified: not one of my écoutes, mine, or turned off');
+            // The sound: not when this conversation is the one in front of me
+            const heard = messageNotice(message, assigned.current, userId, ALL_ON);
+            if (heard) {
+                const reading = currentPath.current === heard.path && document.visibilityState === 'visible' && document.hasFocus();
+                const last = lastMessageSound.current.get(heard.key) ?? 0;
+                if (!reading && Date.now() - last > MESSAGE_SOUND_GAP_MS) {
+                    lastMessageSound.current.set(heard.key, Date.now());
+                    playEvent('ticketMessage');
+                }
+            }
         };
         const onTicketOpened = (event: TicketOpenedEvent) => {
             const isOnDuty = onDuty(permanences.current, Date.now());
             const notice = ticketOpenedNotice(event, prefs.current, mayAttribute, isOnDuty);
             if (notice) void notify.current(notice);
             else debug('new écoute', event?.ticketId, 'not notified:', {turnedOn: prefs.current.ticketOpened, mayAttribute, onDuty: isOnDuty});
+            if (ticketOpenedNotice(event, ALL_ON, mayAttribute, isOnDuty) && event.channelId) {
+                playEvent('ticketOpened');
+                ringing.current.set(event.channelId, Date.now());
+                waiting.current.add(event.channelId);
+            }
         };
         void refresh();
         socket.on('updateRequest', refresh);
@@ -152,10 +203,12 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
             })
             .catch(() => undefined);
         const check = () => {
-            for (const notice of permanencesDue(permanences.current, Date.now(), prefs.current, shown)) {
+            // Due when the notice or the sound is on; each tells on its own choice
+            for (const notice of permanencesDue(permanences.current, Date.now(), {...prefs.current, permanenceStart: true}, shown)) {
                 shown.add(notice.key.slice('permanence:'.length));
                 saveShown(shown);
-                void notify.current(notice);
+                if (prefs.current.permanenceStart) void notify.current(notice);
+                playEvent('permanenceStart');
             }
         };
         void fetchPermanences().then(check);
@@ -167,10 +220,24 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         };
     }, [enabled]);
 
+    // A new écoute's sound comes back until someone takes it (the list says it is no longer
+    // waiting), for a few minutes at most, unless turned off in Paramètres > Sons
+    useEffect(() => {
+        if (!enabled) return;
+        const timer = window.setInterval(() => {
+            const now = Date.now();
+            for (const [channelId, since] of ringing.current) {
+                if (!waiting.current.has(channelId) || now - since > REPEAT_FOR_MS) ringing.current.delete(channelId);
+            }
+            if (ringing.current.size && readSoundPrefs().repeatTicketOpened) playEvent('ticketOpened');
+        }, REPEAT_EVERY_MS);
+        return () => window.clearInterval(timer);
+    }, [enabled]);
+
     // Back in the app shortly after a notice: open what it was about (in-app navigation, so a
     // call in progress goes on)
     useEffect(() => {
-        if (!enabled) return;
+        if (!desktop) return;
         const onFocus = () => {
             const target = pending.current;
             pending.current = null;
@@ -178,7 +245,7 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         };
         window.addEventListener('focus', onFocus);
         return () => window.removeEventListener('focus', onFocus);
-    }, [enabled, router]);
+    }, [desktop, router]);
 
     return null;
 }

@@ -94,11 +94,18 @@ export type EventRoleSlot = {
     goalCount: number;
     registrationsCount: number;
     pendingCount?: number;
+    /** Volunteers who asked to leave after the deadline (still on the slot). */
+    withdrawalCount?: number;
     part?: 'first' | 'second' | null;
+    /** The slot's hours inside the permanence; none for the whole permanence. */
+    startsAt?: string | null;
+    endsAt?: string | null;
     registrations: {
         id: string;
         userId: string;
         status?: string;
+        /** Asked to leave after the deadline: stays on the slot until a manager agrees. */
+        withdrawalRequested?: boolean;
         user?: {
             id: string;
             name: string;
@@ -128,6 +135,25 @@ export type EventData = {
     /** Monday 12:00 (Paris time) of the event week: later registrations need approval. */
     registrationDeadline?: string;
     roleSlots: EventRoleSlot[];
+};
+
+/** A request waiting for a manager (GET /v1/events/requests). */
+export type PlanningRequest = {
+    registrationId: string;
+    /** join: registering after the deadline; leave: withdrawing after it. */
+    kind: 'join' | 'leave';
+    requestedAt: string;
+    user: { id: string; name: string; image: string | null };
+    event: { id: string; title: string; start: string; end: string };
+    slot: {
+        id: string;
+        role: string;
+        part: 'first' | 'second' | null;
+        startsAt: string | null;
+        endsAt: string | null;
+        goalCount: number;
+        registrationsCount: number;
+    };
 };
 
 export type vigi = {

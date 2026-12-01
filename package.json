@@ -1,6 +1,6 @@
 {
   "name": "solar-monorepo",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "workspaces": [
     "apps/api",
@@ -48,13 +48,20 @@
     "compose:down": "docker compose down -v",
     "setup:admin": "tsx scripts/setup-admin.ts",
     "reset:owner-2fa": "tsx apps/api/src/scripts/reset-owner-2fa.ts",
-    "generate:data": "tsx scripts/generate-historical-data.ts"
+    "generate:data": "tsx scripts/generate-historical-data.ts",
+    "version:bump": "node scripts/version.mjs",
+    "version:check": "node scripts/version.mjs --check",
+    "test:scripts": "node --test \"scripts/*.test.mjs\""
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   },
   "overrides": {
-    "@sveltejs/kit": "^2.70.4"
+    "@sveltejs/kit": "^2.70.4",
+    "@prisma/config": {
+      "deepmerge-ts": "^8.0.2",
+      "effect": "^3.22.5"
+    }
   },
   "dependencies": {
     "@prisma/client": "^6.19.3"

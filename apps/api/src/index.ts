@@ -40,7 +40,13 @@ const corsOrigin = (origin: string | undefined, cb: (err: Error | null, allow: b
     return cb(null, isSameSiteRequest(origin, corsOriginList));
 };
 
-await app.register(cors, {origin: corsOrigin, credentials: true});
+// @fastify/cors only allows GET, HEAD and POST by default: browsers then refuse every PUT, PATCH
+// and DELETE ("Failed to fetch" when editing a permanence, a message, a newsletter…)
+await app.register(cors, {
+    origin: corsOrigin,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+});
 await app.register(cookie);
 // Global limit; sensitive routes declare tighter ones
 await app.register(rateLimit, GLOBAL_RATE_LIMIT);

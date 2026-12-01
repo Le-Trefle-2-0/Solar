@@ -2,10 +2,12 @@
 
 import * as React from "react"
 import {ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon,} from "lucide-react"
-import {DayButton, DayPicker, getDefaultClassNames} from "react-day-picker"
+import {DayButton, DayPicker, type DropdownProps, getDefaultClassNames} from "react-day-picker"
+import {fr as frenchCalendar} from "react-day-picker/locale"
 
 import {cn} from "@/lib/utils"
 import {Button, buttonVariants} from "@/components/ui/button"
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select"
 
 function Calendar({
                       className,
@@ -15,6 +17,7 @@ function Calendar({
                       buttonVariant = "ghost",
                       formatters,
                       components,
+                      locale,
                       ...props
                   }: React.ComponentProps<typeof DayPicker> & {
     buttonVariant?: React.ComponentProps<typeof Button>["variant"]
@@ -31,9 +34,11 @@ function Calendar({
                 className
             )}
             captionLayout={captionLayout}
+            // French by default, with the screen reader labels ("Choisir l'année") date-fns's locale lacks
+            locale={{...frenchCalendar, ...locale, labels: {...frenchCalendar.labels, ...locale?.labels}}}
             formatters={{
                 formatMonthDropdown: (date) =>
-                    date.toLocaleString("default", {month: "short"}),
+                    date.toLocaleString("fr-FR", {month: "short"}),
                 ...formatters,
             }}
             classNames={{
@@ -152,6 +157,7 @@ function Calendar({
                     )
                 },
                 DayButton: CalendarDayButton,
+                Dropdown: CalendarDropdown,
                 WeekNumber: ({children, ...props}) => {
                     return (
                         <td {...props}>
@@ -165,6 +171,25 @@ function Calendar({
             }}
             {...props}
         />
+    )
+}
+
+/** The month and year menus: the app's own select, not the browser's list. */
+function CalendarDropdown({options, value, onChange, disabled, "aria-label": ariaLabel}: DropdownProps) {
+    return (
+        <Select value={value === undefined ? undefined : String(value)} disabled={disabled}
+                onValueChange={next => onChange?.({target: {value: next}} as React.ChangeEvent<HTMLSelectElement>)}>
+            <SelectTrigger size="sm" aria-label={ariaLabel} className="h-7 gap-1 px-2 text-sm font-medium capitalize shadow-none">
+                <SelectValue/>
+            </SelectTrigger>
+            <SelectContent className="max-h-64">
+                {options?.map(o => (
+                    <SelectItem key={o.value} value={String(o.value)} disabled={o.disabled} className="capitalize">
+                        {o.label}
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
     )
 }
 

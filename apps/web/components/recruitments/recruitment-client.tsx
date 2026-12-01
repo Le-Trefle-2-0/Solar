@@ -1,6 +1,7 @@
 "use client";
 
 import {useState} from "react";
+import {useConfirm} from "@/components/ui/confirm-dialog";
 import type {Recruitment} from "../../../../generated/prisma";
 import {Button} from "@/components/ui/button";
 import * as Icons from "lucide-react";
@@ -17,6 +18,7 @@ interface RecruitmentClientProps {
 }
 
 export function RecruitmentClient({initialData}: RecruitmentClientProps) {
+    const [confirm, confirmDialog] = useConfirm();
     const [recruitments, setRecruitments] = useState<Recruitment[]>(initialData);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
     const [editingRecruitment, setEditingRecruitment] = useState<Recruitment | null>(null);
@@ -32,7 +34,7 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
     };
 
     const handleDelete = async (id: string) => {
-        if (!confirm("Êtes-vous sûr de vouloir supprimer ce recrutement ?")) return;
+        if (!await confirm({title: "Supprimer ce recrutement ?", action: "Supprimer", destructive: true})) return;
 
         try {
             const result = await deleteRecruitment(id);
@@ -65,6 +67,7 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
 
     return (
         <div className="space-y-4">
+            {confirmDialog}
             <div className="flex justify-end">
                 <Button onClick={handleAdd}>
                     <Plus className="mr-2 h-4 w-4"/> Publier un recrutement

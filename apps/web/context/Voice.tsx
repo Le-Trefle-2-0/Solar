@@ -3,6 +3,8 @@
 import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from "react";
 import {toast} from "sonner";
 import {getJwt} from "@/lib/api";
+import {AUDIO_PREFS_EVENT, isPushToTalkKey, readAudioPrefs} from "@/lib/audio-prefs";
+import {playEvent} from "@/lib/sounds";
 import {type VoiceParticipant, type VoiceRoomType, VoiceSession, type VoiceStatus} from "@/lib/voice/session";
 
 /**
@@ -22,6 +24,8 @@ interface VoiceContextValue {
     status: VoiceStatus;
     participants: VoiceParticipant[];
     muted: boolean;
+    /** Push-to-talk (Paramètres > Audio): its key's name, null when off; `talking` while it is held. */
+    pushToTalk: {label: string; talking: boolean} | null;
     join: (room: ActiveVoiceRoom) => Promise<void>;
     leave: () => void;
     toggleMute: () => void;
@@ -32,6 +36,7 @@ const VoiceContext = createContext<VoiceContextValue>({
     status: "idle",
     participants: [],
     muted: false,
+    pushToTalk: null,
     join: async () => undefined,
     leave: () => undefined,
     toggleMute: () => undefined,
@@ -45,8 +50,10 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
     const [status, setStatus] = useState<VoiceStatus>("idle");
     const [participants, setParticipants] = useState<VoiceParticipant[]>([]);
     const [muted, setMuted] = useState(false);
+    const [pushToTalk, setPushToTalk] = useState<{label: string; talking: boolean} | null>(null);
 
     const leave = useCallback(() => {
+        if (sessionRef.current) playEvent("voiceLeave");
         sessionRef.current?.leave();
         sessionRef.current = null;
         setRoom(null);
@@ -63,11 +70,21 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
             return;
         }
         setRoom(next);
-        setMuted(false);
+        // Muted from the start when asked, and always with push-to-talk: the key opens the microphone
+        const prefs = readAudioPrefs();
+        const startMuted = prefs.muteOnJoin || prefs.pushToTalk;
+        setMuted(startMuted);
+        // The people in the call: joins and leaves after the first list are heard (Paramètres > Sons)
+        let present: Set<string> | null = null;
+        let connectedOnce = false;
         const session = new VoiceSession({type: next.type, channelId: next.channelId}, {jwt}, {
             onStatus: (s, error) => {
                 if (sessionRef.current !== session) return;
                 setStatus(s);
+                if (s === "connected" && !connectedOnce) {
+                    connectedOnce = true;
+                    playEvent("voiceJoin");
+                }
                 if (s === "error" || s === "ended") {
                     if (error) (s === "error" ? toast.error : toast)(error);
                     sessionRef.current = null;
@@ -76,9 +93,17 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
                 }
             },
             onParticipants: (list) => {
-                if (sessionRef.current === session) setParticipants(list);
+                if (sessionRef.current !== session) return;
+                setParticipants(list);
+                const others = new Set(list.filter(p => !p.self).map(p => p.peerId));
+                if (present) {
+                    if ([...others].some(id => !present!.has(id))) playEvent("voiceJoin");
+                    else if ([...present].some(id => !others.has(id))) playEvent("voiceLeave");
+                }
+                present = others;
             },
         });
+        session.muted = startMuted;
         sessionRef.current = session;
         await session.start();
     }, [leave]);
@@ -88,8 +113,58 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
         if (!s) return;
         const next = !s.muted;
         setMuted(next);
+        playEvent(next ? "voiceMute" : "voiceUnmute");
         void s.setMuted(next);
     }, []);
+
+    // Push-to-talk: the microphone is on while the key is held, in this window (the desktop app's
+    // window, or this tab, in front). Follows the settings during a call.
+    useEffect(() => {
+        if (!room) return;
+        let prefs = readAudioPrefs();
+        let held = false;
+        const set = (talking: boolean) => {
+            const s = sessionRef.current;
+            held = talking;
+            setPushToTalk(prefs.pushToTalk ? {label: prefs.pushToTalkLabel, talking} : null);
+            if (!s || s.muted === !talking) return;
+            setMuted(!talking);
+            void s.setMuted(!talking);
+        };
+        const onDown = (e: KeyboardEvent) => {
+            if (!isPushToTalkKey(e, prefs)) return;
+            e.preventDefault();
+            if (!held) set(true);
+        };
+        const onUp = (e: KeyboardEvent) => {
+            if (!prefs.pushToTalk || e.code !== prefs.pushToTalkCode || !held) return;
+            e.preventDefault();
+            set(false);
+        };
+        // The key released in another window is never seen here: muted when this one loses focus
+        const onBlur = () => {
+            if (held) set(false);
+        };
+        const onPrefs = () => {
+            const was = prefs.pushToTalk;
+            prefs = readAudioPrefs();
+            setPushToTalk(prefs.pushToTalk ? {label: prefs.pushToTalkLabel, talking: held} : null);
+            // Just turned on: the microphone closes until the key is held
+            if (prefs.pushToTalk && !was) set(false);
+        };
+        setPushToTalk(prefs.pushToTalk ? {label: prefs.pushToTalkLabel, talking: false} : null);
+        window.addEventListener("keydown", onDown, true);
+        window.addEventListener("keyup", onUp, true);
+        window.addEventListener("blur", onBlur);
+        window.addEventListener(AUDIO_PREFS_EVENT, onPrefs);
+        return () => {
+            window.removeEventListener("keydown", onDown, true);
+            window.removeEventListener("keyup", onUp, true);
+            window.removeEventListener("blur", onBlur);
+            window.removeEventListener(AUDIO_PREFS_EVENT, onPrefs);
+            setPushToTalk(null);
+        };
+    }, [room]);
 
     // Leave cleanly when the tab closes
     useEffect(() => {
@@ -99,7 +174,7 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
     }, []);
 
     return (
-        <VoiceContext.Provider value={{room, status, participants, muted, join, leave, toggleMute}}>
+        <VoiceContext.Provider value={{room, status, participants, muted, pushToTalk, join, leave, toggleMute}}>
             {children}
         </VoiceContext.Provider>
     );

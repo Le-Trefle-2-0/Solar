@@ -1,0 +1,74 @@
+name: App iPhone
+
+# Keeps the pre-production iPhone app (TestFlight) up to date with stable, by itself:
+# - JavaScript only changed (screens, texts, logic): an over-the-air update on the "preprod"
+#   channel, which testers get when they reopen the app;
+# - native side changed (a library, a permission, Expo's version, the app's version): a new build,
+#   sent to TestFlight.
+# Expo's action tells them apart with the app's native "fingerprint" (runtimeVersion policy in
+# app.json). Needs the EXPO_TOKEN secret, and the App Store Connect key stored on EAS
+# (apps/mobile/README.md).
+
+on:
+  push:
+    branches:
+      - stable
+    paths:
+      - "apps/mobile/**"
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-preprod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Mise à jour ou build TestFlight
+    runs-on: ubuntu-latest
+    steps:
+      - name: Expo token
+        id: token
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::warning::EXPO_TOKEN missing (Settings > Secrets): nothing is published"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.token.outputs.present == 'true'
+
+      - uses: actions/setup-node@v7
+        if: steps.token.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - uses: expo/expo-github-action@v9
+        if: steps.token.outputs.present == 'true'
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Dépendances
+        if: steps.token.outputs.present == 'true'
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Mise à jour ou build
+        if: steps.token.outputs.present == 'true'
+        uses: expo/expo-github-action/continuous-deploy-fingerprint@v9
+        with:
+          working-directory: apps/mobile
+          profile: preprod
+          branch: preprod
+          environment: preview
+          platform: ios
+          auto-submit-builds: true

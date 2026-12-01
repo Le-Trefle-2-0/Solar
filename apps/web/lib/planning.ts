@@ -1,4 +1,6 @@
-import {format} from "date-fns";
+import {addDays, format, setHours, setMinutes, setSeconds, startOfWeek} from "date-fns";
+import {fr} from "date-fns/locale/fr";
+import type {EventData, EventRoleSlot} from "@/lib/interface";
 
 /**
  * Planning helpers for the interface. The API applies the same rules to every action
@@ -22,3 +24,132 @@ export function canActOnOthers(can: (permission: string) => boolean, myRoles: st
 
 export const splitRoles = (roles: string | null | undefined) =>
     (roles || '').split(',').map(r => r.trim()).filter(Boolean);
+
+/** Monday 00:00 of the week holding `date`, and the next Monday. */
+export function weekRange(date: Date): { start: Date; end: Date } {
+    const start = startOfWeek(date, {weekStartsOn: 1});
+    return {start, end: addDays(start, 7)};
+}
+
+/**
+ * When registering stops being free for the week starting `weekStart`: Monday 12:00. The API
+ * gives each permanence's own deadline (Paris time); this is only for the week's banner.
+ */
+export const weekDeadline = (weekStart: Date) => setSeconds(setMinutes(setHours(weekStart, 12), 0), 0);
+
+/** The deadline the API gave for a permanence, or Monday 12:00 of its week for older responses. */
+export const eventDeadline = (event: EventData) => event.registrationDeadline
+    ? new Date(event.registrationDeadline)
+    : weekDeadline(startOfWeek(new Date(event.start), {weekStartsOn: 1}));
+
+/** "Semaine du 7 au 13 décembre" */
+export function weekLabel(weekStart: Date): string {
+    const end = addDays(weekStart, 6);
+    const sameMonth = weekStart.getMonth() === end.getMonth();
+    return `Semaine du ${format(weekStart, sameMonth ? 'd' : 'd MMMM', {locale: fr})} au ${format(end, 'd MMMM', {locale: fr})}`;
+}
+
+/** Slot names were once role ids: show the display name. */
+const ROLE_DISPLAY_NAMES: Record<string, string> = {
+    manager: "Référent Bénévoles Écoutants",
+    volunteer: "Bénévole Écoutant",
+};
+export const roleLabel = (role: string) => ROLE_DISPLAY_NAMES[role] ?? role;
+
+/** The hours a slot covers: its own, the half of an older slot, or the whole permanence. */
+export function slotHours(slot: Pick<EventRoleSlot, 'part' | 'startsAt' | 'endsAt'>, start: Date, end: Date): { from: Date; to: Date } {
+    if (slot.startsAt && slot.endsAt) return {from: new Date(slot.startsAt), to: new Date(slot.endsAt)};
+    if (slot.part) {
+        const middle = new Date(start.getTime() + (end.getTime() - start.getTime()) / 2);
+        return slot.part === 'first' ? {from: start, to: middle} : {from: middle, to: end};
+    }
+    return {from: start, to: end};
+}
+
+/** "Bénévole Écoutant · 20h00-21h30", or the role alone for the whole permanence. */
+export function slotLabel(slot: Pick<EventRoleSlot, 'role' | 'part' | 'startsAt' | 'endsAt'>, start: Date, end: Date): string {
+    const {from, to} = slotHours(slot, start, end);
+    if (from.getTime() === start.getTime() && to.getTime() === end.getTime()) return roleLabel(slot.role);
+    return `${roleLabel(slot.role)} · ${format(from, "HH'h'mm")}-${format(to, "HH'h'mm")}`;
+}
+
+/**
+ * The instant of a "HH:mm" time inside a permanence starting on `date` at `startTime`: a time
+ * before the start belongs to the next day (permanences that end after midnight).
+ */
+export function timeInPermanence(date: string, startTime: string, time: string): Date {
+    const at = new Date(`${date}T${time}`);
+    return time < startTime ? addDays(at, 1) : at;
+}
+
+/** A slot row of the create and edit forms: its hours as "HH:mm". */
+export type SlotDraft = {
+    id?: string;
+    role: string;
+    goalCount: number;
+    from: string;
+    to: string;
+    /** Confirmed and pending registrations: such a slot keeps its role. */
+    taken: number;
+};
+
+/**
+ * The slots to send for a permanence on `date` from `startTime` to `endTime`: hours inside the
+ * permanence (none for the whole of it), or the first problem found.
+ */
+export function slotsPayload(drafts: SlotDraft[], date: string, startTime: string, endTime: string):
+    { error: string } | { slots: { id?: string; role: string; goalCount: number; startsAt: string | null; endsAt: string | null }[] } {
+    const start = new Date(`${date}T${startTime}`);
+    const end = timeInPermanence(date, startTime, endTime);
+    const effectiveEnd = end <= start ? addDays(end, 1) : end;
+    const slots = [];
+    for (const d of drafts) {
+        if (!d.role) return {error: "Choisissez le rôle de chaque créneau."};
+        if (!d.from || !d.to) return {error: `Indiquez les horaires du créneau « ${roleLabel(d.role)} ».`};
+        const from = timeInPermanence(date, startTime, d.from);
+        let to = timeInPermanence(date, startTime, d.to);
+        // Ending at the permanence's end time (e.g. 01:00 the next day)
+        if (d.to === endTime) to = effectiveEnd;
+        if (from >= to) return {error: `Le créneau « ${roleLabel(d.role)} » doit commencer avant de finir.`};
+        if (from < start || to > effectiveEnd) {
+            return {error: `Le créneau « ${roleLabel(d.role)} » doit tenir dans la permanence (${startTime}-${endTime}).`};
+        }
+        const whole = from.getTime() === start.getTime() && to.getTime() === effectiveEnd.getTime();
+        slots.push({
+            ...(d.id ? {id: d.id} : {}),
+            role: d.role,
+            goalCount: Math.max(1, d.goalCount || 1),
+            startsAt: whole ? null : from.toISOString(),
+            endsAt: whole ? null : to.toISOString(),
+        });
+    }
+    return {slots};
+}
+
+/** "HH:mm" of the middle of a permanence, for slots of older settings given as halves. */
+export function middleTime(date: string, startTime: string, endTime: string): string {
+    const start = new Date(`${date}T${startTime}`);
+    let end = timeInPermanence(date, startTime, endTime);
+    if (end <= start) end = addDays(end, 1);
+    return format(new Date(start.getTime() + (end.getTime() - start.getTime()) / 2), 'HH:mm');
+}
+
+export type Staffing = { tone: 'full' | 'partial' | 'empty'; label: string };
+
+/** How staffed a permanence is: every place taken, some, or a slot with nobody. */
+export function staffing(event: EventData): Staffing {
+    const slots = event.roleSlots ?? [];
+    if (!slots.length) return {tone: 'empty', label: 'aucun créneau'};
+    const missing = slots.reduce((n, s) => n + Math.max(0, s.goalCount - s.registrationsCount), 0);
+    if (missing === 0) return {tone: 'full', label: 'équipe complète'};
+    if (slots.some(s => s.registrationsCount === 0)) {
+        return {tone: 'empty', label: `${missing} place${missing > 1 ? 's' : ''} libre${missing > 1 ? 's' : ''}, un créneau vide`};
+    }
+    return {tone: 'partial', label: `${missing} place${missing > 1 ? 's' : ''} libre${missing > 1 ? 's' : ''}`};
+}
+
+export const STAFFING_DOT: Record<Staffing['tone'], string> = {
+    full: 'bg-green-600',
+    partial: 'bg-orange-500',
+    empty: 'bg-red-600',
+};

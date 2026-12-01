@@ -41,15 +41,35 @@ export function PermanenceDetail({ id }: { id: string }) {
   const act = async (slot: Slot, action: 'register' | 'unregister') => {
     setBusySlot(slot.id);
     try {
-      await api(`/v1/events/${encodeURIComponent(id)}/${action}`, {
-        body: { roleSlotId: slot.id, ...(slot.part ? { part: slot.part } : {}) },
-      });
+      const res = await api<{ registration?: { status?: string; withdrawalRequested?: boolean } }>(
+        `/v1/events/${encodeURIComponent(id)}/${action}`,
+        { body: { roleSlotId: slot.id, ...(slot.part ? { part: slot.part } : {}) } },
+      );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (res.registration?.status === 'pending') {
+        Alert.alert('Demande envoyée', 'Un·e responsable va valider votre inscription.');
+      } else if (res.registration?.withdrawalRequested) {
+        Alert.alert('Demande envoyée', 'Vous restez inscrit·e jusqu’à ce qu’un·e responsable accepte votre retrait.');
+      }
       await load();
     } catch (e) {
       // The API explains refusals in French (full, deadline passed, role not allowed…)
       Alert.alert(action === 'register' ? 'Inscription impossible' : 'Désinscription impossible',
         e instanceof ApiError && e.message && !/^Erreur \d+$/.test(e.message) ? e.message : 'Réessayez dans un instant.');
+    } finally {
+      setBusySlot(null);
+    }
+  };
+
+  /** Takes back my request to leave: I stay on the slot. */
+  const stay = async (slot: Slot, registrationId: string) => {
+    setBusySlot(slot.id);
+    try {
+      await api(`/v1/events/registrations/${encodeURIComponent(registrationId)}/withdrawal`, { body: { decision: 'cancel' } });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      await load();
+    } catch (e) {
+      Alert.alert('Action impossible', e instanceof ApiError && e.message && !/^Erreur \d+$/.test(e.message) ? e.message : 'Réessayez dans un instant.');
     } finally {
       setBusySlot(null);
     }
@@ -72,8 +92,8 @@ export function PermanenceDetail({ id }: { id: string }) {
         {event.registrationDeadline && !over && (
           <Text style={styles.deadline}>
             {afterDeadline
-              ? "Inscriptions closes : une inscription devient une demande, qu'un·e responsable accepte."
-              : `Inscriptions jusqu'au ${formatShortDay(event.registrationDeadline)} à ${formatTime(event.registrationDeadline)}.`}
+              ? "Inscriptions closes : s'inscrire ou se retirer devient une demande, qu'un·e responsable accepte."
+              : `Inscriptions libres jusqu'au ${formatShortDay(event.registrationDeadline)} à ${formatTime(event.registrationDeadline)}.`}
           </Text>
         )}
       </View>
@@ -82,6 +102,10 @@ export function PermanenceDetail({ id }: { id: string }) {
         const mine = slot.registrations?.find(r => r.user.id === me?.id);
         const eligible = roles.includes(slot.role);
         const others = (slot.registrations ?? []).filter(r => r.status === 'confirmed');
+        const name = (r: (typeof others)[number]) =>
+          `${r.user.id === me?.id ? 'Vous' : r.user.name}${r.withdrawalRequested ? ' (retrait demandé)' : ''}`;
+        // After the deadline, leaving is a request for everyone, managers included
+        const leaveIsRequest = afterDeadline;
         const pending = (slot.registrations ?? []).filter(r => r.status === 'pending');
         return (
           <View key={slot.id} style={styles.slot}>
@@ -91,7 +115,7 @@ export function PermanenceDetail({ id }: { id: string }) {
             </View>
 
             {others.length > 0 ? (
-              <Text style={styles.people}>{others.map(r => (r.user.id === me?.id ? 'Vous' : r.user.name)).join(', ')}</Text>
+              <Text style={styles.people}>{others.map(name).join(', ')}</Text>
             ) : (
               <Text style={styles.peopleEmpty}>Personne d’inscrit pour le moment.</Text>
             )}
@@ -100,14 +124,29 @@ export function PermanenceDetail({ id }: { id: string }) {
             )}
 
             {!over && (mine ? (
-              can('permanence.unregister') && (
+              mine.withdrawalRequested ? (
+                <>
+                  <Text style={styles.pending}>Vous avez demandé à vous retirer : un·e responsable doit accepter.</Text>
+                  <TextButton title="Rester inscrit·e" onPress={() => void stay(slot, mine.id)} />
+                </>
+              ) : can('permanence.unregister') && (
                 <TextButton
-                  title={mine.status === 'pending' ? 'Retirer ma demande' : 'Me désinscrire'}
+                  title={mine.status === 'pending' ? 'Retirer ma demande' : leaveIsRequest ? 'Demander à me retirer' : 'Me désinscrire'}
                   onPress={() =>
-                    Alert.alert(mine.status === 'pending' ? 'Retirer votre demande ?' : 'Vous désinscrire ?', slotTitle(slot), [
-                      { text: 'Annuler', style: 'cancel' },
-                      { text: 'Confirmer', style: 'destructive', onPress: () => void act(slot, 'unregister') },
-                    ])}
+                    Alert.alert(
+                      mine.status === 'pending' ? 'Retirer votre demande ?' : leaveIsRequest ? 'Demander à vous retirer ?' : 'Vous désinscrire ?',
+                      mine.status !== 'pending' && leaveIsRequest
+                        ? `${slotTitle(slot)}\nLes inscriptions sont closes : vous restez inscrit·e jusqu’à ce qu’un·e responsable accepte.`
+                        : slotTitle(slot),
+                      [
+                        { text: 'Annuler', style: 'cancel' },
+                        {
+                          text: mine.status !== 'pending' && leaveIsRequest ? 'Envoyer la demande' : 'Confirmer',
+                          style: 'destructive',
+                          onPress: () => void act(slot, 'unregister'),
+                        },
+                      ],
+                    )}
                   destructive
                 />
               )

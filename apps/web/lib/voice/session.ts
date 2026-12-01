@@ -1,6 +1,7 @@
 "use client";
 
 import {Device} from "mediasoup-client";
+import {microphoneConstraints, readAudioPrefs, routeAudio} from "@/lib/audio-prefs";
 import type {Consumer, Producer, Transport} from "mediasoup-client/types";
 import {io, type Socket} from "socket.io-client";
 
@@ -102,14 +103,18 @@ export class VoiceSession {
         try {
             // Microphone first: nothing is joined if the visitor refuses it
             try {
+                // The microphone and processing chosen in Paramètres > Audio
                 this.stream = await navigator.mediaDevices.getUserMedia({
-                    audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true},
+                    audio: microphoneConstraints(readAudioPrefs()),
                     video: false,
                 });
             } catch {
                 throw new Error("microphone");
             }
             stillWanted();
+            // Muted before joining (Paramètres > Audio): not a sound goes out until unmuted
+            const own = this.stream.getAudioTracks()[0];
+            if (own) own.enabled = !this.muted;
 
             this.socket = io(voiceServiceUrl(), {
                 auth: this.auth,
@@ -130,7 +135,7 @@ export class VoiceSession {
                 peers: {peerId: string; name: string; muted: boolean; producerId: string | null}[];
             }>("join", {room: this.room});
             this.selfId = joined.self.peerId;
-            this.participants.set(this.selfId, {peerId: this.selfId, name: "Vous", muted: false, speaking: false, self: true});
+            this.participants.set(this.selfId, {peerId: this.selfId, name: "Vous", muted: this.muted, speaking: false, self: true});
             for (const p of joined.peers) this.participants.set(p.peerId, {peerId: p.peerId, name: p.name, muted: p.muted, speaking: false});
             this.emitParticipants();
 
@@ -141,6 +146,8 @@ export class VoiceSession {
 
             const track = this.stream.getAudioTracks()[0];
             this.producer = await this.sendTransport.produce({track, codecOptions: {opusStereo: false, opusDtx: true}});
+            // The others see the muted microphone from the start
+            if (this.muted) await this.request("setMuted", {muted: true}).catch(() => undefined);
 
             for (const p of joined.peers) if (p.producerId) await this.consume(p.producerId);
             // Someone who started speaking while the transports were being set up: heard too
@@ -198,6 +205,8 @@ export class VoiceSession {
         const audio = new Audio();
         audio.autoplay = true;
         audio.srcObject = new MediaStream([consumer.track]);
+        // The speakers and volume chosen in Paramètres > Audio
+        await routeAudio(audio, readAudioPrefs());
         audio.play().catch(() => undefined);
         this.consumers.set(consumer.id, {consumer, audio, peerId: params.peerId});
         await this.request("resumeConsumer", {consumerId: consumer.id});
