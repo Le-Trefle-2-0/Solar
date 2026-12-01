@@ -1,0 +1,105 @@
+name: Release
+
+# Versions without thinking about them:
+# 1. Actions > Release > Run workflow, choose patch (fixes), minor (new features) or major: the
+#    version changes everywhere (scripts/version.mjs) in one commit on remake, and the pull request
+#    remake -> stable is opened if there is none.
+# 2. Merge that pull request as usual. On stable, a version with no release yet gets one: the
+#    vX.Y.Z tag, notes made from the merged pull requests, and the desktop installers attached.
+#    The iPhone app follows on its own (App iPhone workflow): a new version is a new native
+#    fingerprint, so a new TestFlight build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Quel changement ? patch = corrections, minor = nouvelles fonctions, major = grands changements"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: minor
+  push:
+    branches:
+      - stable
+
+concurrency:
+  group: release-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Préparer la version
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: remake
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Nouvelle version
+        id: bump
+        run: echo "version=$(node scripts/version.mjs ${{ inputs.bump }} | tail -n 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Commit sur remake
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "version ${{ steps.bump.outputs.version }}"
+          git push origin HEAD:remake
+
+      - name: Pull request vers stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(gh pr list --base stable --head remake --state open --json number -q '.[].number')" ]; then
+            gh pr create --base stable --head remake --title "Version ${{ steps.bump.outputs.version }}" \
+              --body "Version ${{ steps.bump.outputs.version }}, préparée par le workflow Release. Une fois fusionnée, la release, les installateurs de bureau et le build iPhone suivent d'eux-mêmes."
+          fi
+          echo "### Version ${{ steps.bump.outputs.version }} prête sur remake" >> "$GITHUB_STEP_SUMMARY"
+          echo "Fusionnez la pull request remake → stable pour la publier." >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publier la version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release si elle n'existe pas encore
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node scripts/version.mjs --print)
+          tag="v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag est déjà publiée : rien à faire."
+            exit 0
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Solar $version" --generate-notes
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "### Solar $version publiée" >> "$GITHUB_STEP_SUMMARY"
+
+  desktop:
+    name: Installateurs de bureau
+    needs: publish
+    if: needs.publish.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop-installers.yml
+    with:
+      release-tag: ${{ needs.publish.outputs.tag }}
+    secrets: inherit

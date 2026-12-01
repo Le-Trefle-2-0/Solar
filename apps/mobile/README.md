@@ -114,7 +114,9 @@ Chaque testeur installe l'app TestFlight, accepte l'invitation et installe Solar
 
 ### 4. Les corrections, sans nouveau build
 
-Une correction du code de l'app (écrans, textes, logique) part en quelques minutes, sans TestFlight :
+Une correction du code de l'app (écrans, textes, logique) part en quelques minutes, sans TestFlight. C'est
+**automatique** : à chaque fusion dans `stable` qui touche `apps/mobile`, le workflow GitHub *App iPhone* choisit
+lui-même (voir plus bas). À la main, si besoin :
 
 ```bash
 npm run update:preprod
@@ -122,7 +124,29 @@ npm run update:preprod
 
 Les testeurs la reçoivent en rouvrant l'app (elle est téléchargée au lancement et appliquée au suivant).
 
-Une mise à jour n'atteint que les builds de la **même version** (`version` dans `app.json`). Tout changement
-natif (nouvelle bibliothèque native, permission, plugin, version d'Expo) demande donc un nouveau build
-**et** une version augmentée (`1.0.0` → `1.0.1`) : sinon une mise à jour enverrait du code à des builds qui
-n'ont pas ce qu'il attend.
+Une mise à jour n'atteint que les builds de la **même empreinte native** (`runtimeVersion` : `fingerprint` dans
+`app.json`) : Expo calcule cette empreinte à partir des bibliothèques natives, des permissions, des plugins, de la
+version d'Expo et de la version de l'app. Une mise à jour ne peut donc jamais envoyer du code à un build qui n'a pas
+ce qu'il attend ; un changement natif demande un nouveau build, que le workflow lance lui-même.
+
+## Automatisation (GitHub Actions)
+
+Le workflow [`mobile.yml`](../../.github/workflows/mobile.yml), à chaque fusion dans `stable` qui touche
+`apps/mobile` (ou à la main : *Actions* → *App iPhone* → *Run workflow*) :
+
+- **même empreinte native qu'un build existant** : une mise à jour à distance sur le canal `preprod` ;
+- **nouvelle empreinte** (changement natif, ou nouvelle version de Solar) : un build `preprod`, envoyé sur
+  TestFlight.
+
+Les numéros de build augmentent tout seuls (EAS) ; la version (`1.0.0`) est celle de tout Solar, changée par le
+workflow *Release* (voir le README principal).
+
+Une fois pour toutes :
+
+1. **Le jeton Expo** : [expo.dev → Access tokens](https://expo.dev/settings/access-tokens) → *Create token*, puis
+   `gh secret set EXPO_TOKEN -R Le-Trefle-2-0/Solar` (coller le jeton).
+2. **La clé App Store Connect sur EAS**, pour que l'envoi sur TestFlight marche aussi depuis GitHub (le fichier
+   `.p8` n'est que sur votre ordinateur) : dans `apps/mobile`, `npx eas-cli@latest credentials -p ios` →
+   *App Store Connect: Manage your API Key* → *Set up your project to use an API Key for EAS Submit* → choisir la
+   clé existante (`7KPMQ3PNJ9`, fichier `~/.appstoreconnect/AuthKey_7KPMQ3PNJ9.p8`). `npm run build:ios:preprod`
+   l'utilise ensuite aussi depuis l'ordinateur.

@@ -1,5 +1,9 @@
 name: PR checks
 
+# On every pull request to stable or remake. The iPhone and desktop apps are only checked when
+# their folders change. Secrets in the code are GitGuardian's job (an app installed on the
+# repository), not a workflow's.
+
 on:
   pull_request:
     branches:
@@ -42,9 +46,9 @@ jobs:
             fi
           done
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -52,7 +56,7 @@ jobs:
       - run: npm ci
 
       - name: Cache Next.js
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: apps/web/.next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('apps/web/**/*.ts', 'apps/web/**/*.tsx') }}
@@ -65,7 +69,7 @@ jobs:
 
       - name: Logs de build
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-logs
           path: .build-logs/
@@ -75,9 +79,9 @@ jobs:
     name: Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -92,15 +96,21 @@ jobs:
             npm test -w "apps/$ws" || status=1
             echo "::endgroup::"
           done
+          echo "::group::tests scripts"
+          npm run test:scripts || status=1
+          echo "::endgroup::"
+          echo "::group::tests du déploiement (scripts/deploy)"
+          bash scripts/deploy/test-deploy.sh || status=1
+          echo "::endgroup::"
           exit $status
 
   lint:
-    name: Lint
+    name: Lint et versions
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -110,13 +120,17 @@ jobs:
       - name: ESLint (apps/web)
         run: npm run lint
 
+      # Une seule version pour tout le projet (scripts/version.mjs)
+      - name: Même version partout
+        run: npm run version:check
+
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -137,34 +151,88 @@ jobs:
     name: Audit npm
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
 
       - name: Vulnérabilités des dépendances de production
         run: npm audit --omit=dev --audit-level=high
 
-  secrets:
-    name: Détection de secrets
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   dependency-review:
     name: Revue des dépendances
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/dependency-review-action@v4
+      - uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
+          # The summary in the pull request, only when something is found
+          comment-summary-in-pr: on-failure
+
+  changes:
+    name: Dossiers modifiés
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      mobile: ${{ steps.filter.outputs.mobile }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+    steps:
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            mobile:
+              - 'apps/mobile/**'
+            desktop:
+              - 'apps/desktop/**'
+
+  mobile:
+    name: App iPhone
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      # Its own dependencies: Expo pins its own React and React Native (apps/mobile/README.md)
+      - run: npm ci
+
+      - name: TypeScript
+        run: npx tsc --noEmit
+
+      - name: ESLint
+        run: npx expo lint
+
+  desktop:
+    name: App de bureau
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Tests Rust
+        working-directory: apps/desktop/src-tauri
+        run: cargo test

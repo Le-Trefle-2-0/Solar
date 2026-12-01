@@ -1,4 +1,6 @@
 version: 2
+# Weekly, grouped pull requests to remake. The iPhone app (apps/mobile) is left out: Expo moves its
+# packages together (npx expo install --fix, or an SDK upgrade), one at a time would break it.
 updates:
   - package-ecosystem: "npm"
     directory: "/"
@@ -11,3 +13,27 @@ updates:
           - "minor"
           - "patch"
     open-pull-requests-limit: 5
+
+  # The workflows' actions (actions/checkout…): keeps them off deprecated runtimes
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "remake"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # The desktop app's Rust side (Tauri and its plugins)
+  - package-ecosystem: "cargo"
+    directory: "/apps/desktop/src-tauri"
+    target-branch: "remake"
+    schedule:
+      interval: "monthly"
+    groups:
+      cargo-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 3
