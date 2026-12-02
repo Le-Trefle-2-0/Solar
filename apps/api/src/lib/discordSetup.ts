@@ -64,16 +64,48 @@ export async function identify(get: DiscordGet): Promise<BotIdentity> {
 }
 
 /**
- * What the bot does on the server: see and write in its channels with embeds and buttons, and
- * read the opening channel's history (to find its message again). Nothing more: voice calls
- * happen in Solar.
+ * What the bot does on the server: see and write in its channels with embeds and buttons, read
+ * the opening channel's history (to find its message again), and create the webhook through
+ * which the volunteers' chat writes on Discord. Nothing more: voice calls happen in Solar.
  */
 export const BOT_PERMISSIONS = {
     ViewChannel: 1n << 10n,
     SendMessages: 1n << 11n,
     EmbedLinks: 1n << 14n,
     ReadMessageHistory: 1n << 16n,
+    ManageWebhooks: 1n << 29n,
 };
+
+type RawWebhook = {id: string; token?: string; name?: string | null; application_id?: string | null; type?: number};
+
+/**
+ * The webhook through which Solar writes in a channel: the bot's own one if it already made it,
+ * else a new one, created by the bot ("Gérer les webhooks" needed on that channel).
+ */
+export async function ensureWebhook(token: string, channelId: string, applicationId: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+    const call = async (method: 'GET' | 'POST', body?: unknown) => {
+        let res: Response;
+        try {
+            res = await fetchImpl(`${API}/channels/${channelId}/webhooks`, {
+                method,
+                headers: {Authorization: `Bot ${token}`, ...(body ? {'content-type': 'application/json'} : {})},
+                body: body ? JSON.stringify(body) : undefined,
+                signal: AbortSignal.timeout(10_000),
+            });
+        } catch {
+            throw new DiscordSetupError('unavailable', 'Discord ne répond pas, réessayez dans un instant');
+        }
+        if (res.status === 403) {
+            throw new DiscordSetupError('forbidden', 'Le bot ne peut pas créer de webhook dans ce salon : donnez-lui la permission « Gérer les webhooks » (ou invitez-le à nouveau depuis cette page)');
+        }
+        if (!res.ok) throw new DiscordSetupError('unavailable', `Discord a répondu ${res.status}`);
+        return res.json();
+    };
+    const existing = (await call('GET') as RawWebhook[]).find(w => w.application_id === applicationId && w.token && w.type === 1);
+    const hook = existing ?? await call('POST', {name: 'Solar'}) as RawWebhook;
+    if (!hook.token) throw new DiscordSetupError('unavailable', "Discord n'a pas donné l'adresse du webhook");
+    return `https://discord.com/api/webhooks/${hook.id}/${hook.token}`;
+}
 
 export function inviteUrl(applicationId: string, guildId?: string | null): string {
     const permissions = Object.values(BOT_PERMISSIONS).reduce((a, b) => a | b, 0n);

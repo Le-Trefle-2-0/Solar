@@ -35,9 +35,11 @@ export interface RowProps {
   /** Shows the disclosure chevron (on by default when the row is pressable). */
   chevron?: boolean;
   accessibilityHint?: string;
+  /** The row whose content is shown beside the list (two columns, on iPad). */
+  selected?: boolean;
 }
 
-export function Row({ title, subtitle, detail, icon, accessory, onPress, chevron = !!onPress, accessibilityHint }: RowProps) {
+export function Row({ title, subtitle, detail, icon, accessory, onPress, chevron = !!onPress, accessibilityHint, selected }: RowProps) {
   const content = (
     <View style={styles.row}>
       {icon && (
@@ -57,7 +59,8 @@ export function Row({ title, subtitle, detail, icon, accessory, onPress, chevron
       onPress={onPress}
       accessibilityRole="button"
       accessibilityHint={accessibilityHint}
-      style={({ pressed }) => pressed && styles.pressed}>
+      accessibilityState={selected === undefined ? undefined : { selected }}
+      style={({ pressed }) => (pressed || selected) && styles.pressed}>
       {content}
     </Pressable>
   );

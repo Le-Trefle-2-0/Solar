@@ -1,7 +1,7 @@
 {
   "name": "solar-mobile",
-  "version": "1.0.0",
-  "main": "expo-router/entry",
+  "version": "1.0.1",
+  "main": "index.ts",
   "dependencies": {
     "@better-auth/expo": "^1.7.29",
     "@config-plugins/react-native-callkeep": "^14.0.2",
@@ -11,6 +11,8 @@
     "emojibase-data": "^18.0.0",
     "expo": "~58.1.0",
     "expo-application": "~58.1.2",
+    "expo-asset": "~58.0.21",
+    "expo-audio": "~58.0.12",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "~58.0.22",
     "expo-device": "~58.0.5",
@@ -23,11 +25,13 @@
     "expo-network": "~58.0.6",
     "expo-notifications": "~58.1.10",
     "expo-router": "~58.0.33",
+    "expo-screen-capture": "~58.0.6",
     "expo-secure-store": "~58.0.3",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "expo-task-manager": "~58.0.14",
     "expo-updates": "~58.0.23",
     "expo-web-browser": "~58.1.0",
     "expo-widgets": "~58.0.30",
@@ -58,7 +62,9 @@
     "typecheck": "tsc --noEmit",
     "build:ios:dev": "npx eas-cli@latest build --platform ios --profile development --auto-submit",
     "build:ios:preprod": "npx eas-cli@latest build --platform ios --profile preprod --auto-submit",
-    "update:preprod": "npx eas-cli@latest update --channel preprod --environment preview --platform ios --auto"
+    "build:android:preprod": "npx eas-cli@latest build --platform android --profile preprod",
+    "update:preprod": "node scripts/publish-update.mjs --channel preprod --environment preview --message",
+    "update:check": "node scripts/publish-update.mjs --check"
   },
   "private": true
 }

@@ -15,6 +15,10 @@ import {tourSteps} from "@/lib/onboarding";
 import {addDays, differenceInDays, format} from "date-fns";
 import {fr} from "date-fns/locale";
 import prisma from "@/lib/prisma";
+import {AgreementsGate} from "@/components/users/agreements-gate";
+import {pendingAgreements} from "@/lib/agreements";
+import {DIRECT_PREFIX} from "@/lib/direct-channel";
+import {mentionCounts as countMentions} from "@/lib/mention-store";
 
 import {constructMetadata} from "@/lib/metadata";
 
@@ -22,6 +26,7 @@ export const metadata = constructMetadata({
     title: "Solar - Le Trèfle 2.0",
     description: "Logiciel d'écoute",
     noIndex: true,
+    brand: "solar",
 });
 
 export default async function RootLayout({
@@ -87,6 +92,12 @@ export default async function RootLayout({
         );
     }
 
+    // Statutes, internal rules and the volunteers' privacy notice: signed before anything else,
+    // at registration and whenever one changes
+    const agreements = await pendingAgreements(access.userId);
+    const mustSign = agreements.documents.length > 0 || !!agreements.privacyVersion;
+    if (mustSign) showDocDialog = false;
+
     let pendingDocsCount = 0;
     if (isAdmin) {
         pendingDocsCount = await prisma.user.count({
@@ -103,7 +114,13 @@ export default async function RootLayout({
 
     const channelLastReadMap = new Map(unreadChannels.map(ur => [ur.channelId, ur.lastRead]));
 
+    // Direct conversations: only the reader's own
+    const myDirect = new Set((await prisma.directConversation.findMany({
+        where: {OR: [{userAId: user.id}, {userBId: user.id}]},
+        select: {channelId: true},
+    })).map(c => c.channelId));
     const channels = await prisma.channel.findMany({
+        where: {OR: [{id: {not: {startsWith: DIRECT_PREFIX}}}, {id: {in: [...myDirect]}}]},
         select: {
             id: true,
             messages: {
@@ -130,13 +147,16 @@ export default async function RootLayout({
         })
         .map(c => c.id);
 
+    // Mentions of me not read yet, per channel (the sidebar shows their number)
+    const mentionCounts = await countMentions(user.id, channelLastReadMap);
+
     // Accounts waiting for document review: only for those who review them
     const pendingDocsIds = isAdmin
         ? (await prisma.user.findMany({where: {documentsStatus: 'submitted'}, select: {id: true}})).map(u => u.id)
         : [];
 
     // Welcome tour until seen once, after any document dialog (#82)
-    const showTour = !showDocDialog
+    const showTour = !showDocDialog && !mustSign
         && !(await prisma.user.findUnique({where: {id: access.userId}, select: {onboardedAt: true}}))?.onboardedAt;
 
     return (
@@ -150,6 +170,7 @@ export default async function RootLayout({
                         className="border-r-main border-r"
                         pendingDocsCount={pendingDocsCount}
                         unreadChannelIds={unreadChannelIds}
+                        mentionCounts={mentionCounts}
                         pendingDocsIds={pendingDocsIds}
                     />
                     <div className="flex flex-col h-full w-full overflow-hidden relative">
@@ -165,6 +186,7 @@ export default async function RootLayout({
                         <WelcomeTour steps={tourSteps(access.permissions, access.needsTwoFactor)}
                                      needsTwoFactor={access.needsTwoFactor}/>
                     )}
+                    {mustSign && <AgreementsGate pending={agreements} defaultName={user.name ?? ""}/>}
                     {showDocDialog && (
                         <DocumentSubmissionDialog
                             open={true}

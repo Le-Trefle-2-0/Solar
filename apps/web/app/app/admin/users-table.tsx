@@ -22,6 +22,7 @@ import {
     ChevronDown,
     ChevronsUpDown,
     FileCheck,
+    FileSignature,
     FileClock,
     FileX,
     IdCardLanyard,
@@ -82,16 +83,24 @@ import {useRouter} from "next/navigation";
 import {apiFetch} from "@/lib/api";
 import {
     deleteUserAction,
+    deleteUsersAction,
     inviteUserAction,
     rejectDocumentAction,
     requestAllRenewalAction,
     requestRenewalAction,
+    sendInactivityReminderAction,
     validateDocumentsAction
 } from "@/app/actions/users";
+import {BulkActions, matchesFilters, VolunteerFilters, type VolunteerFilter} from "./users-bulk";
+import {BulkInviteDialog} from "./bulk-invite";
+import {MemberDocumentsDialog} from "./member-documents";
+import {MembershipRegisterDialog} from "./membership-register";
 import {format} from "date-fns";
 import {fr} from "date-fns/locale";
 import {Textarea} from "@/components/ui/textarea";
 import {AdminValidationView} from "@/components/users/admin-validation-view";
+import {HoverCard, HoverCardContent, HoverCardTrigger} from "@/components/ui/hover-card";
+import {roleColorOf} from "@/lib/role-colors";
 
 const FormSchema = z.object({
     name: z.string(),
@@ -103,7 +112,7 @@ const FormSchema = z.object({
 
 interface DataTableProps {
     data: DisplayAccount[];
-    availableRoles: { id: string, name: string, icon?: string }[];
+    availableRoles: { id: string, name: string, icon?: string | null, color?: string | null, weight?: number }[];
 }
 
 const RolesFormSchema = z.object({
@@ -225,7 +234,7 @@ function UserActionsCell({account, availableRoles, setUsers, setDialogOpen, setV
                         <AlertDialogTitle>Êtes-vous sûr de supprimer le compte
                             de {account.name} ?</AlertDialogTitle>
                         <AlertDialogDescription>
-                            Cette action est irréversible. L'utilisateur sera définitivement supprimé.
+                            Cette action est irréversible : ses données personnelles, documents et accès sont effacés. Le registre des anciens bénévoles garde 5 ans la trace de son adhésion et de ses signatures.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -416,12 +425,16 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
     const [columnVisibility, setColumnVisibility] =
         React.useState<VisibilityState>({});
     const [rowSelection, setRowSelection] = React.useState({});
+    // Roles and activity: who to show (and so who can be selected)
+    const [filter, setFilter] = useState<VolunteerFilter>({roles: [], activity: "all"});
+    const visibleUsers = React.useMemo(() => users.filter(u => matchesFilters(u, filter)), [users, filter]);
 
     const getRoleIcon = (roleName: string) => {
         const role = availableRoles.find(r => r.name === roleName);
         const Icon = (Icons as any)[role?.icon || "Shield"] || Icons.Shield;
-        return <Icon className="h-4 w-4"/>;
+        return <Icon className="h-4 w-4" style={role?.color ? {color: role.color} : undefined}/>;
     };
+    const roleLooks = React.useMemo(() => availableRoles.map(r => ({name: r.name, weight: r.weight ?? 0, color: r.color})), [availableRoles]);
 
     const columns: ColumnDef<DisplayAccount>[] = [
         {
@@ -459,7 +472,11 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     </Button>
                 );
             },
-            cell: ({row}) => <div>{row.getValue("name")}</div>,
+            // In the colour of their highest coloured role, as on Discord
+            cell: ({row}) => {
+                const color = roleColorOf(row.original.role, roleLooks);
+                return <div className={color ? "font-medium" : undefined} style={color ? {color} : undefined}>{row.getValue("name")}</div>;
+            },
         },
         {
             accessorKey: "username",
@@ -495,7 +512,27 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                 );
             },
             cell: ({row}) =>
-                <div>{row.getValue("lastTicketTimestamp") == 0 ? "Aucune écoute récente" : new Date(row.getValue("lastTicketTimestamp")).toLocaleDateString('fr-FR')}</div>,
+                <div>{row.getValue("lastTicketTimestamp") == 0 ? "Jamais" : new Date(row.getValue("lastTicketTimestamp")).toLocaleDateString('fr-FR')}</div>,
+        },
+        {
+            accessorKey: "lastLoginAt",
+            sortUndefined: "last",
+            header: ({column}) => (
+                <Button variant="ghost" onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}>
+                    Dernière connexion
+                    <ArrowUpDown/>
+                </Button>
+            ),
+            cell: ({row}) => {
+                const at = row.original.lastLoginAt;
+                const reminded = row.original.lastReminderAt;
+                return (
+                    <div className="flex flex-col">
+                        <span>{at ? new Date(at).toLocaleDateString('fr-FR') : "Inconnue"}</span>
+                        {reminded && <span className="text-xs text-muted-foreground">Relancé le {new Date(reminded).toLocaleDateString('fr-FR')}</span>}
+                    </div>
+                );
+            },
         },
         {
             accessorKey: "role",
@@ -504,12 +541,35 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                 const roles = visibleRoles(String(row.getValue("role") || ""));
                 return (
                     <div className="flex items-center justify-center gap-2">
-                        {roles.map((r, idx) => (
-                            <span key={r + idx} title={r}
-                                  className="inline-flex items-center justify-center rounded-md bg-muted px-1.5 py-1">
-                                {getRoleIcon(r)}
-                            </span>
-                        ))}
+                        {roles.map((r, idx) => {
+                            const color = availableRoles.find(a => a.name === r)?.color;
+                            return (
+                                // The role on hover (or focus): its icon, name and colour
+                                <HoverCard key={r + idx} openDelay={150} closeDelay={50}>
+                                    <HoverCardTrigger asChild>
+                                        <span tabIndex={0} aria-label={r}
+                                              className="inline-flex items-center justify-center rounded-md bg-muted px-1.5 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                            {getRoleIcon(r)}
+                                        </span>
+                                    </HoverCardTrigger>
+                                    <HoverCardContent side="top" className="w-auto max-w-64 p-3">
+                                        <div className="flex items-center gap-2">
+                                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md"
+                                                  style={{backgroundColor: color ? `${color}26` : undefined}}>
+                                                {getRoleIcon(r)}
+                                            </span>
+                                            <span className="font-semibold" style={color ? {color} : undefined}>{r}</span>
+                                        </div>
+                                        {color && (
+                                            <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                                                <span aria-hidden className="h-3 w-3 rounded-full" style={{backgroundColor: color}}/>
+                                                Couleur {color}
+                                            </p>
+                                        )}
+                                    </HoverCardContent>
+                                </HoverCard>
+                            );
+                        })}
                     </div>
                 );
             },
@@ -556,6 +616,31 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
             },
         },
         {
+            // The privacy notice and the documents in force: what is still to sign
+            id: "signatures",
+            accessorFn: (u) => u.pendingSignatures?.length ?? 0,
+            header: "Signatures",
+            cell: ({row}) => {
+                const pending = row.original.pendingSignatures ?? [];
+                const last = row.original.lastSignedAt;
+                if (!pending.length) {
+                    return (
+                        <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200 gap-1"
+                               title={last ? `Dernière signature le ${new Date(last).toLocaleDateString("fr-FR")}` : undefined}>
+                            <FileCheck size={14}/> À jour
+                        </Badge>
+                    );
+                }
+                return (
+                    <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 gap-1"
+                           title={`À signer : ${pending.join(", ")}`}>
+                        <FileSignature size={14}/> {pending.length} à signer
+                        <span className="sr-only"> : {pending.join(", ")}</span>
+                    </Badge>
+                );
+            },
+        },
+        {
             id: "actions",
             enableHiding: false,
             cell: ({row}) => (
@@ -571,8 +656,10 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
     ];
 
     const table = useReactTable({
-        data: users,
+        data: visibleUsers,
         columns,
+        // Selection follows the account, not its row number, while filters change the list
+        getRowId: (row) => row.id,
         onSortingChange: setSorting,
         onColumnFiltersChange: setColumnFilters,
         getCoreRowModel: getCoreRowModel(),
@@ -642,15 +729,18 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
 
     return (
         <div className="w-full">
-            <div className="flex items-center py-4 justify-between">
-                <Input
-                    placeholder="Rechercher par nom..."
-                    value={(table.getColumn("name")?.getFilterValue() as string) ?? ""}
-                    onChange={(event) =>
-                        table.getColumn("name")?.setFilterValue(event.target.value)
-                    }
-                    className="max-w-sm"
-                />
+            <div className="flex flex-wrap items-center py-4 justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                        placeholder="Rechercher par nom..."
+                        value={(table.getColumn("name")?.getFilterValue() as string) ?? ""}
+                        onChange={(event) =>
+                            table.getColumn("name")?.setFilterValue(event.target.value)
+                        }
+                        className="max-w-sm"
+                    />
+                    <VolunteerFilters roles={availableRoles} value={filter} onChange={setFilter}/>
+                </div>
                 <div className="flex items-end gap-3">
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -718,6 +808,9 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                             </AlertDialogFooter>
                         </AlertDialogContent>
                     </AlertDialog>
+                    <MemberDocumentsDialog volunteers={users.length}/>
+                    <MembershipRegisterDialog/>
+                    <BulkInviteDialog roles={availableRoles} onInvited={(accounts) => setUsers(prev => [...prev, ...accounts])}/>
                     <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
                         <DialogTrigger asChild>
                             <Button variant="outline" size="icon" title="Inviter un utilisateur">
@@ -868,6 +961,17 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     </Dialog>
                 </div>
             </div>
+            <BulkActions
+                selected={table.getSelectedRowModel().rows.map(r => r.original)}
+                onClear={() => setRowSelection({})}
+                remind={sendInactivityReminderAction}
+                remove={deleteUsersAction}
+                onReminded={(ids, at) => setUsers(prev => prev.map(u => ids.includes(u.id) ? {...u, lastReminderAt: at} : u))}
+                onRemoved={(ids) => {
+                    setUsers(prev => prev.filter(u => !ids.includes(u.id)));
+                    setRowSelection({});
+                }}
+            />
             <div className="rounded-md border">
                 <Table>
                     <TableHeader>

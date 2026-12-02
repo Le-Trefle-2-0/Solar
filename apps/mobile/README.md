@@ -115,28 +115,110 @@ Chaque testeur installe l'app TestFlight, accepte l'invitation et installe Solar
 ### 4. Les corrections, sans nouveau build
 
 Une correction du code de l'app (écrans, textes, logique) part en quelques minutes, sans TestFlight. C'est
-**automatique** : à chaque fusion dans `stable` qui touche `apps/mobile`, le workflow GitHub *App iPhone* choisit
+**automatique** : à chaque fusion dans `stable` qui touche `apps/mobile`, le workflow GitHub *Apps mobiles* choisit
 lui-même (voir plus bas). À la main, si besoin :
 
 ```bash
-npm run update:preprod
+npm run update:preprod -- "Ce qui change"
 ```
 
-Les testeurs la reçoivent en rouvrant l'app (elle est téléchargée au lancement et appliquée au suivant).
+Le script (`scripts/publish-update.mjs`) publie iOS puis Android, et **refuse** de publier quand aucun build installé
+n'a l'empreinte de la mise à jour : elle n'atteindrait personne. `npm run update:check` dit seulement si une mise à
+jour passerait. Les testeurs la reçoivent en rouvrant l'app (elle est téléchargée au lancement et appliquée au
+suivant). Paramètres → Mise à jour montre celle qui tourne, et la touche en cherche une plus récente.
 
 Une mise à jour n'atteint que les builds de la **même empreinte native** (`runtimeVersion` : `fingerprint` dans
 `app.json`) : Expo calcule cette empreinte à partir des bibliothèques natives, des permissions, des plugins, de la
-version d'Expo et de la version de l'app. Une mise à jour ne peut donc jamais envoyer du code à un build qui n'a pas
-ce qu'il attend ; un changement natif demande un nouveau build, que le workflow lance lui-même.
+version d'Expo et de la version de l'app, et des scripts de `package.json`. Une mise à jour ne peut donc jamais
+envoyer du code à un build qui n'a pas ce qu'il attend ; un changement natif demande un nouveau build, que le
+workflow lance lui-même.
+
+Les tests de bout en bout (`maestro/`) tournent sur un émulateur Android à chaque pull request qui touche l'app
+(workflow GitHub *Apps mobiles — tests de bout en bout*). Ceux qui se connectent demandent un compte de test dans
+les secrets `MAESTRO_TEST_EMAIL` et `MAESTRO_TEST_PASSWORD`.
+
+## Appareils compatibles
+
+| | Minimum | Par exemple |
+|---|---|---|
+| iPhone | iOS 16.4 | iPhone 8, X, SE (2ᵉ génération) et suivants |
+| iPad | iPadOS 16.4 | iPad 5ᵉ génération, Air 3, mini 5, tous les iPad Pro, et suivants |
+| Android | Android 7.0 | téléphones et tablettes depuis 2016, Chromebooks avec les applis Android |
+
+Ces minimums sont ceux de React Native et d'Expo (SDK 58) : l'app n'ajoute aucune exigence au-dessus. Les
+descendre voudrait dire revenir à des versions anciennes et plus maintenues de toute la pile.
+
+Les appareils plus anciens (iPhone 6s, 7, SE de 1ʳᵉ génération, iPad Air 2, mini 4…, bloqués en iOS 15) n'ont pas
+l'app. Le site demande lui aussi Safari 16.4 (Next.js et Tailwind CSS 4) : sur ces appareils, il faut un autre
+appareil, l'app de bureau ou un ordinateur. Sur iOS 16.4 et plus, le site peut aussi être ajouté à l'écran d'accueil
+(Safari → Partager → *Sur l'écran d'accueil*) : il s'ouvre alors dans sa propre fenêtre, avec l'icône de Solar.
+
+Les bêtas d'iOS peuvent faire planter l'app : elle est construite avec les outils d'Apple les plus récents, qu'une
+ancienne bêta ne suit pas (par exemple les premières bêtas d'iPadOS 27). Mettre l'appareil à jour règle le problème.
+
+## Onglets
+
+**Écoutes**, **Permanence** (la conversation de l'équipe pendant une permanence), **Discussion** (la
+« Discussion BE libre » du site, ouverte à tous les bénévoles, en dehors des permanences), **Planning** et
+**Paramètres**, sur tous les appareils ; sur grand écran, **Historique** et **Statistiques** en plus (ci-dessous).
+
+## iPad et grands écrans
+
+Les mêmes builds tournent sur iPad (`supportsTablet`), en plein écran et dans toutes les orientations. Sur une
+fenêtre d'au moins 700 points de large (iPad, même mini, tablette Android, Chromebook) :
+
+- **Écoutes** montre la liste à gauche et l'écoute choisie à droite, comme Mail ou Messages ;
+- **Planning** montre le calendrier (et les demandes à traiter) à gauche, les permanences du jour choisi à
+  droite ;
+- deux onglets du site s'ajoutent, pour qui en a la permission : **Historique** (les écoutes terminées, cherchables par numéro, bénévole ou catégorie, relues à droite) et
+  **Statistiques** (chiffres, écoutes sur la période, catégories et retours des personnes) ;
+- les listes, les fiches et les conversations s'arrêtent à une largeur de lecture confortable (720 points),
+  centrées.
+
+La gestion (bénévoles, rôles, réglages, recrutement, newsletter) reste sur le site et l'app de bureau.
+
+En Split View étroit, l'iPad reprend la présentation du téléphone. Le tout est réglé dans
+[`src/lib/layout.ts`](src/lib/layout.ts).
+
+## Android (téléphones, tablettes, Chromebooks)
+
+Pas de Play Store : l'app est distribuée en **APK**, signé par EAS (la clé de signature est gardée sur expo.dev ;
+la perdre empêcherait de mettre à jour les installations existantes).
+
+- **Télécharger** la dernière version :
+  https://github.com/Le-Trefle-2-0/Solar/releases/latest/download/Solar-Android.apk
+- **Installer** : ouvrir le fichier sur le téléphone, puis autoriser l'installation d'applications depuis le
+  navigateur ou le gestionnaire de fichiers quand Android le demande. Les versions suivantes s'installent par-dessus
+  (même signature) ; les corrections de code arrivent seules, à distance, comme sur iPhone.
+- **Construire à la main** : `npm run build:android:preprod` (lien de téléchargement sur expo.dev à la fin).
+
+**Chromebooks** : l'APK s'y installe seulement après avoir activé le débogage ADB (*Paramètres* → *Développeurs* →
+*Environnement de développement Linux* → *Développer des applications Android*). Plus simple : le **site
+s'installe comme une application** (Chrome → icône d'installation dans la barre d'adresse, ou menu → *Caster,
+enregistrer et partager* → *Installer la page en tant qu'application*), avec sa fenêtre et son icône, toujours à
+jour.
+
+**Les appels en arrière-plan** : pendant un appel, un service Android de premier plan (type micro), avec une
+notification « Appel en cours » qui ramène à l'appel, garde le micro et le son quand l'écran s'éteint ou que l'on
+change d'app ([`modules/call-service`](modules/call-service), un module natif de ce dossier). Sur iPhone, CallKit
+fait la même chose.
+
+Ce qui manque encore sur Android :
+
+- **Les notifications push** demandent un projet Firebase (gratuit) : son fichier `google-services.json` dans
+  `apps/mobile` (`android.googleServicesFile` dans `app.json`) et sa clé de compte de service FCM v1 envoyée sur
+  EAS (`npx eas-cli@latest credentials -p android`). Sans eux l'app fonctionne, sans notifications.
+- **La Live Activity** et le widget sont propres à l'iPhone.
 
 ## Automatisation (GitHub Actions)
 
 Le workflow [`mobile.yml`](../../.github/workflows/mobile.yml), à chaque fusion dans `stable` qui touche
-`apps/mobile` (ou à la main : *Actions* → *App iPhone* → *Run workflow*) :
+`apps/mobile` (ou à la main : *Actions* → *Apps mobiles* → *Run workflow*), pour iOS et Android séparément :
 
 - **même empreinte native qu'un build existant** : une mise à jour à distance sur le canal `preprod` ;
-- **nouvelle empreinte** (changement natif, ou nouvelle version de Solar) : un build `preprod`, envoyé sur
-  TestFlight.
+- **nouvelle empreinte** (changement natif, ou nouvelle version de Solar) : un build `preprod`. iOS : envoyé sur
+  TestFlight. Android : un APK, ajouté à la release GitHub de la version sous le nom `Solar-Android.apk`
+  ([`scripts/mobile/attach-apk.sh`](../../scripts/mobile/attach-apk.sh)).
 
 Les numéros de build augmentent tout seuls (EAS) ; la version (`1.0.0`) est celle de tout Solar, changée par le
 workflow *Release* (voir le README principal).

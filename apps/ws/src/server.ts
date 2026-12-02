@@ -65,6 +65,9 @@ export const MAX_DROPPED_EVENTS = 200;
 
 const ROOM_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const isChannelId = (v: unknown): v is string => typeof v === 'string' && ROOM_RE.test(v) && !RESERVED.has(v);
+/** Direct messages between two members (apps/api/src/lib/directMessages.ts): never copied to those who read every écoute. */
+export const isDirectRoom = (room: string) => room.startsWith('dm-');
+const USER_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** Wrong API keys a client address may try per minute before key checks are refused. */
 export const MAX_KEY_FAILURES_PER_MINUTE = 10;
@@ -137,7 +140,7 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
      */
     async function emitToRoom(room: string, event: string, payload: unknown, opts: {readers?: boolean; except?: string} = {}) {
         let target = io.to(room);
-        if (opts.readers) target = target.to(READERS);
+        if (opts.readers && !isDirectRoom(room)) target = target.to(READERS);
         target = target.except(GUESTS);
         if (opts.except) target = target.except(opts.except);
         target.emit(event, payload);
@@ -532,7 +535,11 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
                         if (typeof event !== 'string' || !event || event.length > 64 || typeof eventData === 'undefined') {
                             return send(res, 400, 'invalid payload');
                         }
-                        if (payload.audience === 'guests') {
+                        if (typeof payload.userId === 'string') {
+                            // One member's own connections (a direct message for them)
+                            if (!USER_ID_RE.test(payload.userId)) return send(res, 400, 'invalid user');
+                            io.to(userRoom(payload.userId)).emit(event, eventData);
+                        } else if (payload.audience === 'guests') {
                             // The widget was switched off: every visitor is told, then disconnected,
                             // on every instance
                             const recheck: Recheck = {guests: event};

@@ -13,6 +13,9 @@ export const TICKET_STATUSES = [
 /** Shared volunteers' channel; its id is hard-coded across the app. */
 export const PUBLIC_CHANNEL = {id: '1', name: 'Discussion BE libre'} as const;
 
+/** The volunteers' chat, which can be bridged with a Discord channel (lib/volunteersBridge.ts). */
+export const VOLUNTEERS_CHANNEL = {id: 'benevoles', name: 'Bénévoles'} as const;
+
 /** The part of a Prisma client this needs, so tests can pass a fake. */
 export interface BaseDataDb {
     ticketStatus: {upsert: (args: {where: {name: string}; update: object; create: {name: string; label: string}}) => Promise<unknown>};
@@ -25,4 +28,5 @@ export async function ensureBaseData(db: BaseDataDb) {
         await db.ticketStatus.upsert({where: {name: status.name}, update: {}, create: {...status}});
     }
     await db.channel.upsert({where: {id: PUBLIC_CHANNEL.id}, update: {}, create: {...PUBLIC_CHANNEL}});
+    await db.channel.upsert({where: {id: VOLUNTEERS_CHANNEL.id}, update: {}, create: {...VOLUNTEERS_CHANNEL}});
 }

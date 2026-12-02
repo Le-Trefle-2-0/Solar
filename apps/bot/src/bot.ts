@@ -31,16 +31,19 @@ import {CLOSE_TICKET, dm, OPEN_TICKET, openingAnnouncement, openingMessage, repl
  * One run of the bot with one set of credentials. Returns how to stop it: the bot is stopped
  * and started again when its credentials change in Solar.
  */
-export async function startBot(cfg: BotConfig): Promise<() => Promise<void>> {
+export async function startBot(cfg: BotConfig, {readChannels = true}: {readChannels?: boolean} = {}): Promise<() => Promise<void>> {
     const api = createSolarApi(cfg.apiBaseUrl, cfg.apiKey);
 
     const client = new Client({
-        // None of them is privileged
         intents: [
             GatewayIntentBits.Guilds,
             GatewayIntentBits.DirectMessages,
             GatewayIntentBits.DirectMessageTyping,
             GatewayIntentBits.DirectMessageReactions,
+            // The volunteers' chat bridged with Discord: reading a server channel's messages needs
+            // "Message Content", a privileged intent to switch on in Discord's developer portal.
+            // Without it, the bot starts again without them (see index.ts)
+            ...(readChannels ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : []),
         ],
         // Private message channels, their messages and reactions are not cached before their first event
         partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User],
@@ -128,9 +131,21 @@ export async function startBot(cfg: BotConfig): Promise<() => Promise<void>> {
     /** "Publier un nouveau message" was chosen in Solar. */
     let publishRequested = false;
 
+    /** The Discord channel bridged with Solar's volunteers' chat (null: the bridge is off). */
+    let volunteersChannelId: string | null = null;
+
     /** Reads the channels set in Solar's settings page; applies them right away when they changed. */
     async function loadChannels() {
         try {
+            const bridged = await api.volunteersChannel().catch(() => volunteersChannelId);
+            if (bridged !== volunteersChannelId) {
+                volunteersChannelId = bridged;
+                if (bridged && !readChannels) {
+                    console.warn('[bot] the volunteers\' chat is bridged, but the bot cannot read server messages: switch on "Message Content Intent" in Discord\'s developer portal');
+                } else {
+                    console.log(bridged ? '[bot] volunteers\' chat bridged with Discord' : '[bot] volunteers\' chat bridge off');
+                }
+            }
             const settings = await api.discordSettings();
             const changed = applyChannels(cfg, settings.channels, envIds);
             if (settings.publishOpeningMessage && !publishRequested) {
@@ -207,6 +222,21 @@ export async function startBot(cfg: BotConfig): Promise<() => Promise<void>> {
 
     const watcher = new PermanenceWatcher(api, applyPermanence);
 
+    /**
+     * A server message as Solar shows it: mentions of people as "@name", attachments as their link
+     * (Solar does not store files from Discord).
+     */
+    function volunteersText(message: Message): string {
+        let text = message.content.replace(/<@!?(\d{15,22})>/g, (_, id: string) => {
+            const member = message.mentions.members?.get(id);
+            const user = message.mentions.users.get(id);
+            return `@${member?.displayName || user?.globalName || user?.username || 'membre'}`;
+        });
+        const files = [...message.attachments.values()].map(a => a.url);
+        if (files.length) text = [text, ...files].filter(Boolean).join('\n');
+        return text.slice(0, 2000).trim();
+    }
+
     // ---- Discord events ----
     client.once(Events.ClientReady, (ready) => {
         console.log(`[bot] signed in to Discord as ${ready.user.tag}`);
@@ -256,6 +286,26 @@ export async function startBot(cfg: BotConfig): Promise<() => Promise<void>> {
     };
 
     client.on(Events.MessageCreate, async (message) => {
+        // The volunteers' chat bridged with Discord: what people write there goes to Solar. Not
+        // the webhook's own messages (they come from Solar), nor other bots
+        if (volunteersChannelId && message.channelId === volunteersChannelId) {
+            if (message.webhookId || message.author.bot || message.system) return;
+            const text = volunteersText(message);
+            if (!text) return;
+            try {
+                await api.postVolunteersMessage({
+                    discordMessageId: message.id,
+                    discordUserId: message.author.id,
+                    name: (message.member?.displayName || message.author.globalName || message.author.username).slice(0, 80),
+                    avatarUrl: (message.member ?? message.author).displayAvatarURL({extension: 'webp', size: 128}),
+                    content: text,
+                    replyToDiscordId: message.reference?.messageId ?? null,
+                });
+            } catch (e) {
+                console.warn(`[bot] volunteers' chat message not sent to Solar: ${(e as Error).message}`);
+            }
+            return;
+        }
         if (message.author.bot || message.channel.type !== ChannelType.DM) return;
         try {
             const outcome = await relay.onUserMessage(message.author.id, {

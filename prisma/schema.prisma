@@ -51,6 +51,10 @@ model User {
   displayUsername        String?             @db.Text
   username               String?             @unique
   documentsRenewalAt     DateTime?
+  /// Last sign-in (any method), to spot volunteers who no longer come
+  lastLoginAt            DateTime?
+  /// Last "we miss you" e-mail sent from the Bénévoles page
+  lastReminderAt         DateTime?
   documentsSentAt        DateTime?
   documentsStatus        String?             @default("missing")
   documentsText          String?             @db.Text
@@ -70,6 +74,19 @@ model User {
   lastName               String?             @db.Text
   newsletterSubscription Boolean             @default(false)
   onboardedAt            DateTime?
+  /// Pseudo (displayUsername), photo and banner follow the linked Discord account. Read from
+  /// Discord only: nothing of Solar (full name, membership details) is ever sent there
+  discordSync            Boolean             @default(false)
+  /// Profile banner (from Discord when synced), as a data URL
+  banner                 String?             @db.LongText
+  discordAvatarHash      String?
+  discordBannerHash      String?
+  discordSyncedAt        DateTime?
+  discordSyncError       String?             @db.Text
+  /// Status shown to other members: "idle" or "dnd"; null when online
+  presence               String?             @db.VarChar(8)
+  /// When that status ends (back to online); null: until changed
+  presenceUntil          DateTime?
   accounts               Account[]
   apikeys                Apikey[]
   events                 Event[]
@@ -102,6 +119,8 @@ model Role {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   icon        String?
+  /// Colour of its members' names (#rrggbb), as on Discord; none: the default text colour
+  color       String?  @db.VarChar(7)
 
   @@map("role")
 }
@@ -234,9 +253,39 @@ model Channel {
   messages     Message[]
   ticket       Ticket?
   channelReads UserChannelRead[]
+  direct       DirectConversation?
 
   @@unique([id, name])
   @@map("channel")
+}
+
+/// A member mentioned in a message (<@userId> in its text): counted on the channel until they read it.
+model MessageMention {
+  id        Int      @id @default(autoincrement())
+  messageId Int
+  channelId String
+  userId    String
+  createdAt DateTime @default(now())
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, createdAt])
+  @@map("message_mention")
+}
+
+/// A conversation between two members (direct messages). Its channel's id starts with "dm-": only
+/// its two members may read or write it, whatever their permissions. userAId < userBId, so a pair
+/// has one conversation.
+model DirectConversation {
+  channelId String   @id
+  userAId   String
+  userBId   String
+  createdAt DateTime @default(now())
+  channel   Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userBId])
+  @@map("direct_conversation")
 }
 
 model UserChannelRead {
@@ -267,10 +316,14 @@ model Message {
   /// Note of the team in the transcript (e.g. an identity revealed): never shown to the
   /// visitor nor sent to the Discord user
   internal    Boolean   @default(false)
+  /// Written on Discord by someone with no linked Solar account (volunteers' chat bridge):
+  /// {name, avatarUrl, discordUserId}, shown as its author
+  externalAuthor Json?
   channel   Channel    @relation(fields: [channelId], references: [id], onDelete: Cascade)
   ticket    Ticket?    @relation(fields: [ticketId], references: [id])
   user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
   reactions Reaction[]
+  mentions  MessageMention[]
 
   @@index([channelId], map: "message_channelId_fkey")
   @@index([ticketId], map: "message_ticketId_fkey")
@@ -626,6 +679,18 @@ model NotificationPreference {
   permanenceStart Boolean  @default(true)
   /// How many minutes before the permanence starts
   permanenceLead  Int      @default(15)
+  /// An écoute of theirs still waiting for its transmission, a while after it ended
+  transmissionReminder Boolean @default(true)
+  /// A permanence in the coming days with unfilled roles (those who open permanences)
+  planningGaps    Boolean  @default(true)
+  /// A manager on a permanence calls for reinforcement (volunteers who may take écoutes)
+  reinforcementCalls Boolean @default(true)
+  /// A direct message from another member
+  directMessage   Boolean  @default(true)
+  /// Reinforcement calls paused until then (time off)
+  reinforcementPausedUntil DateTime?
+  /// The desktop app last said it was open: the phone is not sent what the desktop app shows
+  desktopSeenAt   DateTime?
   updatedAt       DateTime @updatedAt
   user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -646,6 +711,14 @@ model PushDevice {
 
   @@index([userId])
   @@map("push_device")
+}
+
+/// A notice sent at most once, by its key ("transmission:<ticket>:<stage>:<user>", "gaps:<event>:<stage>:<user>")
+model PushSentOnce {
+  key    String   @id @db.VarChar(191)
+  sentAt DateTime @default(now())
+
+  @@map("push_sent_once")
 }
 
 /// A permanence reminder already pushed to a volunteer: each one is sent once
@@ -675,4 +748,76 @@ model LiveActivityToken {
   @@index([userId])
   @@index([eventId])
   @@map("live_activity_token")
+}
+
+/// A date marked on the engagement statistics (a recruitment campaign, a new training…), to see
+/// whether the curves move after it. Only a label and a date: nothing about anyone.
+model EngagementMarker {
+  id          String   @id @default(cuid())
+  date        DateTime
+  label       String   @db.VarChar(120)
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([date])
+  @@map("engagement_marker")
+}
+
+/// A document every volunteer signs (the association's statutes, the internal rules…): a PDF the
+/// administrators upload. A new version replaces the old one and asks everyone to sign again.
+model MemberDocument {
+  id          String   @id @default(cuid())
+  title       String   @db.VarChar(160)
+  /// The PDF (File.id)
+  fileId      String
+  version     Int      @default(1)
+  active      Boolean  @default(true)
+  createdById String
+  createdAt   DateTime @default(now())
+  acceptances DocumentAcceptance[]
+
+  @@index([active])
+  @@map("member_document")
+}
+
+/// A volunteer's signature: of a member document, or of the volunteers' privacy notice (documentId
+/// null, its version in privacyVersion). Kept as proof: who, what, when, typed name, from where.
+model DocumentAcceptance {
+  id             String          @id @default(cuid())
+  userId         String
+  documentId     String?
+  privacyVersion String?         @db.VarChar(32)
+  signatureName  String          @db.VarChar(160)
+  acceptedAt     DateTime        @default(now())
+  ip             String?         @db.VarChar(64)
+  userAgent      String?         @db.VarChar(255)
+  document       MemberDocument? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, documentId])
+  @@unique([userId, privacyVersion])
+  @@index([userId])
+  @@map("document_acceptance")
+}
+
+/// The register of former volunteers: who was a member, from when to when, kept when their account
+/// is closed (by themselves or by an account manager) so that their registration and signatures
+/// (DocumentAcceptance, same userId) remain provable. Erased with those signatures 5 years after
+/// the departure (purgeAfter), by the API's retention job.
+model MembershipRecord {
+  id         String    @id @default(cuid())
+  /// The closed account's id (its row stays, emptied, for the history of écoutes)
+  userId     String    @unique
+  name       String    @db.VarChar(191)
+  email      String    @db.VarChar(191)
+  firstName  String?   @db.VarChar(191)
+  lastName   String?   @db.VarChar(191)
+  /// When the account was created (registration)
+  joinedAt   DateTime
+  leftAt     DateTime  @default(now())
+  /// The account manager who closed it
+  closedById String?
+  purgeAfter DateTime
+
+  @@index([purgeAfter])
+  @@map("membership_record")
 }

@@ -10,6 +10,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/c
 import {apiFetch} from "@/lib/api";
 import {desktopVersion, isAutostartEnabled, isDesktop, PREFERENCES_CHANGED_EVENT, sendTestNotification, setAutostart, windowActiveCheck} from "@/lib/desktop";
 import {DEFAULT_PREFERENCES, LEAD_OPTIONS, type NotificationPreferences} from "@/lib/notification-rules";
+import {ReinforcementSettings} from "@/components/settings/reinforcement-settings";
 
 function leadLabel(minutes: number) {
     return minutes === 0 ? "Au début de la permanence" : `${minutes} min avant`;
@@ -112,6 +113,11 @@ export function NotificationSettings() {
                         <Switch id={`${ids}-message`} aria-describedby={`${ids}-message-description`} disabled={disabled}
                                 checked={current.ticketMessage} onCheckedChange={v => save({ticketMessage: v})}/>
                     </SettingRow>
+                    <SettingRow id={`${ids}-direct`} label="Messages privés et mentions"
+                                description="Un membre vous écrit en message privé, ou vous mentionne avec @. Seul son nom est affiché, jamais le message.">
+                        <Switch id={`${ids}-direct`} aria-describedby={`${ids}-direct-description`} disabled={disabled}
+                                checked={current.directMessage} onCheckedChange={v => save({directMessage: v})}/>
+                    </SettingRow>
                     <SettingRow id={`${ids}-assigned`} label="Écoutes attribuées"
                                 description="Une écoute vient de vous être attribuée.">
                         <Switch id={`${ids}-assigned`} aria-describedby={`${ids}-assigned-description`} disabled={disabled}
@@ -138,8 +144,20 @@ export function NotificationSettings() {
                             </SelectContent>
                         </Select>
                     </SettingRow>
+                    <SettingRow id={`${ids}-transmission`} label="Transmissions à rédiger"
+                                description="Sur l'application mobile : une demi-heure après la fin d'une de vos écoutes, puis le lendemain, tant que sa transmission manque.">
+                        <Switch id={`${ids}-transmission`} aria-describedby={`${ids}-transmission-description`} disabled={disabled}
+                                checked={current.transmissionReminder} onCheckedChange={v => save({transmissionReminder: v})}/>
+                    </SettingRow>
+                    <SettingRow id={`${ids}-gaps`} label="Permanences incomplètes"
+                                description="Sur l'application mobile, si vous ouvrez des permanences : il manque des bénévoles à une permanence des 48 prochaines heures.">
+                        <Switch id={`${ids}-gaps`} aria-describedby={`${ids}-gaps-description`} disabled={disabled}
+                                checked={current.planningGaps} onCheckedChange={v => save({planningGaps: v})}/>
+                    </SettingRow>
                 </CardContent>
             </Card>
+
+            <ReinforcementSettings prefs={current} disabled={disabled} save={save}/>
 
             {desktop && (
                 <Card>

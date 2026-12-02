@@ -1,0 +1,2 @@
+ALTER TABLE `user` ADD COLUMN `presence` VARCHAR(8) NULL,
+    ADD COLUMN `presenceUntil` DATETIME(3) NULL;

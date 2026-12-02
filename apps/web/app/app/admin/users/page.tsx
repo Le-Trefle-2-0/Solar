@@ -3,13 +3,13 @@ import {DEFAULT_ROLE} from "@/lib/permissions";
 import {can, getAccess} from "@/lib/userPermissions";
 import {DisplayAccount} from "@/lib/interface";
 import prisma from "@/lib/prisma";
-import {subDays} from "date-fns";
 import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
 import {redirect} from "next/navigation";
 import {constructMetadata} from "@/lib/metadata";
 import {truncateEmail} from "@/lib/utils";
 import {Page} from "@/components/ui";
+import {VOLUNTEER_PRIVACY_VERSION} from "@/lib/volunteer-privacy";
 
 async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
     const hideEmails = process.env.HIDE_EMAILS_IN_ADMIN === "true";
@@ -41,22 +41,39 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
             casierFileId: true,
             casierStatus: true,
             casierRejectReason: true,
-            tickets: {
-                where: {
-                    createdAt: {
-                        gte: subDays(new Date(), 90),
-                    },
-                },
-                orderBy: {
-                    createdAt: 'desc',
-                },
-                take: 1,
-                select: {
-                    createdAt: true,
-                }
-            },
+            lastLoginAt: true,
+            lastReminderAt: true,
         },
     });
+
+    // The latest écoute each volunteer took in charge, all time: who no longer comes shows
+    const lastTickets = await prisma.ticket.groupBy({
+        by: ['assignedUserId'],
+        where: {assignedUserId: {not: null}},
+        _max: {createdAt: true},
+    });
+    const lastTicketOf = new Map(lastTickets.map(t => [t.assignedUserId, t._max.createdAt?.getTime() ?? 0]));
+
+    // What each one still has to sign: the privacy notice in force and the documents in force
+    const [documents, acceptances] = await Promise.all([
+        prisma.memberDocument.findMany({where: {active: true}, orderBy: {createdAt: 'asc'}, select: {id: true, title: true, version: true}}),
+        prisma.documentAcceptance.findMany({select: {userId: true, documentId: true, privacyVersion: true, acceptedAt: true}}),
+    ]);
+    const signedBy = new Map<string, {docs: Set<string>; privacy: boolean; last: number}>();
+    for (const a of acceptances) {
+        const entry = signedBy.get(a.userId) ?? {docs: new Set<string>(), privacy: false, last: 0};
+        if (a.documentId) entry.docs.add(a.documentId);
+        if (a.privacyVersion === VOLUNTEER_PRIVACY_VERSION) entry.privacy = true;
+        entry.last = Math.max(entry.last, a.acceptedAt.getTime());
+        signedBy.set(a.userId, entry);
+    }
+    const pendingOf = (userId: string) => {
+        const signed = signedBy.get(userId);
+        return [
+            ...(signed?.privacy ? [] : ["Notice de confidentialité"]),
+            ...documents.filter(d => !signed?.docs.has(d.id)).map(d => (d.version > 1 ? `${d.title} (v${d.version})` : d.title)),
+        ];
+    };
 
     // The default role is never offered: no role selected means no access
     const roles = await prisma.role.findMany({
@@ -72,7 +89,9 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
                 username: acc.username as string,
                 email: hideEmails ? truncateEmail(acc.email) : acc.email,
                 role: acc.role as string,
-                lastTicketTimestamp: acc.tickets.length > 0 ? acc.tickets[0].createdAt.getTime() : 0,
+                lastTicketTimestamp: lastTicketOf.get(acc.id) ?? 0,
+                lastLoginAt: acc.lastLoginAt?.getTime() ?? null,
+                lastReminderAt: acc.lastReminderAt?.getTime() ?? null,
                 documentsStatus: acc.documentsStatus,
                 documentsSentAt: acc.documentsSentAt,
                 documentsValidatedAt: acc.documentsValidatedAt,
@@ -91,9 +110,11 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
                 casierFileId: acc.casierFileId,
                 casierStatus: acc.casierStatus,
                 casierRejectReason: acc.casierRejectReason,
+                pendingSignatures: pendingOf(acc.id),
+                lastSignedAt: signedBy.get(acc.id)?.last || null,
             };
         }),
-        roles: roles.map(r => ({id: r.id, name: r.name, icon: r.icon}))
+        roles: roles.map(r => ({id: r.id, name: r.name, icon: r.icon, color: r.color, weight: r.weight}))
     };
 }
 

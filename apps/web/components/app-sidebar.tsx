@@ -8,6 +8,7 @@ import {
     Ear,
     History,
     Eye,
+    Gauge,
     Hourglass,
     House,
     type LucideIcon,
@@ -40,12 +41,14 @@ import {
 import {Collapsible, CollapsibleContent, CollapsibleTrigger} from "@/components/ui/collapsible";
 import Image from "next/image";
 import {apiFetch} from "@/lib/api";
-import logo from "@/public/logo.svg";
 import {Socket} from "socket.io-client";
 import {useSocket} from "@/context/Socket";
 import {VoiceDock} from "@/components/voice/voice-dock";
 import {isTicketCallLive, useVoiceStatus} from "@/hooks/use-voice-status";
 import {UserButton} from "@/components/user-button";
+import {DirectMessagesNav} from "@/components/direct-messages-nav";
+import {isDirectChannel} from "@/lib/direct-channel";
+import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 
 /**
  * Where an open écoute stands, from the viewer's side: waiting for a volunteer, assigned to
@@ -69,19 +72,43 @@ const TICKET_STATES: Record<TicketState, { label: string; icon: LucideIcon; clas
     report: {label: "transmission à rédiger", icon: NotebookPen, className: "text-sky-600 dark:text-sky-400", voiceIcon: false},
 };
 
-export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], ...props}: React.ComponentProps<typeof Sidebar> & { pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[] }) {
+const NO_MENTIONS: Record<string, number> = {};
+
+export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], mentionCounts = NO_MENTIONS, ...props}: React.ComponentProps<typeof Sidebar> & { pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[], mentionCounts?: Record<string, number> }) {
     const {rooms: voiceRooms} = useVoiceStatus();
     const {socket} = useSocket();
     const [session, setSession] = useState<any>(null);
     // The channel on screen, from the path (pages without route parameters included)
     const pathname = usePathname();
-    const activeChannelId = pathname.startsWith('/app/ticket/') ? pathname.split('/').pop() || null
+    const activeChannelId = pathname.startsWith('/app/ticket/') || pathname.startsWith('/app/messages/')
+        ? decodeURIComponent(pathname.split('/').pop() || '') || null
         : pathname === '/app/be' ? '1'
             : pathname === '/app/chat' ? 'chat'
+                : pathname === '/app/benevoles' ? 'benevoles'
                 : null;
+
+    // Where closing the settings leads back to (kept across a Discord sign-in round trip)
+    useEffect(() => {
+        if (pathname.startsWith("/app/settings")) return;
+        try {
+            sessionStorage.setItem(LAST_APP_PAGE_KEY, pathname + window.location.search);
+        } catch {
+            // Storage refused: the settings close to the home page
+        }
+    }, [pathname]);
 
     const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set(unreadChannelIds));
     const [pendingIds, setPendingIds] = useState<Set<string>>(new Set(pendingDocsIds));
+    /** Unread mentions of me, per channel */
+    const [mentions, setMentions] = useState<Record<string, number>>(mentionCounts);
+
+    useEffect(() => {
+        setMentions(mentionCounts);
+    }, [mentionCounts]);
+
+    // My écoutes (fetched below): their channels are not permanence channels
+    const [rawTickets, setRawTickets] = useState<any[]>([]);
+    const ticketChannelIds = React.useMemo(() => new Set<string>(rawTickets.map((t: any) => t.channelId).filter(Boolean)), [rawTickets]);
 
     useEffect(() => {
         setUnreadIds(new Set(unreadChannelIds));
@@ -105,6 +132,12 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
 
         const handleChannelRead = (data: any) => {
             if (data.userId === session?.user?.id) {
+                setMentions(prev => {
+                    if (!prev[data.channelId]) return prev;
+                    const next = {...prev};
+                    delete next[data.channelId];
+                    return next;
+                });
                 setUnreadIds(prev => {
                     const next = new Set(prev);
                     next.delete(data.channelId);
@@ -113,8 +146,24 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             }
         };
 
+        // A direct message for me, wherever I am in Solar
+        const handleDirectMessage = (data: any) => {
+            if (data?.channelId && data.channelId !== activeChannelId) {
+                setUnreadIds(prev => new Set(prev).add(data.channelId));
+            }
+        };
+
         socket.on('message', handleMessage);
         socket.on('channelRead', handleChannelRead);
+        socket.on('directMessage', handleDirectMessage);
+        // Someone mentioned me: counted until I read the channel
+        const handleMention = (data: any) => {
+            const channelId = data?.channelId;
+            if (!channelId || channelId === activeChannelId) return;
+            setMentions(prev => ({...prev, [channelId]: (prev[channelId] ?? 0) + 1}));
+            setUnreadIds(prev => new Set(prev).add(channelId));
+        };
+        socket.on('mention', handleMention);
 
         const handleDocumentsUpdate = (data: any) => {
             setPendingIds(prev => {
@@ -132,6 +181,8 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         return () => {
             socket.off('message', handleMessage);
             socket.off('channelRead', handleChannelRead);
+            socket.off('directMessage', handleDirectMessage);
+            socket.off('mention', handleMention);
             socket.off('documentsUpdate', handleDocumentsUpdate);
         };
     }, [socket, activeChannelId, session]);
@@ -149,15 +200,27 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             hasNotification: unreadIds.has('1') && activeChannelId !== '1'
         },
         {
+            name: "Chat bénévoles",
+            url: "/app/benevoles",
+            icon: Users,
+            hasNotification: unreadIds.has('benevoles') && activeChannelId !== 'benevoles'
+        },
+        {
             name: "Chat Permanence",
             url: "/app/chat",
             icon: MessagesSquare,
-            hasNotification: Array.from(unreadIds).some(id => id !== '1' && !id.startsWith('ticket-')) && activeChannelId !== 'chat'
+            hasNotification: Array.from(unreadIds).some(id => id !== '1' && id !== 'benevoles' && !id.startsWith('ticket-') && !isDirectChannel(id)) && activeChannelId !== 'chat'
         },
         {
             name: "Planning",
             url: "/app/planning",
             icon: CalendarDays,
+        },
+        {
+            name: "En direct",
+            url: "/app/live",
+            icon: Gauge,
+            permission: "tickets.attribute",
         },
         {
             name: "Recrutement",
@@ -225,17 +288,24 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             return !required || can(required);
         }).map(item => {
             if (item.name === "Discussion BE libre") {
-                return { ...item, hasNotification: unreadIds.has('1') && activeChannelId !== '1' };
+                return {...item, hasNotification: unreadIds.has('1') && activeChannelId !== '1', mentionCount: activeChannelId !== '1' ? mentions['1'] : 0};
+            }
+            if (item.name === "Chat bénévoles") {
+                return {...item, hasNotification: unreadIds.has('benevoles') && activeChannelId !== 'benevoles', mentionCount: activeChannelId !== 'benevoles' ? mentions['benevoles'] : 0};
             }
             if (item.name === "Chat Permanence") {
-                return { ...item, hasNotification: Array.from(unreadIds).some(id => id !== '1' && !id.startsWith('ticket-')) && activeChannelId !== 'chat' };
+                // Permanence channels: neither the shared ones, an écoute nor a direct conversation
+                const isPermanence = (id: string) => id !== '1' && id !== 'benevoles' && !id.startsWith('ticket-') && !isDirectChannel(id) && !ticketChannelIds.has(id);
+                const mentionCount = activeChannelId === 'chat' ? 0
+                    : Object.entries(mentions).filter(([id]) => isPermanence(id)).reduce((sum, [, n]) => sum + n, 0);
+                return {...item, hasNotification: Array.from(unreadIds).some(id => isPermanence(id)) && activeChannelId !== 'chat', mentionCount};
             }
             if (item.name === "Bénévoles") {
                 return { ...item, hasNotification: pendingIds.size > 0 };
             }
             return item;
         });
-    }, [session, unreadIds, activeChannelId, pendingIds]);
+    }, [session, unreadIds, activeChannelId, pendingIds, mentions, ticketChannelIds]);
 
 
     const MAX_TICKETS_BEFORE_COLLAPSE = 5;
@@ -243,7 +313,6 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
     // The list is fetched when it may have changed (session, updateRequest); unread marks and the
     // open écoute are applied to it on render, so they never use an outdated copy of each other
     const userId = session?.user?.id;
-    const [rawTickets, setRawTickets] = useState<any[]>([]);
     const loadTickets = React.useCallback(() => {
         apiFetch(`/v1/tickets`)
             .then((res) => {
@@ -288,24 +357,22 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
 
     return (
         <Sidebar variant="inset" {...props}>
-            <SidebarHeader>
-                <SidebarMenu>
-                    <SidebarMenuItem>
-                        <SidebarMenuButton size="lg" asChild>
-                            <Link href="/app">
-                                <div
-                                    className="text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                                    {/* Decorative: the name next to it says the same */}
-                                    <Image src={logo} alt="" height={80}/>
-                                </div>
-                                <div className="grid flex-1 text-left text-sm leading-tight">
-                                    <span className="truncate font-medium">Le Trèfle 2.0</span>
-                                    <span className="truncate text-xs">Association d'écoute</span>
-                                </div>
-                            </Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                </SidebarMenu>
+            {/* The kit's "signature" logo as drawn (Solar, un outil du Trèfle 2.0), in colour or negative
+                with the theme, its "S" lined up with the menu's icons; folded sidebar: the small-size symbol */}
+            <SidebarHeader className="px-5 pt-4 pb-1 group-data-[collapsible=icon]:px-2">
+                <Link href="/app"
+                      className="block w-fit rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+                    <Image src="/solar/solar-logo-signature-couleur.svg" alt="Solar, un outil du Trèfle 2.0"
+                           width={915} height={462} priority
+                           className="h-16 w-auto dark:hidden group-data-[collapsible=icon]:hidden"/>
+                    <Image src="/solar/solar-logo-signature-negatif.svg" alt="Solar, un outil du Trèfle 2.0"
+                           width={915} height={462} priority
+                           className="hidden h-16 w-auto dark:block group-data-[collapsible=icon]:!hidden"/>
+                    <Image src="/solar/solar-symbole-couleur-petite-taille.svg" alt="Solar" width={32} height={32}
+                           className="hidden size-8 group-data-[collapsible=icon]:block dark:group-data-[collapsible=icon]:hidden"/>
+                    <Image src="/solar/solar-symbole-negatif-petite-taille.svg" alt="Solar" width={32} height={32}
+                           className="hidden size-8 dark:group-data-[collapsible=icon]:block"/>
+                </Link>
             </SidebarHeader>
             {/* Vertical scroll only: nothing in the list may push the sidebar sideways */}
             <SidebarContent className="overflow-x-hidden overflow-y-auto">
@@ -367,6 +434,8 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                         )}
                     </>
                 )}
+                <SidebarSeparator/>
+                <DirectMessagesNav unreadIds={unreadIds} mentions={mentions} userId={session?.user?.id}/>
             </SidebarContent>
             <SidebarFooter>
                 {/* Voice connection (permanence voice channel or a voice ticket) */}

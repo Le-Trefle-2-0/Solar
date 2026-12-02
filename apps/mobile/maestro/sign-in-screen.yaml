@@ -1,0 +1,16 @@
+# Opens Solar signed out: the sign-in screen asks for an e-mail address and a password, and
+# "Se connecter" stays disabled until both are given.
+appId: org.letrefle.solar
+tags:
+  - smoke
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Adresse e-mail"
+    timeout: 30000
+- assertVisible: "Mot de passe"
+- assertVisible: "Se connecter"
+- tapOn: "Adresse e-mail"
+- inputText: "personne@example.org"
+- assertVisible: "Se connecter"

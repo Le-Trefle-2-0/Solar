@@ -194,7 +194,7 @@ jobs:
               - 'apps/desktop/**'
 
   mobile:
-    name: App iPhone
+    name: App mobile
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-latest

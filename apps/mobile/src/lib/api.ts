@@ -7,6 +7,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    /** The whole answer, for refusals that say more (when to retry…) */
+    readonly data?: unknown,
   ) {
     super(message);
   }
@@ -77,7 +79,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     const body = (data ?? {}) as { error?: unknown; message?: unknown };
     const code = typeof body.error === 'string' ? body.error : undefined;
     const message = typeof body.message === 'string' ? body.message : code ?? (text.slice(0, 200) || `Erreur ${res.status}`);
-    throw new ApiError(res.status, message, code);
+    throw new ApiError(res.status, message, code, data);
   }
   return data as T;
 }

@@ -16,7 +16,7 @@ import {
 } from "better-auth/plugins";
 import {apiKey} from "@better-auth/api-key";
 import {userAdditionalFields} from "./security/userFields";
-import {APIError} from "better-auth/api";
+import {APIError, getSessionFromCtx} from "better-auth/api";
 import {allowResetEmail} from "./security/resetEmailLimit";
 import {escapeHtml} from "./security/escape";
 import {TRUSTED_PROXIES} from "./security/clientAddress";
@@ -57,7 +57,13 @@ const pluginList: any[] = [
             expirationTime: "15m",
             // The API, the realtime and the voice services check that this session is still
             // open: signing out or resetting the password ends their access at once (#276)
-            definePayload: ({user, session}) => ({...user, sid: session.id}),
+            // Never the photo nor the banner: as data URLs (Discord's can be animated, up to a few
+            // MB) they made the token too big for request headers and the realtime handshake, and
+            // nothing reads them from the token
+            definePayload: ({user, session}) => {
+                const {image: _image, banner: _banner, ...rest} = user as typeof user & {banner?: unknown};
+                return {...rest, sid: session.id};
+            },
         },
     }),
     // The app signs in with cookies only: a session token sent as "Authorization: Bearer", and
@@ -240,6 +246,17 @@ export const auth = betterAuth({
                     && (typeof body.image !== "string" || body.image.length > MAX_AVATAR_LENGTH)) {
                     throw new APIError("BAD_REQUEST", {message: "Image de profil trop lourde."});
                 }
+                // Synced with Discord: the pseudo, photo and banner follow Discord and are not changed here
+                const synced = body as Record<string, unknown>;
+                if (["image", "username", "displayUsername", "banner"].some(k => synced[k] !== undefined)) {
+                    const session = await getSessionFromCtx(context as any).catch(() => null);
+                    if (session) {
+                        const user = await prisma.user.findUnique({where: {id: session.user.id}, select: {discordSync: true}});
+                        if (user?.discordSync) {
+                            throw new APIError("FORBIDDEN", {message: "Votre pseudo, votre photo et votre bannière suivent Discord : arrêtez la synchronisation pour les modifier ici."});
+                        }
+                    }
+                }
             }
             if (path.includes("sign-up")) {
                 const userCount = await prisma.user.count();
@@ -265,6 +282,12 @@ export const auth = betterAuth({
                             message: "La double authentification est activée sur ce compte : connectez-vous avec votre mot de passe ou une clé de sécurité.",
                         });
                     }
+                },
+                // Every sign-in (website, desktop or mobile app, any method): the Bénévoles page
+                // shows it, to spot accounts that no longer come
+                after: async (session) => {
+                    await prisma.user.update({where: {id: session.userId}, data: {lastLoginAt: new Date()}})
+                        .catch(e => console.error("[auth] lastLoginAt not recorded:", e));
                 },
             },
         },

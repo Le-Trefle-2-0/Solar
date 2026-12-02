@@ -8,7 +8,10 @@ import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {getChannelAccess} from '../../lib/channelAccess.js';
 import {isTicketWritable} from '../../lib/ticketWrites.js';
-import {pushTicketMessage} from '../../lib/push.js';
+import {pushDirectMessage, pushTicketMessage} from '../../lib/push.js';
+import {findDirectParticipants, isDirectChannel, otherParticipant} from '../../lib/directMessages.js';
+import {recordMentions} from '../../lib/mentions.js';
+import {relayToDiscord} from '../../lib/volunteersBridge.js';
 
 async function checkAuth(req: any, reply: any) {
     const userId = await authenticate(req);
@@ -94,6 +97,21 @@ export async function registerMessageRoutes(app: FastifyInstance) {
             await broadcast(body.channelId, 'message', messageData);
             // Its volunteer's phone, if another person (a manager) wrote
             pushTicketMessage(body.channelId, userId);
+            // The volunteers' chat bridged with Discord: copied there (in the background)
+            void relayToDiscord({id: message.id, channelId: body.channelId, userId, content: body.content})
+                .catch(e => console.warn('[bridge] not sent to Discord:', (e as Error).message));
+            // Those it mentions see it counted on the channel
+            await recordMentions({id: message.id, channelId: body.channelId, authorId: userId, authorName: messageData.author.name, content: body.content})
+                .catch(e => console.warn('[mentions] not recorded:', e));
+            // A direct message: the other member hears of it wherever they are in Solar (sidebar,
+            // desktop notification), and on their phone
+            if (isDirectChannel(body.channelId)) {
+                const recipientId = otherParticipant(await findDirectParticipants(body.channelId), userId);
+                if (recipientId) {
+                    await broadcast(null, 'directMessage', {channelId: body.channelId, from: messageData.author}, {userId: recipientId});
+                    pushDirectMessage(recipientId, messageData.author.name, body.channelId);
+                }
+            }
 
             return reply.send({success: true, message: messageData});
         } catch (e) {

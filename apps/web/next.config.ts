@@ -22,6 +22,12 @@ const nextConfig: NextConfig = {
     /* config options here */
     images: {
         remotePatterns: [
+            // GIFs: KLIPY's (static, static1, static2…), and those sent earlier from Tenor
+            {
+                protocol: "https",
+                hostname: "**.klipy.com",
+                pathname: "/**",
+            },
             {
                 protocol: "https",
                 hostname: "media.tenor.com",

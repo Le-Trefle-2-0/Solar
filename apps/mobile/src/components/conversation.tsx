@@ -20,9 +20,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
 import { api, ApiError } from '@/lib/api';
 import { formatDay, sameDay } from '@/lib/format';
+import { useKeyCommand } from '@/lib/key-commands';
+import { centeringInset, readable } from '@/lib/layout';
 import { useSession } from '@/lib/session';
 import { useSocket } from '@/lib/socket';
 import { authorLabel, type Message, type Reaction } from '@/lib/types';
+import { mentionsToText } from '@/lib/mentions';
+import { roleColorOf, type RoleLook } from '@/lib/role-colors';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { MessageActions } from '@/components/message-actions';
 import { SwipeToReply } from '@/components/swipe-to-reply';
@@ -76,6 +80,8 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
   const [loadingMore, setLoadingMore] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  /** The conversation's own width (a column on iPad): the composer's content stays under the messages. */
+  const [width, setWidth] = useState(0);
   const [typing, setTyping] = useState<string | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSent = useRef(0);
@@ -86,6 +92,27 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
   /** The message getting a reaction from the full emoji picker */
   const [pickerFor, setPickerFor] = useState<Message | null>(null);
   const input =useRef<ComponentRef<typeof TextInput>>(null);
+  /** Members' names, for the mentions written on the website ("<@id>" shown as "@Name") */
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+  /** Roles' colours: a member's name takes their highest coloured role's, as on the website */
+  const [roles, setRoles] = useState<RoleLook[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    api<{ members?: { id: string; username: string }[] }>(`/v1/channel/${encodeURIComponent(channelId)}/members`)
+      .then(res => {
+        if (active) setNames(new Map((res.members ?? []).map(m => [m.id, m.username])));
+      })
+      .catch(() => undefined);
+    api<{ roles?: RoleLook[] }>('/v1/admin/roles')
+      .then(res => {
+        if (active && Array.isArray(res.roles)) setRoles(res.roles);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [channelId]);
 
   // ---- Messages: the latest page, then older ones on demand ----
   useEffect(() => {
@@ -206,6 +233,9 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
     }
   };
 
+  // ⌘↩ with a hardware keyboard, while there is something to send
+  useKeyCommand('send', () => void send(), writable && !!draft.trim());
+
   // ---- Quick replies: put in the composer, to adjust before sending ----
   const pickQuickReply = async () => {
     let replies: string[] = [];
@@ -277,7 +307,10 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
 
   return (
     // The parent already starts below the navigation bar: no extra offset
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      onLayout={e => setWidth(e.nativeEvent.layout.width)}>
       {banner}
       {loading ? (
         <View style={styles.center}><ActivityIndicator /></View>
@@ -289,7 +322,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
           data={data}
           inverted
           keyExtractor={m => String(m.id)}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, readable]}
           onEndReached={() => void loadOlder()}
           onEndReachedThreshold={0.3}
           keyboardDismissMode="interactive"
@@ -311,6 +344,8 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
                     showAuthor={showAuthor}
                     myId={me?.id}
                     replyTo={item.replyID ? byId.get(item.replyID) ?? null : null}
+                    names={names}
+                    authorColor={roleColorOf(item.author?.role, roles)}
                     onLongPress={interactive ? openActions : undefined}
                     onToggleReaction={interactive ? (m, e) => void toggleReaction(m, e) : undefined}
                   />
@@ -322,7 +357,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
       )}
 
       <MessageActions
-        message={actionsFor}
+        message={actionsFor ? { ...actionsFor, content: mentionsToText(actionsFor.content, names) } : null}
         author={actionsFor ? authorLabel(actionsFor, me?.id) : ''}
         mine={actionsFor?.reactions?.filter(r => r.userID === me?.id).map(r => r.emoji) ?? []}
         onReact={emoji => actionsFor && void toggleReaction(actionsFor, emoji)}
@@ -346,11 +381,11 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
       />
 
       {writable && replyTo && (
-        <View style={styles.replying}>
+        <View style={[styles.replying, { paddingHorizontal: centeringInset(width, 16) }]}>
           <SymbolView name={{ ios: 'arrowshape.turn.up.left.fill', android: 'reply' }} size={14} tintColor={SOLAR_GREEN} />
           <View style={styles.replyingText}>
             <Text style={styles.replyingAuthor} numberOfLines={1}>Réponse à {authorLabel(replyTo, me?.id)}</Text>
-            <Text style={styles.replyingContent} numberOfLines={1}>{replyTo.content}</Text>
+            <Text style={styles.replyingContent} numberOfLines={1}>{mentionsToText(replyTo.content, names)}</Text>
           </View>
           <Pressable onPress={() => setReplyTo(null)} accessibilityRole="button" accessibilityLabel="Annuler la réponse" hitSlop={10}>
             <SymbolView name={{ ios: 'xmark.circle.fill', android: 'close' }} size={20} tintColor={colors.tertiaryLabel} />
@@ -359,7 +394,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
       )}
 
       {writable ? (
-        <View style={[styles.composer, replyTo && styles.composerReplying, { paddingBottom: bottom }]}>
+        <View style={[styles.composer, replyTo && styles.composerReplying, { paddingBottom: bottom, paddingHorizontal: centeringInset(width, 12) }]}>
           {quickReplies && (
             <Pressable
               onPress={() => void pickQuickReply()}
@@ -392,7 +427,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
           </Pressable>
         </View>
       ) : footer ? (
-        <View style={[styles.readOnly, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={[styles.readOnly, { paddingBottom: Math.max(insets.bottom, 12), paddingHorizontal: centeringInset(width, 24) }]}>
           {typeof footer === 'string' ? <Text style={styles.muted}>{footer}</Text> : footer}
         </View>
       ) : null}

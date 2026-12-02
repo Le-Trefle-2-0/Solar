@@ -35,7 +35,8 @@ export async function markChannelAsRead(channelId: string) {
             }
         });
 
-        await broadcast(null, 'channelRead', {userId, channelId});
+        // Only the reader's own windows need it (it named every channel read to everyone, private ones included)
+        await broadcast(null, 'channelRead', {userId, channelId}, {userId});
 
         revalidatePath('/app', 'layout');
         return { success: true };

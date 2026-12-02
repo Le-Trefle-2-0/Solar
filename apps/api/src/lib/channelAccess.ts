@@ -1,6 +1,7 @@
 import {prisma} from '../prisma.js';
 import {getUserPermissions} from './permissions.js';
 import {hasPermission} from './roleAssignment.js';
+import {findDirectParticipants, isDirectChannel} from './directMessages.js';
 
 /**
  * Who may read or write a channel. Same rules as apps/web/lib/security/channelAccess.ts,
@@ -10,10 +11,13 @@ import {hasPermission} from './roleAssignment.js';
  * signed-in member, whatever their permissions and whether or not they signed up for the
  * permanence. Ticket channels are for the assigned volunteer and those who may read every ticket,
  * and, read-only, for the volunteers in training a manager allowed to observe the écoute.
+ * Direct messages are for their two members only: no permission opens them to anyone else.
  */
 
 /** The shared volunteers' channel. */
 export const PUBLIC_CHANNEL_ID = '1';
+/** The volunteers' chat (bridged with Discord when set up): open like the shared channel. */
+export const VOLUNTEERS_CHANNEL_ID = 'benevoles';
 
 export interface ChannelAccessInput {
     channelId: string;
@@ -25,11 +29,15 @@ export interface ChannelAccessInput {
     isPermanence?: boolean;
     /** Volunteers in training allowed to observe this écoute while it is in progress. */
     spectatorIds?: string[];
+    /** A direct conversation (channel id "dm-…"): its two members, or [] if there is none. */
+    participantIds?: string[];
 }
 
-const isOpen = ({channelId, isPermanence}: ChannelAccessInput) => channelId === PUBLIC_CHANNEL_ID || !!isPermanence;
+const isOpen = ({channelId, isPermanence}: ChannelAccessInput) =>
+    channelId === PUBLIC_CHANNEL_ID || channelId === VOLUNTEERS_CHANNEL_ID || !!isPermanence;
 
 export function canReadChannel(input: ChannelAccessInput): boolean {
+    if (input.participantIds) return input.participantIds.includes(input.userId);
     if (isOpen(input)) return true;
     if (hasPermission(input.permissions, 'tickets.read_all')) return true;
     // Observing, read-only: approved by a manager, and still allowed by the role
@@ -49,6 +57,7 @@ export function canAccessTicket(permissions: string[], assignedUserId: string | 
 }
 
 export function canWriteChannel(input: ChannelAccessInput): boolean {
+    if (input.participantIds) return input.participantIds.includes(input.userId);
     if (isOpen(input)) return true;
     if (hasPermission(input.permissions, 'tickets.send_message_all')) return true;
     return input.assignedUserId !== null && input.assignedUserId === input.userId
@@ -81,13 +90,20 @@ export async function findTicketAccess(channelId: string): Promise<TicketAccessR
     };
 }
 
-/** What a channel is, for the access rules: its ticket's assignee and observers, or a permanence channel. */
+/**
+ * What a channel is, for the access rules: its ticket's assignee and observers, a permanence
+ * channel, or a direct conversation's two members.
+ */
 export async function describeChannel(
     channelId: string,
     findTicket: (channelId: string) => Promise<TicketAccessRow | null>,
     isPermanence: (channelId: string) => Promise<boolean>,
-): Promise<{assignedUserId: string | null; isPermanence: boolean; spectatorIds: string[]}> {
+    findDirect: (channelId: string) => Promise<string[]> = findDirectParticipants,
+): Promise<{assignedUserId: string | null; isPermanence: boolean; spectatorIds: string[]; participantIds?: string[]}> {
     if (channelId === PUBLIC_CHANNEL_ID) return {assignedUserId: null, isPermanence: false, spectatorIds: []};
+    if (isDirectChannel(channelId)) {
+        return {assignedUserId: null, isPermanence: false, spectatorIds: [], participantIds: await findDirect(channelId)};
+    }
     const ticket = await findTicket(channelId);
     if (ticket) return {assignedUserId: ticket.assignedUserId, isPermanence: false, spectatorIds: ticket.spectatorIds ?? []};
     return {assignedUserId: null, isPermanence: await isPermanence(channelId), spectatorIds: []};

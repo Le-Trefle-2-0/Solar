@@ -9,6 +9,7 @@ import {registerV1Routes} from './routes/v1/index.js';
 import {API_HOST, API_PORT, assertRequiredSecrets} from './env.js';
 import {startNewsletterScheduler} from './lib/scheduler.js';
 import {startTeamDiscordSync} from './lib/teamDiscordSync.js';
+import {startUserDiscordSync} from './lib/userDiscordSync.js';
 import {seedDefaultRoles} from './lib/seed.js';
 import {ensureBaseData} from './lib/baseData.js';
 import {prisma} from './prisma.js';
@@ -16,6 +17,7 @@ import {redactUrl} from './lib/redact.js';
 import {GLOBAL_RATE_LIMIT, trustProxySetting} from './lib/rateLimit.js';
 import {errorHandler} from './lib/errors.js';
 import {startPermanenceReminders} from './lib/push.js';
+import {startRetentionJobs} from './lib/retention.js';
 import {startLiveActivitySync} from './lib/liveActivity.js';
 
 assertRequiredSecrets();
@@ -106,8 +108,10 @@ await seedDefaultRoles();
 startNewsletterScheduler();
 // Team showcase: names and photos of people linked to Discord
 startTeamDiscordSync();
+startUserDiscordSync();
 // Push reminders before the permanences volunteers registered for (mobile app)
 startPermanenceReminders();
+startRetentionJobs();
 // The permanence's Live Activity on managers' iPhones, kept current with the app closed (APNs)
 startLiveActivitySync();
 

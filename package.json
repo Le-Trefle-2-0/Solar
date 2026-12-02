@@ -1,6 +1,6 @@
 {
   "name": "solar-monorepo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "workspaces": [
     "apps/api",
@@ -47,6 +47,7 @@
     "compose:up": "docker compose up",
     "compose:down": "docker compose down -v",
     "setup:admin": "tsx scripts/setup-admin.ts",
+    "create:review-account": "tsx scripts/create-review-account.ts",
     "reset:owner-2fa": "tsx apps/api/src/scripts/reset-owner-2fa.ts",
     "generate:data": "tsx scripts/generate-historical-data.ts",
     "version:bump": "node scripts/version.mjs",

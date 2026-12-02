@@ -1,4 +1,5 @@
-export async function broadcast(room: string | null, event: string, data: any) {
+/** `options.userId`: that member's own connections only (room ignored). */
+export async function broadcast(room: string | null, event: string, data: any, options: {userId?: string} = {}) {
     try {
         let base = process.env.WS_INTERNAL_URL || process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:5000';
         if (base.startsWith('ws://')) base = 'http://' + base.slice('ws://'.length);
@@ -20,7 +21,8 @@ export async function broadcast(room: string | null, event: string, data: any) {
             body: JSON.stringify({
                 room,
                 event,
-                data
+                data,
+                ...(options.userId ? {userId: options.userId} : {}),
             }),
         });
 

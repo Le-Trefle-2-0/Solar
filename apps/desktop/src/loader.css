@@ -8,6 +8,8 @@
     --on-main: #202020;
     /* Solar's green, darkened enough for small text on the light background */
     --main-text: #3b7037;
+    /* The symbol's ring: grey on light, near white on dark (solar-symbole-couleur / -negatif) */
+    --ring: #72827e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -16,6 +18,7 @@
         --fg: #f6f6f6;
         --muted: #bdbdbd;
         --main-text: #8cc088;
+        --ring: #f6f6f6;
     }
 }
 
@@ -63,7 +66,12 @@ main {
 .logo {
     width: 64px;
     height: 64px;
+    flex: none;
     animation: pulse-scale 1.2s ease-in-out infinite alternate;
+}
+
+.logo-ring {
+    stroke: var(--ring);
 }
 
 @keyframes pulse-scale {

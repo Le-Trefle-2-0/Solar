@@ -38,6 +38,7 @@ import {
     Fingerprint,
     Key,
     Loader2,
+    Lock,
     LogOut,
     Music,
     X,
@@ -54,6 +55,8 @@ import {AudioSettings} from "@/components/settings/audio-settings";
 import {VoiceModeSettings} from "@/components/settings/voice-mode-settings";
 import {SoundSettings} from "@/components/settings/sound-settings";
 import {AboutSettings} from "@/components/settings/about-settings";
+import {DiscordProfileSync} from "@/components/settings/discord-profile-sync";
+import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 import {describeDevice} from "@/lib/devices";
 import {signOutEverywhere} from "@/lib/sign-out";
 import {cn} from "@/lib/utils";
@@ -91,10 +94,19 @@ export default function SettingsPage() {
     const openSection = (value: string) => router.replace(`${pathname}?section=${value}`, {scroll: false});
     const sectionLabel = SECTION_LABELS[section] ?? "";
 
-    /** Back to where the settings were opened from (sections replace each other in the history). */
+    /**
+     * Back to the Solar page the settings were opened from. Not the browser's "back": after linking
+     * Discord, the previous page in the tab's history is Discord's own.
+     */
     const close = useCallback(() => {
-        if (window.history.length > 1) router.back();
-        else router.push("/app");
+        let back = "/app";
+        try {
+            const last = sessionStorage.getItem(LAST_APP_PAGE_KEY);
+            if (last && last.startsWith("/app") && !last.startsWith("/app/settings")) back = last;
+        } catch {
+            // Storage refused (private window): the home page
+        }
+        router.push(back);
     }, [router]);
 
     // Escape closes the settings, as in Discord, unless a dialog or a menu is open: Escape is theirs then
@@ -133,6 +145,8 @@ export default function SettingsPage() {
     /** Why the list could not be read: better-auth only lists sessions within 24 h of signing in. */
     const [sessionsError, setSessionsError] = useState<'stale' | 'failed' | null>(null);
     const [accounts, setAccounts] = useState<any[]>([]);
+    /** Pseudo and photo follow Discord: not changed here meanwhile */
+    const [discordSynced, setDiscordSynced] = useState(false);
 
     const fetchSessions = async () => {
         const {data, error} = await authClient.listSessions();
@@ -214,7 +228,8 @@ export default function SettingsPage() {
 
         setLoading(true);
 
-        const {error} = await authClient.updateUser({
+        // Synced with Discord: the pseudo follows Discord, only the full name is saved
+        const {error} = await authClient.updateUser(discordSynced ? {name} : {
             name,
             username,
         });
@@ -560,7 +575,7 @@ export default function SettingsPage() {
                                         <div className="space-y-4 flex-1 max-w-sm">
                                             <div className="space-y-2">
                                                 <Label htmlFor="imageFile">Photo de profil</Label>
-                                                <Button type="button" variant="outline" className="gap-2"
+                                                <Button type="button" variant="outline" className="gap-2" disabled={discordSynced}
                                                         onClick={() => document.getElementById("imageFile")?.click()}>
                                                     <Upload className="h-4 w-4" aria-hidden/>
                                                     Choisir une photo
@@ -574,7 +589,9 @@ export default function SettingsPage() {
                                                     tabIndex={-1}
                                                     onChange={handleImageUpload}
                                                 />
-                                                <p className="text-xs text-muted-foreground">JPEG ou PNG.</p>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {discordSynced ? "Suit votre photo Discord : arrêtez la synchronisation pour la modifier." : "JPEG ou PNG."}
+                                                </p>
                                             </div>
                                         </div>
                                     </div>
@@ -590,13 +607,28 @@ export default function SettingsPage() {
                                             />
                                         </div>
                                         <div className="space-y-2">
-                                            <Label htmlFor="username">Pseudo (Username)</Label>
+                                            <Label htmlFor="username" className="flex items-center gap-1.5">
+                                                Pseudo
+                                                {discordSynced && <Lock className="h-3 w-3 text-muted-foreground" aria-hidden/>}
+                                            </Label>
                                             <Input
+                                                key={discordSynced ? "synced" : "own"}
                                                 id="username"
                                                 name="username"
-                                                defaultValue={(user as any).username || ""}
+                                                defaultValue={discordSynced
+                                                    ? (user as any).displayUsername || (user as any).username || ""
+                                                    : (user as any).username || ""}
                                                 placeholder="mon_pseudo"
+                                                readOnly={discordSynced}
+                                                aria-readonly={discordSynced}
+                                                aria-describedby={discordSynced ? "username-synced" : undefined}
+                                                className={discordSynced ? "bg-muted text-muted-foreground cursor-not-allowed" : undefined}
                                             />
+                                            {discordSynced && (
+                                                <p id="username-synced" className="text-xs text-muted-foreground">
+                                                    Suit votre pseudo Discord : arrêtez la synchronisation pour le modifier.
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
                                     <Button type="submit" disabled={loading}>
@@ -606,6 +638,7 @@ export default function SettingsPage() {
                                 </form>
                             </CardContent>
                         </Card>
+                        <DiscordProfileSync linked={accounts.some(a => a.providerId === "discord")} onEnabledChange={setDiscordSynced}/>
                     </TabsContent>
 
                     <TabsContent value="account" className="min-w-0 space-y-6">
@@ -701,6 +734,7 @@ export default function SettingsPage() {
                                 </div>
                             </CardContent>
                         </Card>
+
                     </TabsContent>
 
                     {/* Security Tab */}

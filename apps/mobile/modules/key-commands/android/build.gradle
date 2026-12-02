@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'org.letrefle.solar'
+version = '1.0.0'
+
+android {
+  namespace "org.letrefle.solar.keycommands"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // ViewCompat.addOnUnhandledKeyEventListener
+  implementation 'androidx.core:core-ktx:1.13.1'
+}

@@ -21,6 +21,7 @@ import {
 
 import { Row, Section } from '@/components/grouped';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
+import { readable } from '@/lib/layout';
 import { api, ApiError } from '@/lib/api';
 import { formatDay } from '@/lib/format';
 
@@ -134,7 +135,7 @@ export function NewPermanence({ day }: { day?: string }) {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={[styles.content, readable]} keyboardShouldPersistTaps="handled">
       <Stack.Screen
         options={{
           title: 'Nouvelle permanence',

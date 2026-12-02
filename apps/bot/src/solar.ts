@@ -40,7 +40,20 @@ export interface SolarApi {
     markUndelivered(messageId: number): Promise<void>;
     /** `withdraw`: the écoute could not start; Solar deletes it if nobody wrote in it. */
     close(channelId: string, withdraw?: boolean): Promise<boolean>;
+    /** The Discord channel bridged with Solar's volunteers' chat, or null when the bridge is off. */
+    volunteersChannel(): Promise<string | null>;
+    /** A message written in that channel, for Solar's volunteers' chat. */
+    postVolunteersMessage(message: VolunteersMessage): Promise<void>;
 }
+
+export type VolunteersMessage = {
+    discordMessageId: string;
+    discordUserId: string;
+    name: string;
+    avatarUrl: string | null;
+    content: string;
+    replyToDiscordId: string | null;
+};
 
 export class SolarApiError extends Error {
     constructor(readonly status: number, readonly path: string) {
@@ -129,6 +142,15 @@ export function createSolarApi(baseUrl: string, apiKey: string, fetchImpl: typeo
         },
         async markUndelivered(messageId) {
             ok(await call('POST', `/v1/bot/messages/${messageId}/undelivered`), 'undelivered', [200, 404]);
+        },
+        async volunteersChannel() {
+            const r = await call('GET', '/v1/bot/volunteers-bridge');
+            ok(r, 'volunteers-bridge');
+            return typeof r.data?.channelId === 'string' ? r.data.channelId : null;
+        },
+        async postVolunteersMessage(message) {
+            // 409: the bridge was turned off meanwhile
+            ok(await call('POST', '/v1/bot/volunteers/messages', message), 'volunteers/messages', [200, 409]);
         },
         async close(channelId, withdraw = false) {
             const r = await call('POST', `/v1/bot/tickets/${encodeURIComponent(channelId)}/close`, withdraw ? {withdraw: true} : {});

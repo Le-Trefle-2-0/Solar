@@ -4,12 +4,16 @@ import {useEffect, useRef} from "react";
 import {usePathname, useRouter} from "next/navigation";
 import {useSocket} from "@/context/Socket";
 import {apiFetch} from "@/lib/api";
+import {applyPresenceEvent, isDoNotDisturb, loadPresences} from "@/lib/presence-store";
 import {isDesktop, isWindowActive, PREFERENCES_CHANGED_EVENT, showNotification} from "@/lib/desktop";
 import {
     assignedEcoutes,
     DEFAULT_PREFERENCES,
     isAppPath,
     messageNotice,
+    directMessageNotice,
+    mentionNotice,
+    type DirectMessageEvent,
     newlyAssigned,
     onDuty,
     ticketOpenedNotice,
@@ -26,6 +30,8 @@ import {playEvent, readSoundPrefs, REPEAT_EVERY_MS, REPEAT_FOR_MS} from "@/lib/s
 /** Coming back to the app within this delay after a notice opens what it was about. */
 const FOLLOW_MS = 2 * 60 * 1000;
 const PERMANENCES_REFRESH_MS = 15 * 60 * 1000;
+/** Well within the API's 3 minutes (DESKTOP_FRESH_MS in apps/api/src/lib/push.ts). */
+const DESKTOP_HEARTBEAT_MS = 60 * 1000;
 const PERMANENCES_CHECK_MS = 30 * 1000;
 const SHOWN_KEY = 'solar.desktop.permanencesNotified';
 
@@ -104,6 +110,17 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         if (shown) pending.current = {path: notice.path, at: Date.now()};
     });
 
+    // The desktop app tells the API it is open, every minute: while it is, the phone is not pushed
+    // what the desktop app shows itself (messages, assignments, waiting écoutes, permanences).
+    // Closed, or the computer asleep: the signs stop, and the phone takes over within 3 minutes.
+    useEffect(() => {
+        if (!desktop) return;
+        const beat = () => void apiFetch('/v1/notifications/desktop-heartbeat', {method: 'POST', body: '{}'}).catch(() => undefined);
+        beat();
+        const timer = window.setInterval(beat, DESKTOP_HEARTBEAT_MS);
+        return () => window.clearInterval(timer);
+    }, [desktop]);
+
     // Preferences: on start, and whenever the settings page changes them
     useEffect(() => {
         if (!enabled) return;
@@ -178,13 +195,50 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
                 waiting.current.add(event.channelId);
             }
         };
+        // A direct message for me: shown unless I am reading that conversation
+        const onDirectMessage = (event: DirectMessageEvent) => {
+            // Ne pas déranger: silent (écoutes still ring)
+            if (isDoNotDisturb(userId)) return debug('direct message: silent, ne pas déranger');
+            const notice = directMessageNotice(event, prefs.current);
+            if (notice) void notify.current(notice);
+            const heard = directMessageNotice(event, ALL_ON);
+            if (heard) {
+                const reading = currentPath.current === heard.path && document.visibilityState === 'visible' && document.hasFocus();
+                const last = lastMessageSound.current.get(heard.key) ?? 0;
+                if (!reading && Date.now() - last > MESSAGE_SOUND_GAP_MS) {
+                    lastMessageSound.current.set(heard.key, Date.now());
+                    playEvent('ticketMessage');
+                }
+            }
+        };
+        // Mentioned somewhere: shown unless I am reading that channel
+        const onMention = (event: DirectMessageEvent) => {
+            // In a direct conversation, the message itself is already announced
+            if (event?.channelId?.startsWith('dm-')) return;
+            if (isDoNotDisturb(userId)) return debug('mention: silent, ne pas déranger');
+            const notice = mentionNotice(event, prefs.current);
+            if (notice) void notify.current(notice);
+            const heard = mentionNotice(event, ALL_ON);
+            if (heard) {
+                const reading = currentPath.current === heard.path && document.visibilityState === 'visible' && document.hasFocus();
+                if (!reading) playEvent('ticketMessage');
+            }
+        };
         void refresh();
+        socket.on('mention', onMention);
+        socket.on('directMessage', onDirectMessage);
         socket.on('updateRequest', refresh);
         socket.on('connect', refresh);
         socket.on('message', onMessage);
         socket.on('ticketOpened', onTicketOpened);
+        // Statuses, kept up to date here too (one's own from another tab: "Ne pas déranger")
+        void loadPresences();
+        socket.on('userPresence', applyPresenceEvent);
         return () => {
+            socket.off('userPresence', applyPresenceEvent);
             cancelled = true;
+            socket.off('directMessage', onDirectMessage);
+            socket.off('mention', onMention);
             socket.off('updateRequest', refresh);
             socket.off('connect', refresh);
             socket.off('message', onMessage);
@@ -207,6 +261,8 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
             for (const notice of permanencesDue(permanences.current, Date.now(), {...prefs.current, permanenceStart: true}, shown)) {
                 shown.add(notice.key.slice('permanence:'.length));
                 saveShown(shown);
+                // Ne pas déranger: the reminder is skipped, not kept for later
+                if (isDoNotDisturb(userId)) continue;
                 if (prefs.current.permanenceStart) void notify.current(notice);
                 playEvent('permanenceStart');
             }

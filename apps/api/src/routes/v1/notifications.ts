@@ -12,6 +12,16 @@ export interface NotificationPreferences {
     permanenceStart: boolean;
     /** Minutes before a permanence starts */
     permanenceLead: number;
+    /** An écoute of mine still waiting for its transmission, a while after it ended */
+    transmissionReminder: boolean;
+    /** A permanence in the coming days with unfilled roles, for those who open permanences */
+    planningGaps: boolean;
+    /** A manager on a permanence calls for reinforcement */
+    reinforcementCalls: boolean;
+    /** Reinforcement calls paused until then (time off); null when not paused */
+    reinforcementPausedUntil: Date | null;
+    /** A direct message from another member */
+    directMessage: boolean;
 }
 
 export const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -20,6 +30,11 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
     ticketOpened: true,
     permanenceStart: true,
     permanenceLead: 15,
+    transmissionReminder: true,
+    planningGaps: true,
+    reinforcementCalls: true,
+    reinforcementPausedUntil: null,
+    directMessage: true,
 };
 
 export interface UpcomingPermanence {
@@ -39,6 +54,8 @@ export interface NotificationsRouteDeps {
     saveDevice?: (userId: string, token: string, platform: string) => Promise<void>;
     /** Only this volunteer's own phone */
     removeDevice?: (userId: string, token: string) => Promise<void>;
+    /** The desktop app says it is open (the phone then stays quiet about what it shows) */
+    desktopSeen?: (userId: string, at: Date) => Promise<void>;
 }
 
 const preferenceFields = {
@@ -47,6 +64,11 @@ const preferenceFields = {
     ticketOpened: true,
     permanenceStart: true,
     permanenceLead: true,
+    transmissionReminder: true,
+    planningGaps: true,
+    reinforcementCalls: true,
+    reinforcementPausedUntil: true,
+    directMessage: true,
 } as const;
 
 const defaultDeps: NotificationsRouteDeps = {
@@ -78,7 +100,17 @@ const defaultDeps: NotificationsRouteDeps = {
     removeDevice: async (userId, token) => {
         await prisma.pushDevice.deleteMany({where: {userId, token}});
     },
+    desktopSeen: async (userId, at) => {
+        await prisma.notificationPreference.upsert({
+            where: {userId},
+            create: {...DEFAULT_PREFERENCES, userId, desktopSeenAt: at},
+            update: {desktopSeenAt: at},
+        });
+    },
 };
+
+/** The longest pause of reinforcement calls. */
+const MAX_PAUSE_MS = 366 * 24 * 60 * 60 * 1000;
 
 // The lead times the settings offer
 const LEADS = [0, 5, 10, 15, 30, 60] as const;
@@ -89,6 +121,14 @@ const preferencesSchema = z.object({
     ticketOpened: z.boolean(),
     permanenceStart: z.boolean(),
     permanenceLead: z.number().int().refine(n => (LEADS as readonly number[]).includes(n), 'unsupported lead time'),
+    transmissionReminder: z.boolean(),
+    planningGaps: z.boolean(),
+    reinforcementCalls: z.boolean(),
+    directMessage: z.boolean(),
+    // A pause ends in the future, within a year; null resumes the calls
+    reinforcementPausedUntil: z.string().datetime({offset: true}).nullable()
+        .transform(v => (v === null ? null : new Date(v)))
+        .refine(d => d === null || (d.getTime() > Date.now() && d.getTime() < Date.now() + MAX_PAUSE_MS), 'pause out of range'),
 }).partial().strict();
 
 /** An Expo push token, as the mobile app gets it. */
@@ -136,6 +176,15 @@ export async function registerNotificationsRoutes(app: FastifyInstance, deps: No
         const parsed = deviceSchema.pick({token: true}).safeParse(req.body ?? {});
         if (!parsed.success) return reply.status(400).send({success: false, error: 'invalid_device'});
         await (deps.removeDevice ?? defaultDeps.removeDevice!)(userId, parsed.data.token);
+        return reply.send({success: true});
+    });
+
+    // POST /v1/notifications/desktop-heartbeat: the desktop app, every minute while it is open.
+    // For a few minutes after, the phone is not pushed what the desktop app shows itself.
+    app.post('/v1/notifications/desktop-heartbeat', async (req, reply) => {
+        const userId = await deps.authenticate(req);
+        if (!userId) return reply.status(401).send('unauthorized');
+        await (deps.desktopSeen ?? defaultDeps.desktopSeen!)(userId, new Date());
         return reply.send({success: true});
     });
 

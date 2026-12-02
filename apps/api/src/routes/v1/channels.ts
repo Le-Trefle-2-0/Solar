@@ -8,6 +8,7 @@ import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {canReadChannel, describeChannel, findTicketAccess, isPermanenceChannel, type TicketAccessRow} from '../../lib/channelAccess.js';
 import {channelMembers} from '../../lib/channelMembers.js';
+import {findDirectParticipants, isDirectChannel, otherParticipant} from '../../lib/directMessages.js';
 
 async function canReadTicketsAll(userId: string): Promise<boolean> {
     const perms = await getUserPermissions(userId);
@@ -93,6 +94,12 @@ export async function registerChannelsRoutes(app: FastifyInstance, deps: Channel
 
         const channel = await deps.findChannel(id);
         if (!channel) return reply.status(404).send({error: 'not_found'});
+        // A direct conversation is named after the other member, for each of the two
+        if (isDirectChannel(id)) {
+            const otherId = otherParticipant(await findDirectParticipants(id), userId);
+            const other = otherId ? await prisma.user.findUnique({where: {id: otherId}, select: {name: true, displayUsername: true}}) : null;
+            return {...channel, name: other?.displayUsername || other?.name || 'Message privé'};
+        }
         return channel;
     });
 

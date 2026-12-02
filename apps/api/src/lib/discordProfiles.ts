@@ -15,8 +15,8 @@ export const DISCORD_ID = /^\d{15,22}$/;
 const MAX_AVATAR_BYTES = 1024 * 1024;
 const AVATAR_TYPES = new Set(['image/png', 'image/gif', 'image/webp', 'image/jpeg']);
 
-export type DiscordUser = {id: string; username: string; global_name?: string | null; avatar?: string | null};
-export type DiscordMember = {nick?: string | null; avatar?: string | null; user?: DiscordUser};
+export type DiscordUser = {id: string; username: string; global_name?: string | null; avatar?: string | null; banner?: string | null};
+export type DiscordMember = {nick?: string | null; avatar?: string | null; banner?: string | null; user?: DiscordUser};
 
 export type DiscordProfile = {
     displayName: string;
@@ -45,6 +45,16 @@ export function avatarOf(user: DiscordUser, guildId: string | null, member?: Dis
     if (user.avatar) return {url: `${CDN}/avatars/${user.id}/${user.avatar}.${ext(user.avatar)}?size=256`, hash: `user:${user.avatar}`};
     const index = Number((BigInt(user.id) >> 22n) % 6n);
     return {url: `${CDN}/embed/avatars/${index}.png`, hash: `default:${index}`};
+}
+
+/** Server banner, then account banner; none if neither is set. */
+export function bannerOf(user: DiscordUser, guildId: string | null, member?: DiscordMember | null): {url: string; hash: string} | null {
+    const ext = (hash: string) => (hash.startsWith('a_') ? 'gif' : 'png');
+    if (member?.banner && guildId) {
+        return {url: `${CDN}/guilds/${guildId}/users/${user.id}/banners/${member.banner}.${ext(member.banner)}?size=600`, hash: `guild:${member.banner}`};
+    }
+    if (user.banner) return {url: `${CDN}/banners/${user.id}/${user.banner}.${ext(user.banner)}?size=600`, hash: `user:${user.banner}`};
+    return null;
 }
 
 export interface DiscordDeps {
@@ -97,14 +107,40 @@ export async function fetchDiscordProfile(discordId: string, given?: DiscordDeps
     return {displayName: displayNameOf(user, member), avatarUrl: avatar.url, avatarHash: avatar.hash};
 }
 
-/** The avatar as a data URL, like photos set by hand. Only images from Discord's CDN, at most 1 MB. */
-export async function downloadAvatar(url: string, deps: Pick<DiscordDeps, 'fetch'> = {fetch}): Promise<string> {
+/**
+ * A member's full Discord profile (pseudo, photo, banner). The banner is only on the account
+ * itself (GET /users), not in the server member: both are read.
+ */
+export async function fetchDiscordFullProfile(discordId: string, given?: DiscordDeps): Promise<DiscordProfile & {banner: {url: string; hash: string} | null}> {
+    const deps = given ?? await defaultDiscordDeps();
+    if (!deps.token) throw new DiscordProfileError('no_token', "Le bot Discord n'est pas configuré (Paramètres > Bot Discord)");
+    if (!DISCORD_ID.test(discordId)) throw new DiscordProfileError('not_found', 'Identifiant Discord invalide');
+
+    const member = deps.guildId ? await discordGet<DiscordMember>(deps, `/guilds/${deps.guildId}/members/${discordId}`) : null;
+    const user = await discordGet<DiscordUser>(deps, `/users/${discordId}`);
+    if (!user) throw new DiscordProfileError('not_found', 'Aucun compte Discord avec cet identifiant');
+
+    // Still images, small: a member's photo is sent with each of their messages, an animated
+    // 256px GIF weighed up to a megabyte
+    const still = (url: string, size: number) => url.replace(/\.(gif|png)\?size=\d+$/,`.webp?size=${size}`);
+    const avatar = avatarOf(user, deps.guildId, member);
+    const banner = bannerOf(user, deps.guildId, member);
+    return {
+        displayName: displayNameOf(user, member),
+        avatarUrl: still(avatar.url, 128),
+        avatarHash: avatar.hash,
+        banner: banner ? {...banner, url: still(banner.url, 600)} : null,
+    };
+}
+
+/** The avatar as a data URL, like photos set by hand. Only images from Discord's CDN, at most 1 MB (banners: 3 MB). */
+export async function downloadAvatar(url: string, deps: Pick<DiscordDeps, 'fetch'> = {fetch}, maxBytes = MAX_AVATAR_BYTES): Promise<string> {
     if (!url.startsWith(`${CDN}/`)) throw new DiscordProfileError('unavailable', 'Adresse de photo inattendue');
     const res = await deps.fetch(url, {signal: AbortSignal.timeout(15_000)});
     const type = (res.headers.get('content-type') || '').split(';')[0].trim();
     if (!res.ok || !AVATAR_TYPES.has(type)) throw new DiscordProfileError('unavailable', 'Photo Discord indisponible');
     const bytes = Buffer.from(await res.arrayBuffer());
-    if (bytes.length > MAX_AVATAR_BYTES) throw new DiscordProfileError('unavailable', 'Photo Discord trop lourde');
+    if (bytes.length > maxBytes) throw new DiscordProfileError('unavailable', 'Photo Discord trop lourde');
     return `data:${type};base64,${bytes.toString('base64')}`;
 }
 

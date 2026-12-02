@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton, TextButton } from '@/components/button';
+import { ReinforcementButton } from '@/components/reinforcement-button';
 import { colors } from '@/constants/colors';
 import { api, ApiError } from '@/lib/api';
 import { useEcoutes } from '@/lib/ecoutes';
@@ -19,7 +20,7 @@ const LEAVE_ERRORS: Record<string, string> = {
  * Managers also see who is there.
  */
 export function PresenceCard() {
-  const { presence, refresh } = useEcoutes();
+  const { presence, waiting, refresh } = useEcoutes();
   const [busy, setBusy] = useState(false);
 
   if (!presence) return null;
@@ -65,6 +66,8 @@ export function PresenceCard() {
           {team.expected.length > 0 ? ` · ${team.expected.length} attendu${team.expected.length > 1 ? 's' : ''}` : ''}
         </Text>
       )}
+      {/* Managers with nobody free: call for reinforcement */}
+      {team && available === 0 && <ReinforcementButton waiting={waiting.length} available={available} />}
 
       {me.present ? (
         <View style={styles.actions}>

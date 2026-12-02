@@ -5,8 +5,10 @@ import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, View 
 import { PrimaryButton } from '@/components/button';
 import { EmptyState, Row, Section } from '@/components/grouped';
 import { colors } from '@/constants/colors';
+import { readable } from '@/lib/layout';
 import { api, ApiError } from '@/lib/api';
 import { formatShortDay } from '@/lib/format';
+import { useProtectedScreen } from '@/lib/protect-screen';
 
 /** GET /v1/tickets/:channelId/info */
 interface TicketInfo {
@@ -24,6 +26,7 @@ interface TicketInfo {
  * their Discord id (the reason is written in the transcript, which the person never sees).
  */
 export function EcouteInfo({ channelId }: { channelId: string }) {
+  useProtectedScreen(`info:${channelId}`);
   const [info, setInfo] = useState<TicketInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
@@ -74,7 +77,7 @@ export function EcouteInfo({ channelId }: { channelId: string }) {
   if (!info) return <View style={styles.loading}><ActivityIndicator /></View>;
 
   return (
-    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
+    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={[styles.content, readable]}>
       <Section footer="À indiquer dans un signalement : il identifie la personne sans révéler qui elle est.">
         <Row title="Numéro d’anonymat" detail={info.anonymityNumber} />
         <Row title="Origine" detail={info.source === 'web' ? 'Site' : 'Discord'} />

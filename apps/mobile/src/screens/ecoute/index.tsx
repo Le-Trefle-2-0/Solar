@@ -11,8 +11,10 @@ import { Conversation } from '@/components/conversation';
 import { colors } from '@/constants/colors';
 import { api } from '@/lib/api';
 import { useEcoutes } from '@/lib/ecoutes';
+import { useProtectedScreen } from '@/lib/protect-screen';
 import { ecouteTitle } from '@/lib/format';
 import { useSession } from '@/lib/session';
+import { useViewingChannel } from '@/lib/sound-cues';
 import { useCall } from '@/lib/voice/call';
 
 const STATUS: Record<string, string> = {
@@ -22,8 +24,15 @@ const STATUS: Record<string, string> = {
   commented: 'Archivée',
 };
 
-export function Ecoute({ channelId }: { channelId: string }) {
+/**
+ * An écoute's conversation. Full screen on a phone; on a large screen it can also sit beside the
+ * list (`onClose`: then it draws its own title bar, and closing goes back to the list's placeholder).
+ */
+export function Ecoute({ channelId, onClose }: { channelId: string; onClose?: () => void }) {
+  useProtectedScreen(`ecoute:${channelId}`);
   const router = useRouter();
+  const embedded = !!onClose;
+  useViewingChannel(channelId);
   const headerHeight = useHeaderHeight();
   const { me, can } = useSession();
   const { byChannel, refresh } = useEcoutes();
@@ -125,7 +134,8 @@ export function Ecoute({ channelId }: { channelId: string }) {
       });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       await refresh();
-      router.back();
+      if (onClose) onClose();
+      else router.back();
     } catch {
       Alert.alert("Impossible de fermer l'écoute", 'Réessayez dans un instant.');
     }
@@ -168,68 +178,79 @@ export function Ecoute({ channelId }: { channelId: string }) {
               ? 'Cette écoute est suivie par un·e autre bénévole.'
               : "Votre rôle ne permet pas d'écrire dans les écoutes.";
 
+  const titleView = (leading: boolean) => (
+    <View style={styles.headerTitle} accessible accessibilityRole="header">
+      <Text style={styles.headerTitleText} numberOfLines={1}>{ticket ? ecouteTitle(ticket.id) : 'Écoute'}</Text>
+      {ticket && (
+        <Text style={styles.headerSubtitle} numberOfLines={1}>
+          {STATUS[ticket.statusName] ?? ticket.statusLabel ?? ticket.statusName}
+          {ticket.source === 'discord' ? ' · Discord' : ' · Site'}
+        </Text>
+      )}
+    </View>
+  );
+
+  const actionsView = (
+    <View style={styles.headerActions}>
+      {mayInfo && (
+        <Pressable
+          onPress={() => router.push({ pathname: '/infos/[channelId]', params: { channelId } })}
+          accessibilityRole="button"
+          accessibilityLabel="Informations de l'écoute"
+          style={styles.headerButton}>
+          <SymbolView name={{ ios: 'info.circle', android: 'info' }} size={22} tintColor={colors.label} />
+        </Pressable>
+      )}
+      {mayCall && !inCall && !ticket?.voice && (
+        <Pressable onPress={confirmCall} accessibilityRole="button" accessibilityLabel="Appeler la personne" style={styles.headerButton}>
+          <SymbolView name={{ ios: 'phone', android: 'call' }} size={22} tintColor={colors.label} />
+        </Pressable>
+      )}
+      {mayAssign && (
+        <Pressable
+          onPress={() => router.push({ pathname: '/attribuer/[channelId]', params: { channelId } })}
+          accessibilityRole="button"
+          accessibilityLabel="Attribuer l'écoute"
+          style={styles.headerButton}>
+          <SymbolView name={{ ios: 'person.badge.plus', android: 'person_add' }} size={22} tintColor={colors.label} />
+        </Pressable>
+      )}
+      {mayArchive && (
+        <Pressable onPress={confirmArchive} accessibilityRole="button" accessibilityLabel="Fermer sans attribution" style={styles.headerButton}>
+          <SymbolView name={{ ios: 'xmark.circle', android: 'cancel' }} size={22} tintColor={colors.label} />
+        </Pressable>
+      )}
+      {mayReport && (
+        <Pressable onPress={openTransmission} accessibilityRole="button" accessibilityLabel="Rédiger la transmission" style={styles.headerButton}>
+          <SymbolView name={{ ios: 'square.and.pencil', android: 'edit_note' }} size={22} tintColor={colors.label} />
+        </Pressable>
+      )}
+      {mayClose && (
+        <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Terminer l'écoute" style={styles.headerButton}>
+          <SymbolView name={{ ios: 'checkmark.circle', android: 'task_alt' }} size={22} tintColor={colors.label} />
+        </Pressable>
+      )}
+    </View>
+  );
+
   return (
     // The iOS 26 navigation bar is transparent and floats over the content: the screen starts below it
     <View style={[styles.screen, { paddingTop: headerHeight }]}>
-      <Stack.Screen
-        options={{
-          title: ticket ? ecouteTitle(ticket.id) : 'Écoute',
-          // Title and status, like a conversation's name and details in Messages
-          headerTitle: () => (
-            <View style={styles.headerTitle} accessible accessibilityRole="header">
-              <Text style={styles.headerTitleText} numberOfLines={1}>{ticket ? ecouteTitle(ticket.id) : 'Écoute'}</Text>
-              {ticket && (
-                <Text style={styles.headerSubtitle} numberOfLines={1}>
-                  {STATUS[ticket.statusName] ?? ticket.statusLabel ?? ticket.statusName}
-                  {ticket.source === 'discord' ? ' · Discord' : ' · Site'}
-                </Text>
-              )}
-            </View>
-          ),
-          headerRight: () => (
-            <View style={styles.headerActions}>
-              {mayInfo && (
-                <Pressable
-                  onPress={() => router.push({ pathname: '/infos/[channelId]', params: { channelId } })}
-                  accessibilityRole="button"
-                  accessibilityLabel="Informations de l'écoute"
-                  style={styles.headerButton}>
-                  <SymbolView name={{ ios: 'info.circle', android: 'info' }} size={22} tintColor={colors.label} />
-                </Pressable>
-              )}
-              {mayCall && !inCall && !ticket?.voice && (
-                <Pressable onPress={confirmCall} accessibilityRole="button" accessibilityLabel="Appeler la personne" style={styles.headerButton}>
-                  <SymbolView name={{ ios: 'phone', android: 'call' }} size={22} tintColor={colors.label} />
-                </Pressable>
-              )}
-              {mayAssign && (
-                <Pressable
-                  onPress={() => router.push({ pathname: '/attribuer/[channelId]', params: { channelId } })}
-                  accessibilityRole="button"
-                  accessibilityLabel="Attribuer l'écoute"
-                  style={styles.headerButton}>
-                  <SymbolView name={{ ios: 'person.badge.plus', android: 'person_add' }} size={22} tintColor={colors.label} />
-                </Pressable>
-              )}
-              {mayArchive && (
-                <Pressable onPress={confirmArchive} accessibilityRole="button" accessibilityLabel="Fermer sans attribution" style={styles.headerButton}>
-                  <SymbolView name={{ ios: 'xmark.circle', android: 'cancel' }} size={22} tintColor={colors.label} />
-                </Pressable>
-              )}
-              {mayReport && (
-                <Pressable onPress={openTransmission} accessibilityRole="button" accessibilityLabel="Rédiger la transmission" style={styles.headerButton}>
-                  <SymbolView name={{ ios: 'square.and.pencil', android: 'edit_note' }} size={22} tintColor={colors.label} />
-                </Pressable>
-              )}
-              {mayClose && (
-                <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Terminer l'écoute" style={styles.headerButton}>
-                  <SymbolView name={{ ios: 'checkmark.circle', android: 'task_alt' }} size={22} tintColor={colors.label} />
-                </Pressable>
-              )}
-            </View>
-          ),
-        }}
-      />
+      {embedded ? (
+        <View style={styles.paneHeader}>
+          {titleView(true)}
+          {actionsView}
+        </View>
+      ) : (
+        <Stack.Screen
+          options={{
+            title: ticket ? ecouteTitle(ticket.id) : 'Écoute',
+            // Title and status, like a conversation's name and details in Messages
+            headerTitle: () => titleView(false),
+            headerRight: () => actionsView,
+          }}
+        />
+      )}
 
       <Conversation
         channelId={channelId}
@@ -237,6 +258,7 @@ export function Ecoute({ channelId }: { channelId: string }) {
         footer={footer}
         quickReplies
         banner={callBanner}
+        aboveTabBar={embedded}
       />
     </View>
   );
@@ -264,6 +286,23 @@ const styles = StyleSheet.create({
   headerTitle: {
     alignItems: 'center',
     maxWidth: 220,
+  },
+  headerTitleLeading: {
+    alignItems: 'flex-start',
+    maxWidth: undefined,
+    flexShrink: 1,
+  },
+  // Beside the list, on a large screen: its own title bar, like the navigation bar it replaces
+  paneHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 52,
+    paddingLeft: 20,
+    paddingRight: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.separator,
   },
   headerTitleText: {
     fontSize: 17,

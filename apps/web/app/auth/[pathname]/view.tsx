@@ -10,7 +10,9 @@ import {toast} from "sonner";
 import {useRouter} from "next/navigation";
 import {Fingerprint, Key, Loader2, ShieldCheck} from "lucide-react";
 import Link from "next/link";
+import Image from "next/image";
 import {InputOTP, InputOTPGroup, InputOTPSlot} from "@/components/ui/input-otp";
+import {DiscordWelcome} from "@/components/auth/discord-welcome";
 
 export function AuthView({pathname}: { pathname: string }) {
     const isSignUp = pathname === "sign-up";
@@ -29,6 +31,22 @@ export function AuthView({pathname}: { pathname: string }) {
     });
 
     useEffect(() => {
+        // Discord sends the browser back to the configured address (NEXT_PUBLIC_APP_URL), and the
+        // sign-in's state cookie only exists on the address it began on: opened elsewhere (a LAN IP,
+        // 127.0.0.1, an older invitation link), the page first moves there, link and token kept
+        const configured = process.env.NEXT_PUBLIC_APP_URL;
+        if (configured) {
+            try {
+                const target = new URL(configured);
+                if (target.origin !== window.location.origin) {
+                    window.location.replace(target.origin + window.location.pathname + window.location.search + window.location.hash);
+                    return;
+                }
+            } catch {
+                // An unreadable address: stay here
+            }
+        }
+
         // Capture token from URL if on reset-password
         if (pathname === "reset-password") {
             const urlParams = new URLSearchParams(window.location.search);
@@ -266,6 +284,8 @@ export function AuthView({pathname}: { pathname: string }) {
     return (
         <main className="flex grow flex-col items-center justify-center p-4 w-full">
             <div className="w-full max-w-[400px]">
+                <Image src="/solar/solar-logo-signature-couleur.svg" alt="Solar, un outil du Trèfle 2.0"
+                       width={915} height={462} priority className="mx-auto mb-6 h-auto w-48"/>
                 <Card>
                     <CardHeader>
                         <CardTitle>{cardTitle}</CardTitle>
@@ -349,6 +369,8 @@ export function AuthView({pathname}: { pathname: string }) {
                             </form>
                         ) : (
                             <>
+                                {/* A first invitation: Discord offered instead of a password */}
+                                {pathname === "reset-password" && token && <DiscordWelcome token={token}/>}
                                 <form
                                     onSubmit={isSignUp ? handleSignUp : (pathname === "forgot-password" ? handleForgotPassword : (pathname === "reset-password" ? handleResetPassword : handleSignIn))}
                                     className="space-y-4">

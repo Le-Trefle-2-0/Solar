@@ -29,6 +29,9 @@ import Image from "next/image";
 import {toast} from "sonner";
 import {useSocket} from "@/context/Socket";
 import {cn} from "@/lib/utils";
+import {MemberProfileCard} from "@/components/member-profile-card";
+import {MENTION_SPLIT, MENTION_TOKEN, MentionContext, MentionPill} from "@/components/mentions";
+import {mentionsToText} from "@/lib/mentions";
 import {
     ContextMenu,
     ContextMenuContent,
@@ -48,6 +51,10 @@ export function Message(props: {
     profilePicture: string,
     authorRole: string,
     authorName: string,
+    /** The author's account: their name and photo then open their profile card (not for visitors nor the bot) */
+    authorId?: string,
+    /** Their highest coloured role's colour, for their name */
+    authorColor?: string,
     content: string,
     userID: string,
     id: number,
@@ -71,6 +78,8 @@ export function Message(props: {
         profilePicture,
         authorRole,
         authorName,
+        authorId,
+        authorColor,
         content,
         userID,
         id,
@@ -83,40 +92,17 @@ export function Message(props: {
         undelivered,
         readOnly,
     } = props;
+    const {names: mentionNames, me} = React.useContext(MentionContext);
+    /** This message mentions the reader: it stands out, as on Discord */
+    const mentionsMe = !!me && content.includes(`<@${me}>`);
+    // Members only: visitors (no role) and the bot have no profile
+    const withProfile = (node: React.ReactNode) => authorId && authorRole && authorRole !== 'bot' && authorRole !== 'discord'
+        ? <MemberProfileCard userId={authorId} name={authorName} image={profilePicture} side="right">{node}</MemberProfileCard>
+        : node;
     const {socket} = useSocket();
 
-    const mediaTenorGifRegex = /^https:\/\/media\.tenor\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.gif$/;
-    const tenorViewRegex = /^https:\/\/tenor\.com\/view\/[A-Za-z0-9_-]+-gif-(\d+)$/;
-
-    const [resolvedTenorGif, setResolvedTenorGif] = useState<string | null>(null);
-    const [loadingTenorGif, setLoadingTenorGif] = useState(false);
-
-    useEffect(() => {
-        const match = content.match(tenorViewRegex);
-        if (match) {
-            const id = match[1];
-            const fetchTenorGif = async () => {
-                try {
-                    const res = await fetch(`https://tenor.googleapis.com/v2/posts?ids=${id}&key=${process.env.NEXT_PUBLIC_TENOR_KEY}`);
-                    const data = await res.json();
-                    // The actual structure might differ: adjust if needed
-                    const mediaUrl = data?.results?.[0]?.media_formats?.gif?.url
-                        || data?.results?.[0]?.media_formats?.mediumgif?.url;
-                    if (mediaUrl) {
-                        setResolvedTenorGif(mediaUrl);
-                    } else {
-                        setResolvedTenorGif(null);
-                    }
-                } catch (error) {
-                    console.error("Failed to fetch Tenor GIF:", error);
-                    setResolvedTenorGif(null);
-                }
-            };
-            fetchTenorGif();
-        } else {
-            setResolvedTenorGif(null);
-        }
-    }, [content]);
+    // A GIF sent from the picker (KLIPY), or one sent earlier from Tenor (its images are still served)
+    const gifRegex = /^https:\/\/(?:static[0-9]?\.klipy\.com\/[A-Za-z0-9_\/.-]+\.(?:gif|webp)|media\.tenor\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.gif)$/;
 
 
     const urlRegex = /(https?:\/\/[^\s]+)/g;
@@ -240,10 +226,13 @@ export function Message(props: {
             data-slot="message"
             data-last-in-block={isLastInBlock ? "" : undefined}
             className={cn(
-                "relative group w-full flex flex-row gap-2 transition-colors duration-200 rounded-lg px-2",
+                // Same room above and below the text, so a highlighted one-line message is not flush at the bottom
+                "relative group w-full flex flex-row gap-2 transition-colors duration-200 rounded-lg px-2 py-1",
                 isLastInBlock ? 'mb-6' : 'mb-1',
                 "hover:bg-neutral-200 dark:hover:bg-neutral-800",
-                replyTargetId === id ? 'ring-2 ring-blue-400 bg-blue-50/50' : ''
+                replyTargetId === id ? 'ring-2 ring-blue-400 bg-blue-50/50' : '',
+                // Mentions me: a band on the side, as on Discord
+                mentionsMe && 'bg-amber-50 dark:bg-amber-300/[0.07] border-l-2 border-amber-400/80 rounded-l-none hover:bg-amber-100/70 dark:hover:bg-amber-300/10'
             )}
         >
             <div
@@ -328,14 +317,16 @@ export function Message(props: {
                     </>
                 )}
             </div>
-            <div data-slot="message-gutter" className="w-12 flex-shrink-0 flex flex-col items-center justify-start pt-2">
+            <div data-slot="message-gutter" className="w-12 flex-shrink-0 flex flex-col items-center justify-start pt-1">
                 {showAuthorInfo ? (
-                    <Avatar className="h-10 w-10 rounded-xl border">
-                        <AvatarImage src={profilePicture || ""} alt={authorName}/>
-                        <AvatarFallback className="rounded-xl bg-primary text-primary-foreground font-bold">
-                            {authorName?.slice(0, 2).toUpperCase() || "US"}
-                        </AvatarFallback>
-                    </Avatar>
+                    withProfile(
+                        <Avatar className="h-10 w-10 rounded-xl border">
+                            <AvatarImage src={profilePicture || ""} alt={authorName}/>
+                            <AvatarFallback className="rounded-xl bg-primary text-primary-foreground font-bold">
+                                {authorName?.slice(0, 2).toUpperCase() || "US"}
+                            </AvatarFallback>
+                        </Avatar>
+                    )
                 ) : (
                     <span className="hidden group-hover:block group-focus-within:block text-xs text-muted-foreground">
                 {dateObj.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'})}
@@ -363,7 +354,10 @@ export function Message(props: {
                         </Avatar>
                         <span className="font-medium text-foreground/80">{replyOf.authorName}</span>
                         <span
-                            className="truncate">{replyOf.content.length > 60 ? `${replyOf.content.slice(0, 60)}…` : replyOf.content}</span>
+                            className="truncate">{(() => {
+                            const text = mentionsToText(replyOf.content, mentionNames);
+                            return text.length > 60 ? `${text.slice(0, 60)}…` : text;
+                        })()}</span>
                     </button>
                 )}
                 {showAuthorInfo && (
@@ -375,7 +369,11 @@ export function Message(props: {
                             : 'font-semibold text-sm text-foreground flex flex-row gap-3'
                     }
                 >
-                  {authorName}
+                  {withProfile(<span className="hover:underline" style={authorColor ? {color: authorColor} : undefined}>{authorName}</span>)}
+                    {/* Written on Discord (volunteers' chat bridge) by someone without a Solar account */}
+                    {authorRole === 'discord' && (
+                        <Badge variant="secondary" className="bg-[#5865F2]/15 text-[#4752c4] dark:text-[#aab1ff]">Discord</Badge>
+                    )}
                     {authorRole === 'bot' &&
                         <Badge
                             variant="secondary"
@@ -422,9 +420,9 @@ export function Message(props: {
                     </div>
                 ) : (
                     <div className="text-base font-normal text-foreground whitespace-pre-wrap break-words max-w-full">
-                        {mediaTenorGifRegex.test(content) || resolvedTenorGif ? (
+                        {gifRegex.test(content) ? (
                             <Image
-                                src={resolvedTenorGif || content}
+                                src={content}
                                 alt="GIF"
                                 height={256}
                                 width={256}
@@ -432,7 +430,11 @@ export function Message(props: {
                                 className="rounded-xl p-2"
                             />
                         ) : (
-                            content.split(/(https?:\/\/[^\s]+)/g).map((part, i) => {
+                            // Mentions first ("<@id>" as "@Name"), then links and emphasis in the rest
+                            content.split(MENTION_SPLIT).flatMap((segment, k) => MENTION_TOKEN.test(segment)
+                                ? [<MentionPill key={`mention-${k}`} id={segment.match(MENTION_TOKEN)![1]}/>]
+                                : segment.split(/(https?:\/\/[^\s]+)/g).map((part, j) => {
+                                const i = k * 1000 + j;
                                 if (/https?:\/\/[^\s]+/.test(part)) {
                                     return (
                                         <a
@@ -472,7 +474,7 @@ export function Message(props: {
                                     }
                                     return <React.Fragment key={i}>{elements}</React.Fragment>;
                                 }
-                            })
+                            }))
                         )}
                         {wasEdited ? (
                             <span className="ml-2 text-xs text-muted-foreground italic">Modifié</span>) : null}

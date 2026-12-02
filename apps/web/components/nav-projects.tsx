@@ -6,6 +6,16 @@ import {SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem,} from "@/
 import {usePathname} from "next/navigation";
 import {cn} from "@/lib/utils";
 
+/** The number of unread mentions, at the end of the row (9+ beyond). */
+export function MentionBadge({count, className}: {count: number; className?: string}) {
+    return (
+        <span aria-hidden
+              className={cn("ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold leading-none text-white", className)}>
+            {count > 9 ? "9+" : count}
+        </span>
+    );
+}
+
 export function NavProjects({
                                 projects,
                             }: {
@@ -18,6 +28,8 @@ export function NavProjects({
         /** Status read out after the name and shown on hover (tickets). */
         status?: string
         hasNotification?: boolean
+        /** Unread mentions of the member: their number replaces the dot */
+        mentionCount?: number
         /** A voice call is going on (green dot). */
         live?: boolean
     }[]
@@ -28,7 +40,8 @@ export function NavProjects({
         <SidebarGroup className="group-data-[collapsible=icon]:hidden">
             <SidebarMenu>
                 {projects.map((item) => {
-                    const isActive = pathname === item.url || (item.url !== '/app' && pathname.startsWith(item.url));
+                    // The page itself or one below it, by whole segments: /app/benevoles is not under /app/be
+                    const isActive = pathname === item.url || (item.url !== '/app' && pathname.startsWith(`${item.url}/`));
                     return (
                         <SidebarMenuItem key={item.name}>
                             <SidebarMenuButton asChild isActive={isActive}>
@@ -42,7 +55,7 @@ export function NavProjects({
                                     )}
                                     <span className="relative shrink-0">
                                         <item.icon className={cn("size-4 shrink-0", item.iconClassName)} aria-hidden/>
-                                        {item.hasNotification && (
+                                        {!item.mentionCount && item.hasNotification && (
                                             <span aria-hidden className="absolute -top-1 -right-1 flex h-2 w-2 rounded-full bg-red-500 motion-safe:animate-pulse"/>
                                         )}
                                         {item.live && (
@@ -51,8 +64,11 @@ export function NavProjects({
                                         )}
                                     </span>
                                     <span className="truncate">{item.name}</span>
+                                    {item.mentionCount ? <MentionBadge count={item.mentionCount}/> : null}
                                     {item.status && <span className="sr-only">, {item.status}</span>}
-                                    {item.hasNotification && <span className="sr-only">, nouveaux messages</span>}
+                                    {item.mentionCount
+                                        ? <span className="sr-only">, {item.mentionCount} mention{item.mentionCount > 1 ? "s" : ""}</span>
+                                        : item.hasNotification && <span className="sr-only">, nouveaux messages</span>}
                                     {item.live && <span className="sr-only">, appel en cours</span>}
                                 </Link>
                             </SidebarMenuButton>

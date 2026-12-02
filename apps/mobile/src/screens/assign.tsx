@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from 'react-na
 
 import { EmptyState, Row, Section } from '@/components/grouped';
 import { colors } from '@/constants/colors';
+import { readable } from '@/lib/layout';
 import { api, ApiError } from '@/lib/api';
 import { useEcoutes } from '@/lib/ecoutes';
 import { ecouteTitle } from '@/lib/format';
@@ -49,7 +50,7 @@ export function Assign({ channelId }: { channelId: string }) {
   };
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView contentInsetAdjustmentBehavior="automatic" style={styles.screen} contentContainerStyle={[styles.content, readable]}>
       {error ? (
         <EmptyState title="Erreur" message={error} />
       ) : people === null ? (

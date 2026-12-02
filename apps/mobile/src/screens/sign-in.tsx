@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 
 import { PrimaryButton, TextButton } from '@/components/button';
 import { colors } from '@/constants/colors';
@@ -29,6 +29,7 @@ function message(error: { code?: string; message?: string; status?: number } | n
 
 export function SignIn() {
   const { accessError, signOut } = useSession();
+  const scheme = useColorScheme();
   const [step, setStep] = useState<Step>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -46,6 +47,25 @@ export function SignIn() {
     if (data && 'twoFactorRedirect' in data && data.twoFactorRedirect) {
       setCode('');
       setStep('totp');
+    }
+  };
+
+  /**
+   * Discord, as on the website: only an account already linked to Discord (Paramètres > Comptes
+   * associés), or one welcomed with Discord. The browser sheet comes back to the app (solar://).
+   */
+  const signInWithDiscord = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: failure } = await authClient.signIn.social({ provider: 'discord', callbackURL: '/' });
+      if (failure) {
+        setError(failure.code === 'SIGNUP_DISABLED' || /sign ?up/i.test(failure.message ?? '')
+          ? "Ce compte Discord n'est lié à aucun compte Solar. Connectez-vous avec votre e-mail, puis associez Discord dans les paramètres du site."
+          : message(failure));
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -74,8 +94,16 @@ export function SignIn() {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Image source={require('@/assets/images/splash-icon.png')} style={styles.logo} contentFit="contain" accessibilityIgnoresInvertColors />
-        <Text style={styles.title} accessibilityRole="header">Solar</Text>
+        {/* Solar's logo (the app's, not the association's), in colour or negative with the theme */}
+        <Image
+          source={scheme === 'dark' ? require('@/assets/images/solar-logo-dark.png') : require('@/assets/images/solar-logo.png')}
+          style={styles.logo}
+          contentFit="contain"
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel="Solar"
+          accessibilityIgnoresInvertColors
+        />
         <Text style={styles.subtitle}>
           {step === 'credentials'
             ? 'Connectez-vous avec votre compte Le Trèfle 2.0.'
@@ -140,7 +168,18 @@ export function SignIn() {
         {error && <Text style={styles.error} accessibilityLiveRegion="polite" accessibilityRole="alert">{error}</Text>}
 
         {step === 'credentials' ? (
-          <PrimaryButton title="Se connecter" onPress={() => void signIn()} loading={busy} disabled={!email.trim() || !password} />
+          <>
+            <PrimaryButton title="Se connecter" onPress={() => void signIn()} loading={busy} disabled={!email.trim() || !password} />
+            <Text style={styles.or}>ou</Text>
+            <Pressable
+              onPress={() => void signInWithDiscord()}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel="Se connecter avec Discord"
+              style={({ pressed }) => [styles.discord, (pressed || busy) && { opacity: 0.7 }]}>
+              {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.discordTitle}>Se connecter avec Discord</Text>}
+            </Pressable>
+          </>
         ) : (
           <>
             <PrimaryButton title="Vérifier" onPress={() => void verify()} loading={busy} disabled={code.trim().length < (step === 'totp' ? 6 : 4)} />
@@ -187,10 +226,30 @@ const styles = StyleSheet.create({
     width: '100%',
     alignSelf: 'center',
   },
+  or: {
+    fontSize: 13,
+    color: colors.tertiaryLabel,
+    textAlign: 'center',
+  },
+  // Discord's own colour, as on the website's button
+  discord: {
+    minHeight: 50,
+    borderRadius: 12,
+    borderCurve: 'continuous',
+    backgroundColor: '#5865F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discordTitle: {
+    color: '#ffffff',
+    fontSize: 17,
+    fontWeight: '600',
+  },
   logo: {
-    width: 88,
-    height: 88,
+    width: 200,
+    height: 80,
     alignSelf: 'center',
+    marginBottom: 8,
   },
   title: {
     fontSize: 28,

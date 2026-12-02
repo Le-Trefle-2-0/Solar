@@ -3,6 +3,7 @@ import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
 import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {broadcast} from '../../lib/broadcast.js';
+import {callReinforcement, type ReinforcementResult} from '../../lib/push.js';
 import {canHandleTickets, JOIN_EARLY_MINUTES, pickCurrentPermanence, type PlanningEvent} from '../../lib/presence.js';
 
 /**
@@ -29,6 +30,10 @@ export interface PresenceDeps {
     /** Écoutes in progress or waiting for their transmission, of these volunteers. */
     openTicketsOf: (userIds: string[]) => Promise<OpenTicket[]>;
     notify: (event: string, data: unknown) => Promise<void>;
+    /** Pushes the call to volunteers (lib/push.ts); replaced in tests */
+    callReinforcement?: (event: {id: string; title: string}) => Promise<ReinforcementResult>;
+    /** The reinforcement calls made during this permanence: how many, and the latest */
+    reinforcementCalls?: (eventId: string) => Promise<{count: number; lastAt: Date | null}>;
 }
 
 export const presenceDefaultDeps: PresenceDeps = {
@@ -70,6 +75,15 @@ export const presenceDefaultDeps: PresenceDeps = {
         select: {id: true, channelId: true, assignedUserId: true, statusName: true},
     })) as OpenTicket[],
     notify: (event, data) => broadcast(null, event, data),
+    // Each call is recorded once (lib/push.ts, callReinforcement), keyed by permanence
+    reinforcementCalls: async (eventId) => {
+        const rows = await prisma.pushSentOnce.findMany({
+            where: {key: {startsWith: `reinforcement:${eventId}:`}},
+            orderBy: {sentAt: 'desc'},
+            select: {sentAt: true},
+        });
+        return {count: rows.length, lastAt: rows[0]?.sentAt ?? null};
+    },
 };
 
 const reference = (id: number) => String(id).padStart(5, '0');
@@ -104,15 +118,20 @@ export async function registerPresenceRoutes(app: FastifyInstance, deps: Presenc
             },
             me: {present: presentIds.includes(me.userId), canJoin, registered: registeredSet.has(me.userId)},
             team: null as unknown,
+            reinforcement: null as {count: number; lastAt: string | null} | null,
         };
         if (!hasPermission(me.permissions, 'tickets.attribute')) return reply.send(body);
 
         // Managers: who is there, free or in an écoute; who registered but has not arrived
         const expectedIds = registered.filter(id => !presentIds.includes(id));
-        const [users, tickets] = await Promise.all([
+        const [users, tickets, calls] = await Promise.all([
             deps.users([...new Set([...presentIds, ...expectedIds])]),
             deps.openTicketsOf(presentIds),
+            (deps.reinforcementCalls ?? presenceDefaultDeps.reinforcementCalls!)(permanence.id),
         ]);
+        // How often reinforcement was called during this permanence: the managers keep to their
+        // own rule of thumb (two a day), the app only shows it
+        body.reinforcement = {count: calls.count, lastAt: calls.lastAt?.toISOString() ?? null};
         const byId = new Map(users.map(u => [u.id, u]));
         body.team = {
             present: presences.flatMap(p => {
@@ -159,6 +178,23 @@ export async function registerPresenceRoutes(app: FastifyInstance, deps: Presenc
         await deps.join(permanence.id, me.userId);
         await deps.notify('presenceUpdate', {eventId: permanence.id});
         return reply.send({success: true});
+    });
+
+    // POST /v1/permanence/reinforcement: a manager short of volunteers calls for reinforcement.
+    // Every volunteer who may take écoutes and is not there yet is notified on their phone, unless
+    // they turned the calls off or paused them. Once every ten minutes per permanence.
+    app.post('/v1/permanence/reinforcement', async (req, reply) => {
+        const me = await actor(req, reply);
+        if (!me) return;
+        if (!hasPermission(me.permissions, 'tickets.attribute')) return reply.status(403).send({error: 'forbidden'});
+        const permanence = await deps.currentPermanence(new Date());
+        if (!permanence) return reply.status(409).send({error: 'no_permanence'});
+        const result = await (deps.callReinforcement ?? callReinforcement)(permanence);
+        if ('retryAt' in result) return reply.status(429).send({error: 'too_soon', retryAt: result.retryAt.toISOString()});
+        await deps.notify('reinforcementCalled', {eventId: permanence.id, by: me.userId, sent: result.sent});
+        // The other managers' screens update their count
+        await deps.notify('presenceUpdate', {eventId: permanence.id});
+        return reply.send({success: true, sent: result.sent});
     });
 
     // Leaving: oneself, or someone else for managers (forgot to leave). Not in the middle of an écoute.

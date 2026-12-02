@@ -20,11 +20,14 @@ import {registerInternalVoiceRoutes} from './internalVoice.js';
 import {registerBotBridgeRoutes} from './botBridge.js';
 import {registerTicketInfoRoutes} from './ticketInfo.js';
 import {registerPresenceRoutes} from './presence.js';
+import {registerEngagementRoutes} from './engagement.js';
 import {registerSpectateRoutes} from './spectate.js';
 import {registerReceptionRoutes} from './reception.js';
 import {registerLiveActivityRoutes} from './liveActivity.js';
 import {registerNotificationsRoutes} from './notifications.js';
 
+import {registerProfileSyncRoutes} from './profileSync.js';
+import {registerVolunteersBridgeRoutes} from './volunteersBridge.js';
 export async function registerV1Routes(app: FastifyInstance) {
     // GET /v1/users/:id: no part of Solar calls it. Only with API_USER_PROFILE_ROUTE=true
     if (process.env.API_USER_PROFILE_ROUTE === 'true') await registerUsersRoutes(app);
@@ -50,8 +53,11 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerBotBridgeRoutes(app);
     await registerTicketInfoRoutes(app);
     await registerPresenceRoutes(app);
+    await registerEngagementRoutes(app);
     await registerSpectateRoutes(app);
     await registerReceptionRoutes(app);
     await registerLiveActivityRoutes(app);
     await registerNotificationsRoutes(app);
+    await registerProfileSyncRoutes(app);
+    await registerVolunteersBridgeRoutes(app);
 }

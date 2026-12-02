@@ -135,9 +135,10 @@ Toutes facultatives.
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | web | Connexion avec Discord |
 | `GROQ_API_KEY` | web | Résumé automatique des offres de recrutement |
 | `HELLOASSO_CLIENT_ID`, `HELLOASSO_CLIENT_SECRET`, `HELLOASSO_ORGANIZATION_SLUG` | web | Dons |
-| `NEXT_PUBLIC_TENOR_KEY` | web (au build) | GIF dans le chat |
+| `NEXT_PUBLIC_KLIPY_KEY` | web (au build) | GIF dans le chat (clé « Web » du Partner Panel de KLIPY ; l'API de Tenor a fermé en juin 2026) |
 | `NEXT_PUBLIC_SEO_ENABLED` | web (au build) | Indexation par les moteurs de recherche |
 | `DISCORD_SYNC_INTERVAL_HOURS` | API | Synchronisation des profils Discord de l'équipe (défaut : 6) |
+| `DEV_SKIP_TWO_FACTOR` | API, web | `true` : un compte administrateur fonctionne sans double authentification. Développement seulement : ignoré si `NODE_ENV=production` ou si le site est servi en `https` |
 
 Fonctions désactivées par défaut, que rien dans Solar n'utilise : ne les activez (`true`) que pour un client qui en a
 besoin.
@@ -255,10 +256,26 @@ créé via l'outil de configuration, celui-ci peut gérer les membres et les inv
 
 ---
 
+## 🎨 Identité visuelle : Solar ou Le Trèfle 2.0
+
+Deux logos, deux usages :
+
+- **Solar** (le trèfle dans son orbite), l'outil des bénévoles : l'espace `/app` du site, sa connexion
+  (`/auth`), le site installé comme application, l'app mobile (icônes, écrans de démarrage, notifications,
+  connexion) et l'app de bureau (icônes, installateurs, zone de notification). Fichiers dans
+  `apps/web/public/solar/`, `apps/mobile/assets/images/` et `apps/desktop/src-tauri/icons/`, tirés du kit
+  d'identité Solar (couleur sur fond clair, négatif sur fond sombre, symbole « petite-taille » sous 32 px).
+- **Le Trèfle 2.0**, l'association : le site public (accueil, pages, favicon), les e-mails et newsletters, les
+  annonces de recrutement, et la page d'appel où une personne rejoint un bénévole.
+
+Sur le site, `constructMetadata({brand: "solar"})` (`apps/web/lib/metadata.ts`) donne à une page les icônes de
+Solar et son manifeste d'application ; sans `brand`, ce sont ceux de l'association.
+
 ## 📜 Scripts utiles
 
 - `npm run dev:all` : Lance tous les services en mode dev.
 - `npm run setup:admin` : Outil de création du premier administrateur.
+- `npm run create:review-account -- --email <adresse>` : Crée (ou remet en état, avec un nouveau mot de passe) un compte de test pour les équipes de validation des stores (App Review d'Apple, Google Play), à renseigner dans App Store Connect > Informations pour la validation de l'app. C'est un bénévole ordinaire (rôle « Bénévole Écoutant », ou `--role "…"` sans droit de gestion, donc sans double authentification), ses pièces comptées comme reçues, les documents et la notice déjà signés : il ouvre l'application tout de suite. Le mot de passe est généré et affiché une seule fois (ou `--password "…"`, 12 caractères au moins). À supprimer après la validation : `--email <adresse> --delete`. Sur le serveur, depuis le dossier de la version en service.
 - `npm run reset:owner-2fa` : Retire la double authentification du compte propriétaire (application d'authentification et codes de secours perdus) et le déconnecte partout. Sur un serveur compilé : `node apps/api/dist/scripts/reset-owner-2fa.js`.
 - `npm run db` : Réinitialise la base de données (Attention : destructif).
 - `npm run build:all` : Compile tous les services pour la production.
@@ -268,7 +285,7 @@ créé via l'outil de configuration, celui-ci peut gérer les membres et les inv
 
 ## Versions, vérifications et publication (GitHub Actions)
 
-**Une seule version pour tout Solar** (site, services, app de bureau, app iPhone), gardée identique partout par
+**Une seule version pour tout Solar** (site, services, app de bureau, apps iPhone, iPad et Android), gardée identique partout par
 [`scripts/version.mjs`](scripts/version.mjs) : `npm run version:check` la vérifie, et chaque pull request aussi.
 
 **Publier une version**, sans rien changer à la main :
@@ -278,7 +295,8 @@ créé via l'outil de configuration, celui-ci peut gérer les membres et les inv
    `remake` → `stable` s'ouvre si elle n'existe pas.
 2. Fusionner cette pull request comme d'habitude. Sur `stable`, une version encore jamais publiée devient une
    **release GitHub** (`vX.Y.Z`, notes tirées des pull requests fusionnées), avec les **installateurs de bureau**
-   (Windows et macOS) attachés. L'**app iPhone** suit d'elle-même : nouvelle version, donc nouveau build TestFlight.
+   (Windows et macOS) attachés. Les **apps mobiles** suivent d'elles-mêmes : nouvelle version, donc nouveau build
+   TestFlight (iPhone, iPad) et nouvel APK Android ajouté à la release (`Solar-Android.apk`).
 
 En local, la même chose : `npm run version:bump -- minor`.
 
@@ -286,10 +304,10 @@ En local, la même chose : `npm run version:bump -- minor`.
 
 | Workflow | Quand | Ce qu'il fait |
 |---|---|---|
-| *PR checks* | chaque pull request vers `stable` ou `remake` | build, tests, ESLint et versions, TypeScript, audit npm, revue des dépendances ; l'app iPhone et l'app de bureau seulement quand leur dossier change |
+| *PR checks* | chaque pull request vers `stable` ou `remake` | build, tests, ESLint et versions, TypeScript, audit npm, revue des dépendances ; l'app mobile et l'app de bureau seulement quand leur dossier change |
 | *Release* | à la main, puis à chaque fusion dans `stable` | version, release GitHub et installateurs (ci-dessus) |
 | *Desktop installers* | appelé par *Release*, ou à la main | installateurs Windows et macOS (voir `apps/desktop/README.md`) |
-| *App iPhone* | chaque fusion dans `stable` qui touche `apps/mobile` | mise à jour à distance ou build TestFlight (voir `apps/mobile/README.md`) |
+| *Apps mobiles* | chaque fusion dans `stable` qui touche `apps/mobile` | mise à jour à distance, ou build TestFlight et APK Android sur la release (voir `apps/mobile/README.md`) |
 | *Deploy* | chaque fusion dans `stable` (hors apps mobile et bureau) | met `stable` en service sur le serveur de pré-production, avec retour automatique à la version précédente en cas d'échec (voir [`scripts/deploy/README.md`](scripts/deploy/README.md)) |
 
 Les secrets dans le code sont surveillés par **GitGuardian** (application installée sur le dépôt). **Dependabot**
@@ -297,9 +315,9 @@ propose chaque semaine les mises à jour npm, et chaque mois celles des actions 
 
 **Secrets du dépôt à créer une fois** (*Settings* → *Secrets and variables* → *Actions*, ou `gh secret set`) :
 `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` (déploiement, donnés par
-`scripts/deploy/install.sh`), `EXPO_TOKEN` (app iPhone), et pour signer l'app Mac `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
+`scripts/deploy/install.sh`), `EXPO_TOKEN` (apps mobiles), et pour signer l'app Mac `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
 `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8`. Sans eux, les workflows
-tournent quand même : rien n'est déployé, l'app iPhone n'est pas publiée, l'app Mac n'est pas signée.
+tournent quand même : rien n'est déployé, les apps mobiles ne sont pas publiées, l'app Mac n'est pas signée.
 
 **Installer un serveur** (Node, MySQL, Traefik et HTTPS, Solar sous pm2, déploiement automatique) : une commande,
 voir [`scripts/deploy/README.md`](scripts/deploy/README.md).

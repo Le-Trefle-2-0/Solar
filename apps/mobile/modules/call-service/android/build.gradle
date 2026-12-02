@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'org.letrefle.solar'
+version = '1.0.0'
+
+android {
+  namespace "org.letrefle.solar.callservice"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    // Applied to the whole app when it is shrunk (release builds): see the file
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}
+
+dependencies {
+  // ServiceCompat.startForeground with a service type
+  implementation 'androidx.core:core-ktx:1.13.1'
+}
