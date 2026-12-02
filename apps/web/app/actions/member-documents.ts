@@ -8,6 +8,7 @@ import {canLinkFile, isFileId} from "@/lib/security/fileAccess";
 import {clientAddressFromForwarded} from "@/lib/security/clientAddress";
 import {pendingAgreements} from "@/lib/agreements";
 import {VOLUNTEER_PRIVACY_VERSION} from "@/lib/volunteer-privacy";
+import {sendSignatureCopy} from "@/lib/signature-receipt";
 
 /**
  * The documents every volunteer signs (the association's statutes, its internal rules…), and
@@ -39,11 +40,20 @@ export async function signAgreementsAction(input: z.input<typeof signSchema>) {
     // The address the trusted proxy saw, as everywhere else (lib/security/clientAddress)
     const ip = clientAddressFromForwarded(h.get("x-forwarded-for"))?.slice(0, 64) ?? null;
     const userAgent = (h.get("user-agent") ?? "").slice(0, 255) || null;
-    const proof = {userId: access.userId, signatureName: parsed.data.signatureName, ip, userAgent};
+    const signedAt = new Date();
+    const proof = {userId: access.userId, signatureName: parsed.data.signatureName, ip, userAgent, acceptedAt: signedAt};
     await prisma.$transaction([
         ...pending.documents.map(d => prisma.documentAcceptance.create({data: {...proof, documentId: d.id}})),
         ...(pending.privacyVersion ? [prisma.documentAcceptance.create({data: {...proof, privacyVersion: pending.privacyVersion}})] : []),
     ]);
+    // A copy for the volunteer, to keep; the signature stands even if the e-mail fails
+    await sendSignatureCopy({
+        userId: access.userId,
+        signatureName: parsed.data.signatureName,
+        signedAt,
+        documents: pending.documents,
+        privacyVersion: pending.privacyVersion,
+    }).catch(e => console.error("[signatures] copy e-mail failed:", e));
     return {success: true};
 }
 
