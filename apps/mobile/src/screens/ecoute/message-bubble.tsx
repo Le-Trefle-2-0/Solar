@@ -4,6 +4,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
 import { formatTime } from '@/lib/format';
 import { authorLabel, isVisitor, type Message } from '@/lib/types';
+import { mentionSegments, mentionsToText } from '@/lib/mentions';
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 /** The reactions under a message: one chip per emoji, with how many gave it. */
 function Reactions({ message, myId, mine, onToggle }: {
@@ -39,7 +42,7 @@ function Reactions({ message, myId, mine, onToggle }: {
  * One message: mine on the right in Solar's green, the person's and the team's on the left. The
  * message it answers is quoted above its text; a long press offers reactions and answering it.
  */
-export const MessageBubble = memo(function MessageBubble({ message, mine, showAuthor, myId, replyTo, onLongPress, onToggleReaction }: {
+export const MessageBubble = memo(function MessageBubble({ message, mine, showAuthor, myId, replyTo, onLongPress, onToggleReaction, names = NO_NAMES, authorColor }: {
   message: Message;
   mine: boolean;
   /** The first of a run of messages from the same author. */
@@ -49,14 +52,21 @@ export const MessageBubble = memo(function MessageBubble({ message, mine, showAu
   replyTo?: Message | null;
   onLongPress?: (message: Message) => void;
   onToggleReaction?: (message: Message, emoji: string) => void;
+  /** Members' names, for the mentions ("<@id>" shown as "@Name") */
+  names?: ReadonlyMap<string, string>;
+  /** The author's highest coloured role's colour, for their name */
+  authorColor?: string | null;
 }) {
   const visitor = isVisitor(message.author);
+  const spoken = mentionsToText(message.content, names);
+  const segments = mentionSegments(message.content, names);
+  const mentionsMe = !!myId && segments.some(s => s.mentionId === myId);
 
   if (message.internal) {
     return (
-      <View style={styles.note} accessibilityLabel={`Note d'équipe : ${message.content}`}>
+      <View style={styles.note} accessibilityLabel={`Note d'équipe : ${spoken}`}>
         <Text style={styles.noteLabel}>Note d’équipe</Text>
-        <Text style={styles.noteText}>{message.content}</Text>
+        <Text style={styles.noteText}>{spoken}</Text>
       </View>
     );
   }
@@ -65,12 +75,14 @@ export const MessageBubble = memo(function MessageBubble({ message, mine, showAu
   const quoted = message.replyID ? replyTo : null;
   return (
     <View style={[styles.row, mine ? styles.rowMine : styles.rowOther]}>
-      {showAuthor && !mine && <Text style={styles.author}>{author}</Text>}
+      {showAuthor && !mine && (
+        <Text style={[styles.author, !visitor && authorColor ? { color: authorColor, fontWeight: '600' } : null]}>{author}</Text>
+      )}
       <Pressable
         onLongPress={onLongPress ? () => onLongPress(message) : undefined}
         delayLongPress={300}
-        style={({ pressed }) => [styles.bubble, mine ? styles.mine : visitor ? styles.visitor : styles.team, pressed && onLongPress && { opacity: 0.85 }]}
-        accessibilityLabel={`${mine ? 'Vous' : author}, ${formatTime(message.timestamp)}${quoted ? `, en réponse à ${authorLabel(quoted, myId)}` : ''} : ${message.content}`}
+        style={({ pressed }) => [styles.bubble, mine ? styles.mine : visitor ? styles.visitor : styles.team, mentionsMe && !mine && styles.mentionedMe, pressed && onLongPress && { opacity: 0.85 }]}
+        accessibilityLabel={`${mine ? 'Vous' : author}${mentionsMe && !mine ? ', vous mentionne' : ''}, ${formatTime(message.timestamp)}${quoted ? `, en réponse à ${authorLabel(quoted, myId)}` : ''} : ${spoken}`}
         accessibilityHint={onLongPress ? 'Appui long pour réagir ou répondre' : undefined}>
         {message.replyID ? (
           <View style={[styles.quote, mine && styles.quoteMine]}>
@@ -78,11 +90,15 @@ export const MessageBubble = memo(function MessageBubble({ message, mine, showAu
               {quoted ? authorLabel(quoted, myId) : 'Message précédent'}
             </Text>
             <Text style={[styles.quoteText, mine && styles.textMine]} numberOfLines={2}>
-              {quoted ? quoted.content : 'Message plus ancien, non chargé'}
+              {quoted ? mentionsToText(quoted.content, names) : 'Message plus ancien, non chargé'}
             </Text>
           </View>
         ) : null}
-        <Text style={[styles.text, mine && styles.textMine]}>{message.content}</Text>
+        <Text style={[styles.text, mine && styles.textMine]}>
+          {segments.map((s, i) => (s.mentionId
+            ? <Text key={i} style={[styles.mention, mine ? styles.mentionInMine : s.mentionId === myId && styles.mentionOfMe]}>{s.text}</Text>
+            : s.text))}
+        </Text>
         <Text style={[styles.time, mine && styles.timeMine]}>
           {formatTime(message.timestamp)}{message.edited ? ' · modifié' : ''}
         </Text>
@@ -135,6 +151,25 @@ const styles = StyleSheet.create({
     fontSize: 17,
     lineHeight: 22,
     color: colors.label,
+  },
+  /** A mention: bold on a soft green, in the text's own colour (readable in light and dark mode) */
+  mention: {
+    fontWeight: '600',
+    backgroundColor: 'rgba(140, 192, 136, 0.28)',
+  },
+  /** On my own green bubbles: underlined instead */
+  mentionInMine: {
+    backgroundColor: 'transparent',
+    textDecorationLine: 'underline',
+  },
+  /** Me, mentioned: a stronger green behind my name */
+  mentionOfMe: {
+    backgroundColor: 'rgba(140, 192, 136, 0.5)',
+  },
+  /** A message that mentions me stands out, softly */
+  mentionedMe: {
+    borderWidth: 1.5,
+    borderColor: SOLAR_GREEN,
   },
   textMine: {
     color: colors.onAccent,

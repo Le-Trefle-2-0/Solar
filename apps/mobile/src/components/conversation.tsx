@@ -25,6 +25,8 @@ import { centeringInset, readable } from '@/lib/layout';
 import { useSession } from '@/lib/session';
 import { useSocket } from '@/lib/socket';
 import { authorLabel, type Message, type Reaction } from '@/lib/types';
+import { mentionsToText } from '@/lib/mentions';
+import { roleColorOf, type RoleLook } from '@/lib/role-colors';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { MessageActions } from '@/components/message-actions';
 import { SwipeToReply } from '@/components/swipe-to-reply';
@@ -90,6 +92,27 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
   /** The message getting a reaction from the full emoji picker */
   const [pickerFor, setPickerFor] = useState<Message | null>(null);
   const input =useRef<ComponentRef<typeof TextInput>>(null);
+  /** Members' names, for the mentions written on the website ("<@id>" shown as "@Name") */
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+  /** Roles' colours: a member's name takes their highest coloured role's, as on the website */
+  const [roles, setRoles] = useState<RoleLook[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    api<{ members?: { id: string; username: string }[] }>(`/v1/channel/${encodeURIComponent(channelId)}/members`)
+      .then(res => {
+        if (active) setNames(new Map((res.members ?? []).map(m => [m.id, m.username])));
+      })
+      .catch(() => undefined);
+    api<{ roles?: RoleLook[] }>('/v1/admin/roles')
+      .then(res => {
+        if (active && Array.isArray(res.roles)) setRoles(res.roles);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [channelId]);
 
   // ---- Messages: the latest page, then older ones on demand ----
   useEffect(() => {
@@ -321,6 +344,8 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
                     showAuthor={showAuthor}
                     myId={me?.id}
                     replyTo={item.replyID ? byId.get(item.replyID) ?? null : null}
+                    names={names}
+                    authorColor={roleColorOf(item.author?.role, roles)}
                     onLongPress={interactive ? openActions : undefined}
                     onToggleReaction={interactive ? (m, e) => void toggleReaction(m, e) : undefined}
                   />
@@ -332,7 +357,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
       )}
 
       <MessageActions
-        message={actionsFor}
+        message={actionsFor ? { ...actionsFor, content: mentionsToText(actionsFor.content, names) } : null}
         author={actionsFor ? authorLabel(actionsFor, me?.id) : ''}
         mine={actionsFor?.reactions?.filter(r => r.userID === me?.id).map(r => r.emoji) ?? []}
         onReact={emoji => actionsFor && void toggleReaction(actionsFor, emoji)}
@@ -360,7 +385,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
           <SymbolView name={{ ios: 'arrowshape.turn.up.left.fill', android: 'reply' }} size={14} tintColor={SOLAR_GREEN} />
           <View style={styles.replyingText}>
             <Text style={styles.replyingAuthor} numberOfLines={1}>Réponse à {authorLabel(replyTo, me?.id)}</Text>
-            <Text style={styles.replyingContent} numberOfLines={1}>{replyTo.content}</Text>
+            <Text style={styles.replyingContent} numberOfLines={1}>{mentionsToText(replyTo.content, names)}</Text>
           </View>
           <Pressable onPress={() => setReplyTo(null)} accessibilityRole="button" accessibilityLabel="Annuler la réponse" hitSlop={10}>
             <SymbolView name={{ ios: 'xmark.circle.fill', android: 'close' }} size={20} tintColor={colors.tertiaryLabel} />

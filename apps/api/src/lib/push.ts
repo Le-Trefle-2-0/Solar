@@ -185,6 +185,24 @@ async function withDesktopOpen(userIds: string[], now = Date.now()): Promise<Set
     return new Set(rows.filter(r => desktopOpen(r.desktopSeenAt, now)).map(r => r.userId));
 }
 
+/**
+ * "Ne pas déranger" (the status chosen on the website, apps/web/lib/presence.ts) in force at `now`:
+ * direct messages and permanence reminders stay silent, écoutes always reach the phone.
+ */
+export function doNotDisturb(presence: string | null | undefined, until: Date | null | undefined, now: number): boolean {
+    return presence === 'dnd' && !!until && until.getTime() > now;
+}
+
+/** Of these volunteers, those in "Ne pas déranger" now. */
+async function inDoNotDisturb(userIds: string[], now = Date.now()): Promise<Set<string>> {
+    if (!userIds.length) return new Set();
+    const rows = await prisma.user.findMany({
+        where: {id: {in: userIds}, presence: 'dnd', presenceUntil: {gt: new Date(now)}},
+        select: {id: true, presence: true, presenceUntil: true},
+    });
+    return new Set(rows.filter(r => doNotDisturb(r.presence, r.presenceUntil, now)).map(r => r.id));
+}
+
 async function tokensOf(userIds: string[]): Promise<Map<string, string[]>> {
     const devices = await prisma.pushDevice.findMany({where: {userId: {in: userIds}}, select: {userId: true, token: true}});
     const byUser = new Map<string, string[]>();
@@ -220,7 +238,7 @@ async function send(messages: ExpoMessage[]) {
 }
 
 /** Sends `notice` to these volunteers' phones, those whose preference `pref` is on. */
-async function pushTo(userIds: string[], notice: PushNotice, pref: keyof NotificationPreferences, options: {throttle?: boolean; badge?: boolean} = {}) {
+async function pushTo(userIds: string[], notice: PushNotice, pref: keyof NotificationPreferences, options: {throttle?: boolean; badge?: boolean; quietInDoNotDisturb?: boolean} = {}) {
     const ids = [...new Set(userIds)];
     if (!ids.length) return;
     const tokens = await tokensOf(ids);
@@ -230,9 +248,11 @@ async function pushTo(userIds: string[], notice: PushNotice, pref: keyof Notific
     const now = Date.now();
     // What the desktop app shows itself: not on the phone too while it is open
     const desktop = await withDesktopOpen(withPhone, now);
+    const quiet = options.quietInDoNotDisturb ? await inDoNotDisturb(withPhone, now) : new Set<string>();
     const recipients = withPhone
         .filter(id => prefs.get(id)?.[pref])
         .filter(id => !desktop.has(id))
+        .filter(id => !quiet.has(id))
         .filter(id => options.throttle === false || throttle.allow(`${id}:${notice.key}`, now));
     // About my écoutes: the app icon shows how many have unread messages
     const badges = new Map<string, number>();
@@ -259,7 +279,7 @@ export function pushTicketMessage(channelId: string, authorId: string | null) {
 
 /** A direct message, to the other member of the conversation. */
 export function pushDirectMessage(recipientId: string, authorName: string, channelId: string) {
-    background(() => pushTo([recipientId], directMessageNotice(authorName, channelId), 'directMessage'));
+    background(() => pushTo([recipientId], directMessageNotice(authorName, channelId), 'directMessage', {quietInDoNotDisturb: true}));
 }
 
 /** An écoute assigned to someone, unless they took it themselves. */
@@ -345,6 +365,7 @@ export async function sendDueReminders(now = Date.now()) {
         const prefs = await preferencesOf(withPhone);
         // The desktop app announces permanences too
         const desktop = await withDesktopOpen(withPhone, now);
+        const quiet = await inDoNotDisturb(withPhone, now);
         for (const userId of withPhone) {
             const p = prefs.get(userId)!;
             if (!p.permanenceStart || !reminderDue(event.start, p.permanenceLead, now)) continue;
@@ -352,6 +373,8 @@ export async function sendDueReminders(now = Date.now()) {
             // Recorded first: two API instances, or a restart, never send it twice
             const recorded = await prisma.permanenceReminder.createMany({data: [{eventId: event.id, userId}], skipDuplicates: true});
             if (recorded.count === 0) continue;
+            // Ne pas déranger: recorded but not sent, as on the website (not kept for later)
+            if (quiet.has(userId)) continue;
             await send(expoMessages(tokens.get(userId) ?? [], permanenceNotice(event, now)));
         }
     }

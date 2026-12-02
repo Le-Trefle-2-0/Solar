@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    expoMessages, goneTokens, permanenceNotice, PushThrottle, reminderDue, THROTTLE_MS,
+    doNotDisturb, expoMessages, goneTokens, permanenceNotice, PushThrottle, reminderDue, THROTTLE_MS,
     ticketAssignedNotice, ticketMessageNotice, ticketOpenedNotice,
 } from './push.js';
 
@@ -39,4 +39,13 @@ test('a busy écoute pushes once a minute at most', () => {
     assert.equal(throttle.allow('u:message:c1', THROTTLE_MS - 1), false);
     assert.equal(throttle.allow('v:message:c1', 1), true);
     assert.equal(throttle.allow('u:message:c1', THROTTLE_MS), true);
+});
+
+test('ne pas déranger: only while its time runs, and only that status', () => {
+    const now = Date.parse('2026-12-03T10:00:00Z');
+    assert.equal(doNotDisturb('dnd', new Date(now + 60_000), now), true);
+    assert.equal(doNotDisturb('dnd', new Date(now - 1), now), false);
+    assert.equal(doNotDisturb('dnd', null, now), false);
+    assert.equal(doNotDisturb('idle', new Date(now + 60_000), now), false);
+    assert.equal(doNotDisturb(null, null, now), false);
 });
