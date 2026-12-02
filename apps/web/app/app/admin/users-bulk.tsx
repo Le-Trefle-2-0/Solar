@@ -104,7 +104,7 @@ export function VolunteerFilters({roles, value, onChange}: {
     );
 }
 
-type RemindResult = {error?: string; sent?: number; failed?: number; at?: number; ids?: string[]};
+type RemindResult = {error?: string; sent?: number; failed?: number; skipped?: number; at?: number; ids?: string[]};
 type RemoveResult = {error?: string; deleted?: string[]; refused?: {id: string; error: string}[]};
 
 export function BulkActions({selected, onClear, remind, remove, onReminded, onRemoved}: {
@@ -124,7 +124,9 @@ export function BulkActions({selected, onClear, remind, remove, onReminded, onRe
     const sendReminder = async () => {
         if (!await confirm({
             title: `Relancer ${count} ?`,
-            description: "Un e-mail leur dit que vous ne les avez pas vus depuis un moment, les invite à se reconnecter s'ils veulent continuer, et prévient que leur accès pourra être fermé sinon.",
+            description: selected.length > 1
+                ? "Un e-mail leur dit que vous ne les avez pas vus depuis un moment, les invite à se reconnecter s'ils veulent continuer, et prévient que leur accès pourra être fermé sinon."
+                : "Un e-mail lui dit que vous ne l'avez pas vu depuis un moment, l'invite à se reconnecter s'il veut continuer, et prévient que son accès pourra être fermé sinon.",
             action: "Envoyer",
         })) return;
         setBusy(true);
@@ -132,8 +134,14 @@ export function BulkActions({selected, onClear, remind, remove, onReminded, onRe
             const res = await remind(ids);
             if (res.error) throw new Error(res.error);
             onReminded(res.ids ?? [], res.at ?? Date.now());
-            toast.success(`${res.sent} e-mail${(res.sent ?? 0) > 1 ? "s" : ""} envoyé${(res.sent ?? 0) > 1 ? "s" : ""}`,
-                res.failed ? {description: `${res.failed} n'ont pas pu partir.`} : undefined);
+            const sent = res.sent ?? 0;
+            const notes = [
+                res.failed ? `${res.failed} n'${res.failed > 1 ? "ont" : "a"} pas pu partir.` : "",
+                res.skipped ? `${res.skipped} compte${res.skipped > 1 ? "s" : ""} suspendu${res.skipped > 1 ? "s" : ""} ou supprimé${res.skipped > 1 ? "s" : ""}, non relancé${res.skipped > 1 ? "s" : ""}.` : "",
+            ].filter(Boolean).join(" ");
+            (sent ? toast.success : toast.error)(
+                sent ? `${sent} e-mail${sent > 1 ? "s" : ""} envoyé${sent > 1 ? "s" : ""}` : "Aucun e-mail envoyé",
+                notes ? {description: notes} : undefined);
         } catch {
             toast.error("Les rappels n'ont pas pu être envoyés");
         } finally {

@@ -519,7 +519,8 @@ export async function sendInactivityReminderAction(userIds: string[]) {
     if (!parsed.success) return {error: "Invalid data"};
 
     const users = await prisma.user.findMany({
-        where: {id: {in: parsed.data}, banned: {not: true}, NOT: {email: {endsWith: DELETED_EMAIL_DOMAIN}}},
+        // banned is NULL on most accounts: "not true" in SQL would leave them out too
+        where: {id: {in: parsed.data}, OR: [{banned: false}, {banned: null}], NOT: {email: {endsWith: DELETED_EMAIL_DOMAIN}}},
         select: {id: true, name: true, email: true},
     });
     const resend = getResendClient();
@@ -550,7 +551,12 @@ export async function sendInactivityReminderAction(userIds: string[]) {
     }
     const now = new Date();
     if (sent.length) await prisma.user.updateMany({where: {id: {in: sent}}, data: {lastReminderAt: now}});
-    return {success: true, sent: sent.length, failed: users.length - sent.length, at: now.getTime(), ids: sent};
+    return {
+        success: true, sent: sent.length, failed: users.length - sent.length,
+        // Banned or deleted in the meantime: not reminded
+        skipped: parsed.data.length - users.length,
+        at: now.getTime(), ids: sent,
+    };
 }
 
 /** Closes several accounts, one by one with the same checks as deleteUserAction (rank, owner, oneself). */
