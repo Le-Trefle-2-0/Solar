@@ -9,6 +9,8 @@ import {neutralizeHtml} from '../../lib/sanitize.js';
 import {VOLUNTEERS_CHANNEL_ID} from '../../lib/channelAccess.js';
 import {recordMentions} from '../../lib/mentions.js';
 import {bridgeActive, bridgeSchema, readBridge, writeBridge} from '../../lib/volunteersBridge.js';
+import {readSetup} from '../../lib/discordBotCredentials.js';
+import {discordClient, DiscordSetupError, ensureWebhook, listChannels} from '../../lib/discordSetup.js';
 
 /**
  * The volunteers' chat bridged with Discord (lib/volunteersBridge.ts): its settings, for those who
@@ -32,10 +34,11 @@ export async function registerVolunteersBridgeRoutes(app: FastifyInstance) {
         return userId;
     }
 
-    // The webhook's address is a secret: the page only learns whether one is set
+    // The webhook's address is a secret: the page only learns whether there is one
     const view = async () => {
         const b = await readBridge();
-        return {enabled: b.enabled, channelId: b.channelId, webhookSet: !!b.webhookUrl, active: bridgeActive(b)};
+        const {stored} = await readSetup();
+        return {enabled: b.enabled, channelId: b.channelId, active: bridgeActive(b), botReady: !!stored?.guildId};
     };
 
     app.get('/v1/admin/volunteers-bridge', async (req, reply) => {
@@ -48,15 +51,25 @@ export async function registerVolunteersBridgeRoutes(app: FastifyInstance) {
         const parsed = bridgeSchema.safeParse(req.body);
         if (!parsed.success) return reply.status(400).send({success: false, error: 'invalid', fields: parsed.error.issues.map(i => i.path[0])});
         const current = await readBridge();
-        const next = {
-            enabled: parsed.data.enabled,
-            channelId: parsed.data.channelId,
-            webhookUrl: parsed.data.webhookUrl === undefined ? current.webhookUrl : (parsed.data.webhookUrl || null),
-        };
-        if (next.enabled && (!next.channelId || !next.webhookUrl)) {
-            return reply.status(400).send({success: false, error: 'incomplete'});
+        const {enabled, channelId} = parsed.data;
+        if (enabled && !channelId) return reply.status(400).send({success: false, error: 'incomplete', message: 'Choisissez le salon'});
+
+        // Turned on: the channel must be one of the bot's server, and the bot makes (or finds
+        // again) its webhook there
+        let webhookUrl = current.channelId === channelId ? current.webhookUrl : null;
+        if (enabled && channelId) {
+            const {stored} = await readSetup();
+            if (!stored?.guildId) return reply.status(409).send({success: false, error: 'no_bot', message: "Configurez d'abord le bot Discord et son serveur"});
+            try {
+                const {text} = await listChannels(discordClient(stored.token), stored.guildId);
+                if (!text.some(c => c.id === channelId)) return reply.status(400).send({success: false, error: 'unknown_channel', message: "Ce salon n'est pas sur le serveur du bot"});
+                webhookUrl = await ensureWebhook(stored.token, channelId, stored.applicationId);
+            } catch (e) {
+                const message = e instanceof DiscordSetupError ? e.message : 'Discord ne répond pas, réessayez dans un instant';
+                return reply.status(502).send({success: false, error: 'discord', message});
+            }
         }
-        await writeBridge(next);
+        await writeBridge({enabled, channelId, webhookUrl});
         // The bot reads the channel to follow again right away
         await broadcast(null, 'botSettings', {updatedAt: Date.now()}, {audience: 'bots'});
         return reply.send({success: true, ...await view()});

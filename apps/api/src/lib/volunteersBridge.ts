@@ -8,8 +8,11 @@ import {VOLUNTEERS_CHANNEL_ID} from './channelAccess.js';
  * - Discord → Solar: the bot reads the channel and posts each message here (POST
  *   /v1/bot/volunteers/messages). Written by someone whose Discord account is linked to Solar, it
  *   is that member's message; otherwise it keeps their Discord name and avatar (externalAuthor).
- * - Solar → Discord: each message written in Solar goes to the channel through a webhook, under
- *   the member's pseudo and, when their profile follows Discord, their Discord avatar.
+ * - Solar → Discord: each message written in Solar goes to the channel through a webhook the bot
+ *   creates there, under the member's pseudo and, when their profile follows Discord, their
+ *   Discord avatar.
+ *
+ * The channel is one of the server the bot is set up on (the same as the écoutes').
  *
  * Only pseudos go to Discord: never a full name nor anything of the membership.
  */
@@ -21,11 +24,10 @@ export const WEBHOOK_URL = /^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/
 
 export type VolunteersBridge = {enabled: boolean; channelId: string | null; webhookUrl: string | null};
 
+/** What the settings page sends: the channel, picked among the bot's server's; the webhook is the bot's. */
 export const bridgeSchema = z.object({
     enabled: z.boolean(),
     channelId: z.union([z.string().trim().regex(DISCORD_ID), z.literal(''), z.null()]).transform(v => v || null),
-    // Omitted: the stored one is kept (it is never sent back to the page)
-    webhookUrl: z.union([z.string().trim().regex(WEBHOOK_URL), z.literal(''), z.null()]).optional(),
 }).strict();
 
 export function parseBridge(value: string | null | undefined): VolunteersBridge {

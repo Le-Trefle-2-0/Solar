@@ -115,6 +115,13 @@ export function DiscordBotSetup() {
             .catch(() => toast.error("Impossible de lire l'état du bot Discord"));
     }, []);
 
+    // The volunteers' chat bridge, for the summary (read again after the channels step)
+    const [bridge, setBridge] = useState<{active: boolean; channelId: string | null} | null>(null);
+    useEffect(() => {
+        if (wizard) return;
+        apiFetch("/v1/admin/volunteers-bridge").then(setBridge).catch(() => undefined);
+    }, [wizard]);
+
     // Channel names for the summary
     const guildId = state?.discord && "guildId" in state.discord ? state.discord.guildId : null;
     useEffect(() => {
@@ -216,6 +223,10 @@ export function DiscordBotSetup() {
                             <dd className="truncate">{nameOf(state.channels.openingChannelId, channels?.text) ?? "À choisir"}</dd>
                             <dt className="text-muted-foreground">Annonce</dt>
                             <dd className="truncate">{nameOf(state.channels.announceChannelId, channels?.text) ?? "Aucune"}</dd>
+                            <dt className="text-muted-foreground">Chat bénévoles</dt>
+                            <dd className="truncate">
+                                {bridge?.active ? nameOf(bridge.channelId, channels?.text) ?? "Relié" : "Non relié"}
+                            </dd>
                         </dl>
                     </div>
                 ) : (
@@ -531,6 +542,8 @@ function ChannelsStep({onBack, onDone, refresh}: {
 }) {
     const [channels, setChannels] = useState<{ text: Channel[] } | null>(null);
     const [values, setValues] = useState<ChannelIds | null>(null);
+    /** The channel bridged with Solar's "Chat bénévoles" (null: no bridge) */
+    const [volunteersChannelId, setVolunteersChannelId] = useState<string | null>(null);
     const [message, setMessage] = useState<string>(NEW_MESSAGE);
     const [messagesOf, setMessagesOf] = useState<{ channelId: string; list: BotMessage[] } | null>(null);
     const [saving, setSaving] = useState(false);
@@ -540,8 +553,13 @@ function ChannelsStep({onBack, onDone, refresh}: {
     useEffect(() => {
         (async () => {
             try {
-                const [list, current] = await Promise.all([apiFetch("/v1/bot/setup/channels"), refresh()]);
+                const [list, current, bridge] = await Promise.all([
+                    apiFetch("/v1/bot/setup/channels"),
+                    refresh(),
+                    apiFetch("/v1/admin/volunteers-bridge").catch(() => null) as Promise<{enabled: boolean; channelId: string | null} | null>,
+                ]);
                 setChannels(list);
+                setVolunteersChannelId(bridge?.enabled && bridge.channelId && list.text.some((c: Channel) => c.id === bridge.channelId) ? bridge.channelId : null);
                 const ids = current?.channels ?? {
                     openingChannelId: null, openingMessageId: null, announceChannelId: null, helpChannelId: null,
                 };
@@ -591,6 +609,11 @@ function ChannelsStep({onBack, onDone, refresh}: {
                     openingMessageId: publish ? null : message,
                     publishOpeningMessage: publish,
                 }),
+            });
+            // The volunteers' chat: the bot makes (or finds again) its webhook in that channel
+            await apiFetch("/v1/admin/volunteers-bridge", {
+                method: "PUT",
+                body: JSON.stringify({enabled: !!volunteersChannelId, channelId: volunteersChannelId}),
             });
             onDone();
         } catch (e) {
@@ -658,6 +681,9 @@ function ChannelsStep({onBack, onDone, refresh}: {
             <ChannelSelect id="help-channel" label="Salon des autres supports d'écoute" optional="Celui de l'ancien bot"
                            help="Indiqué aux personnes quand la permanence est fermée."
                            value={values.helpChannelId} onChange={set("helpChannelId")} channels={channels.text}/>
+            <ChannelSelect id="volunteers-channel" label="Salon du chat bénévoles" optional="Pas de liaison avec Discord"
+                           help="Relié au « Chat bénévoles » de Solar : les messages passent dans les deux sens, en direct. Le bot y crée un webhook (permission « Gérer les webhooks ») et lit le salon (option « Message Content Intent » du portail développeur de Discord). Seuls les pseudos passent sur Discord."
+                           value={volunteersChannelId} onChange={setVolunteersChannelId} channels={channels.text}/>
 
             {error && <p className="text-sm text-destructive">{error}</p>}
 
