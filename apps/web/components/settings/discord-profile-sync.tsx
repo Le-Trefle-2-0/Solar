@@ -13,8 +13,8 @@ import {apiFetch} from "@/lib/api";
 type SyncState = {linked: boolean; available: boolean; enabled: boolean; syncedAt: number | null; error: string | null};
 
 /**
- * Paramètres > Profil: the pseudo, photo and banner follow the linked Discord account. Discord is
- * only read: the full name and the membership details stay in Solar and are never sent there.
+ * Paramètres > Profil: the pseudo, photo and banner follow the linked Discord account, read with
+ * the member's own Discord sign-in (or the association's bot). Discord is only read: the full name and the membership details stay in Solar and are never sent there.
  */
 export function DiscordProfileSync({linked, onEnabledChange}: {linked: boolean; onEnabledChange?: (enabled: boolean) => void}) {
     const id = useId();
@@ -53,7 +53,7 @@ export function DiscordProfileSync({linked, onEnabledChange}: {linked: boolean; 
     const now = () => run(() => apiFetch("/v1/profile/discord-sync/now", {method: "POST", body: "{}"}), "Profil mis à jour depuis Discord");
 
     const unavailable = !linked ? "Associez d'abord votre compte Discord (Comptes associés, plus bas)."
-        : state && !state.available ? "Le bot Discord de Solar n'est pas encore configuré : demandez à un administrateur."
+        : state && !state.available ? "Dissociez puis associez à nouveau votre compte Discord pour que Solar puisse lire votre profil."
             : null;
 
     return (

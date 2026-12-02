@@ -5,15 +5,17 @@ import {
     downloadAvatar,
     fetchDiscordFullProfile,
 } from './discordProfiles.js';
+import {canReadWithSignIn, fetchProfileWithSignIn} from './discordOAuth.js';
 
 /**
  * A member's profile following their Discord account, when they turn it on (Paramètres > Profil):
- * the pseudo (displayUsername), the photo and the banner. Discord is only read, with the bot's
- * token: nothing of Solar is sent there, and the full name, the membership details and the
+ * the pseudo (displayUsername), the photo and the banner. Discord is only read: with the access
+ * their own Discord sign-in gave Solar, or else with the association's bot (which also knows their
+ * server nickname and avatar). Nothing of Solar is sent there, and the full name, the membership details and the
  * username used to sign in are never touched.
  *
  * Synced when turned on, on demand, and every DISCORD_PROFILE_SYNC_MINUTES minutes (10 by default),
- * so a change on Discord reaches Solar within that time. The bot needs no privileged intent.
+ * so a change on Discord reaches Solar within that time.
  */
 
 const MAX_BANNER_BYTES = 3 * 1024 * 1024;
@@ -65,10 +67,12 @@ export async function planProfileSync(
 
 const errorText = (e: unknown) => (e instanceof DiscordProfileError ? e.message : 'Synchronisation impossible');
 
-/** The Discord account linked to a member (Paramètres > Comptes associés), if any. */
-async function discordIdOf(userId: string): Promise<string | null> {
-    const account = await prisma.account.findFirst({where: {userId, providerId: 'discord'}, select: {accountId: true}});
-    return account?.accountId ?? null;
+/** The Discord account linked to a member (Paramètres > Comptes associés), with its sign-in access. */
+export async function discordAccountOf(userId: string) {
+    return prisma.account.findFirst({
+        where: {userId, providerId: 'discord'},
+        select: {id: true, accountId: true, accessToken: true, refreshToken: true, accessTokenExpiresAt: true},
+    });
 }
 
 /** Syncs one member. A failure keeps their current profile and records why. */
@@ -78,9 +82,9 @@ export async function syncUserFromDiscord(userId: string, {force = false} = {}) 
         select: {id: true, discordSync: true, displayUsername: true, image: true, banner: true, discordAvatarHash: true, discordBannerHash: true},
     });
     if (!user?.discordSync) return null;
-    const discordId = await discordIdOf(userId);
+    const account = await discordAccountOf(userId);
     // Discord unlinked since: the sync stops, the profile stays as it is
-    if (!discordId) {
+    if (!account) {
         return prisma.user.update({
             where: {id: userId},
             data: {discordSync: false, discordSyncError: 'Compte Discord dissocié : synchronisation arrêtée'},
@@ -89,7 +93,15 @@ export async function syncUserFromDiscord(userId: string, {force = false} = {}) 
     }
     let update: ProfileUpdate;
     try {
-        const profile = await fetchDiscordFullProfile(discordId);
+        // The member's own sign-in first; the bot when it cannot (and it is set up)
+        let profile: FullProfile;
+        try {
+            if (!canReadWithSignIn(account)) throw new DiscordProfileError('not_found', 'Reconnectez votre compte Discord (Paramètres > Comptes associés)');
+            profile = await fetchProfileWithSignIn(account);
+        } catch (signInError) {
+            if (!(await defaultDiscordDeps()).token) throw signInError;
+            profile = await fetchDiscordFullProfile(account.accountId);
+        }
         update = await planProfileSync(user, profile, (url, maxBytes) => downloadAvatar(url, {fetch}, maxBytes), {force});
     } catch (e) {
         if (!(e instanceof DiscordProfileError)) console.error('[profile] Discord sync failed:', (e as Error).message);
@@ -122,8 +134,6 @@ export function startUserDiscordSync() {
         if (running) return;
         running = true;
         try {
-            // The bot may be set up later, from Solar: checked at each run
-            if (!(await defaultDiscordDeps()).token) return;
             const {total, failed} = await syncAllUsersFromDiscord();
             if (failed) console.warn(`[profile] Discord sync: ${total - failed}/${total} profiles up to date`);
         } catch (e) {

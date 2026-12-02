@@ -3,7 +3,8 @@ import {z} from 'zod';
 import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
 import {defaultDiscordDeps} from '../../lib/discordProfiles.js';
-import {SYNC_STATE, syncUserFromDiscord} from '../../lib/userDiscordSync.js';
+import {discordAccountOf, SYNC_STATE, syncUserFromDiscord} from '../../lib/userDiscordSync.js';
+import {canReadWithSignIn} from '../../lib/discordOAuth.js';
 
 /**
  * Paramètres > Profil: the member's own profile following their Discord account (pseudo, photo,
@@ -13,13 +14,13 @@ export async function registerProfileSyncRoutes(app: FastifyInstance) {
     const state = async (userId: string) => {
         const [user, account, deps] = await Promise.all([
             prisma.user.findUnique({where: {id: userId}, select: SYNC_STATE}),
-            prisma.account.findFirst({where: {userId, providerId: 'discord'}, select: {id: true}}),
+            discordAccountOf(userId),
             defaultDiscordDeps(),
         ]);
         return {
             linked: !!account,
-            // Without the bot, Discord cannot be read
-            available: !!deps.token,
+            // Read with the member's own Discord sign-in, or else the association's bot
+            available: canReadWithSignIn(account) || !!deps.token,
             enabled: !!user?.discordSync,
             syncedAt: user?.discordSyncedAt?.getTime() ?? null,
             error: user?.discordSyncError ?? null,
