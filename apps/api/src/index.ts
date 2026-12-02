@@ -9,6 +9,7 @@ import {registerV1Routes} from './routes/v1/index.js';
 import {API_HOST, API_PORT, assertRequiredSecrets} from './env.js';
 import {startNewsletterScheduler} from './lib/scheduler.js';
 import {startTeamDiscordSync} from './lib/teamDiscordSync.js';
+import {startUserDiscordSync} from './lib/userDiscordSync.js';
 import {seedDefaultRoles} from './lib/seed.js';
 import {ensureBaseData} from './lib/baseData.js';
 import {prisma} from './prisma.js';
@@ -107,6 +108,7 @@ await seedDefaultRoles();
 startNewsletterScheduler();
 // Team showcase: names and photos of people linked to Discord
 startTeamDiscordSync();
+startUserDiscordSync();
 // Push reminders before the permanences volunteers registered for (mobile app)
 startPermanenceReminders();
 startRetentionJobs();

@@ -13,7 +13,8 @@ import {
 import {SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar} from "@/components/ui/sidebar";
 import {useSession} from "@/lib/auth-client";
 import {signOutEverywhere} from "@/lib/sign-out";
-import {ChevronsUpDown, LogOut, Settings} from "lucide-react";
+import {LogOut, Settings} from "lucide-react";
+import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {toast} from "sonner";
 
@@ -25,6 +26,9 @@ export function UserButton({className}: { className?: string }) {
     if (!session) return null;
 
     const user = session.user;
+    // What other members see: the pseudo, never the full name nor the e-mail (kept in Paramètres)
+    const shownName = (user as {displayUsername?: string | null}).displayUsername || user.name;
+    const username = (user as {username?: string | null}).username;
 
     const handleSignOut = async () => {
         await signOutEverywhere(() => {
@@ -34,25 +38,29 @@ export function UserButton({className}: { className?: string }) {
     };
 
     return (
+        // As in Discord's user area: photo with a green dot, pseudo and "En ligne", the settings at hand
         <SidebarMenu className={className}>
-            <SidebarMenuItem>
+            <SidebarMenuItem className="flex items-center gap-1 rounded-lg bg-sidebar-accent/60 p-1">
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <SidebarMenuButton
                             size="lg"
-                            className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground border shadow-sm hover:bg-sidebar-accent transition-colors"
+                            aria-label={`${shownName}, en ligne : menu du compte`}
+                            className="min-w-0 flex-1 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground hover:bg-sidebar-accent transition-colors"
                         >
-                            <Avatar className="h-8 w-8 rounded-lg border">
-                                <AvatarImage src={user.image || ""} alt={user.name}/>
-                                <AvatarFallback className="rounded-lg bg-primary text-primary-foreground font-bold">
-                                    {user.name?.slice(0, 2).toUpperCase() || "US"}
-                                </AvatarFallback>
-                            </Avatar>
+                            <span className="relative shrink-0">
+                                <Avatar className="h-8 w-8 rounded-full">
+                                    <AvatarImage src={user.image || ""} alt=""/>
+                                    <AvatarFallback className="rounded-full bg-primary text-primary-foreground font-bold">
+                                        {shownName?.slice(0, 2).toUpperCase() || "US"}
+                                    </AvatarFallback>
+                                </Avatar>
+                                <span aria-hidden className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-sidebar"/>
+                            </span>
                             <div className="grid flex-1 text-left text-sm leading-tight">
-                                <span className="truncate font-bold">{user.name}</span>
-                                <span className="truncate text-xs text-muted-foreground font-medium">{user.email}</span>
+                                <span className="truncate font-semibold">{shownName}</span>
+                                <span className="truncate text-xs text-muted-foreground">En ligne</span>
                             </div>
-                            <ChevronsUpDown className="ml-auto size-4 opacity-50"/>
                         </SidebarMenuButton>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
@@ -63,15 +71,15 @@ export function UserButton({className}: { className?: string }) {
                     >
                         <DropdownMenuLabel className="p-0 font-normal">
                             <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                                <Avatar className="h-8 w-8 rounded-lg border">
-                                    <AvatarImage src={user.image || ""} alt={user.name}/>
-                                    <AvatarFallback className="rounded-lg bg-primary text-primary-foreground font-bold">
-                                        {user.name?.slice(0, 2).toUpperCase() || "US"}
+                                <Avatar className="h-8 w-8 rounded-full">
+                                    <AvatarImage src={user.image || ""} alt=""/>
+                                    <AvatarFallback className="rounded-full bg-primary text-primary-foreground font-bold">
+                                        {shownName?.slice(0, 2).toUpperCase() || "US"}
                                     </AvatarFallback>
                                 </Avatar>
                                 <div className="grid flex-1 text-left text-sm leading-tight">
-                                    <span className="truncate font-semibold">{user.name}</span>
-                                    <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+                                    <span className="truncate font-semibold">{shownName}</span>
+                                    {username && <span className="truncate text-xs text-muted-foreground">@{username}</span>}
                                 </div>
                             </div>
                         </DropdownMenuLabel>
@@ -89,6 +97,10 @@ export function UserButton({className}: { className?: string }) {
                         </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
+                <Link href="/app/settings" title="Paramètres" aria-label="Paramètres"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden">
+                    <Settings className="size-4" aria-hidden/>
+                </Link>
             </SidebarMenuItem>
         </SidebarMenu>
     );

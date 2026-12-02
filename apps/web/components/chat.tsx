@@ -1,6 +1,6 @@
 "use client";
 import {GifPicker} from "gif-picker-react";
-import {Tenor} from "gif-picker-react/providers/tenor";
+import {ContentFilter, Klipy} from "gif-picker-react/providers/klipy";
 import {EmojiPicker, EmojiPickerContent, EmojiPickerFooter, EmojiPickerSearch,} from "@/components/ui/emoji-picker";
 import {
     Check,
@@ -106,6 +106,11 @@ function UnreadSeparator({onSeen}: { onSeen: () => void }) {
 export function Chat(props: { channelID: string, statusID: number }) {
     const {channelID, statusID} = props;
     const [status, setStatus] = useState(statusID);
+    const gifProvider = React.useMemo(() => Klipy(process.env.NEXT_PUBLIC_KLIPY_KEY as string, {
+        locale: "fr_FR",
+        contentFilter: ContentFilter.HIGH,
+        showBranding: true,
+    }), []);
     /** A direct conversation between two members: no permanence tools, sent through the API (it tells the other member) */
     const isDirect = isDirectChannel(channelID);
     // Dialogs closed by hand once their request succeeded (a closing button must not be the
@@ -1564,7 +1569,9 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                 </Button>
                             </PopoverTrigger>
                             <PopoverContent className="w-fit p-0">
-                                <GifPicker provider={Tenor(process.env.NEXT_PUBLIC_TENOR_KEY as string)}
+                                {/* KLIPY (Tenor's API closed in June 2026): called from the browser and its GIFs loaded
+                                    directly, as its terms require; strictest content filter, French searches */}
+                                <GifPicker provider={gifProvider}
                                            onGifClick={(gif) => {
                                                sendMessage(gif.imageUrl)
                                                setGifOpen(false);

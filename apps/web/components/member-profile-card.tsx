@@ -66,7 +66,10 @@ export function MemberProfileCard({userId, name, image, children, className, sid
                 </button>
             </PopoverTrigger>
             <PopoverContent side={side} align="start" className="w-72 p-0 overflow-hidden">
-                <div className="h-14 bg-primary/15"/>
+                {profile?.banner
+                    // eslint-disable-next-line @next/next/no-img-element -- a data URL, nothing to optimise
+                    ? <img src={profile.banner} alt="" className="h-24 w-full object-cover"/>
+                    : <div className="h-14 bg-primary/15"/>}
                 <div className="px-4 pb-4 -mt-8 space-y-3">
                     <Avatar className="h-16 w-16 rounded-2xl border-4 border-popover">
                         <AvatarImage src={shown.image || ""} alt=""/>

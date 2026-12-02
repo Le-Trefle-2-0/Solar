@@ -52,7 +52,10 @@ export default async function VolunteerPrivacyPage() {
                             <h2 className="text-2xl font-bold mb-4">2. Les données que nous traitons</h2>
                             <ul className="list-disc pl-6 mb-6 space-y-2">
                                 <li><strong>Votre compte</strong> : nom, pseudo, adresse e-mail, rôles, photo de profil, moyens de connexion
-                                    (mot de passe chiffré, clés de sécurité, double authentification, compte Discord si vous le liez).</li>
+                                    (mot de passe chiffré, clés de sécurité, double authentification, compte Discord si vous le liez).
+                                    Si vous activez la synchronisation avec Discord, Solar y lit votre pseudo, votre photo et votre
+                                    bannière pour les afficher ; rien de Solar n&apos;est envoyé à Discord, ni votre nom complet ni vos
+                                    informations d&apos;adhésion.</li>
                                 <li><strong>Votre adhésion</strong> : prénom, nom, date de naissance, adresse, pièce d&apos;identité et extrait de
                                     casier judiciaire, ainsi que leur état de vérification.</li>
                                 <li><strong>Vos signatures</strong> : l&apos;acceptation de cette notice et des documents de l&apos;association

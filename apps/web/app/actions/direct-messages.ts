@@ -19,7 +19,7 @@ async function activeMember(userId: string) {
     if (isBotAccount(userId)) return null;
     const user = await prisma.user.findUnique({
         where: {id: userId},
-        select: {id: true, name: true, displayUsername: true, image: true, role: true, createdAt: true, email: true, ...STANDING_SELECT},
+        select: {id: true, name: true, displayUsername: true, image: true, banner: true, role: true, createdAt: true, email: true, ...STANDING_SELECT},
     });
     if (!user || user.email.endsWith(DELETED_EMAIL_DOMAIN) || isBanned(user)) return null;
     return user;
@@ -29,6 +29,8 @@ export type MemberProfile = {
     id: string;
     name: string;
     image: string | null;
+    /** From Discord when the member syncs their profile */
+    banner: string | null;
     roles: {name: string; icon: string | null}[];
     memberSince: number;
     isSelf: boolean;
@@ -53,6 +55,7 @@ export async function memberProfileAction(userId: string): Promise<{profile?: Me
             id: user.id,
             name: user.displayUsername || user.name,
             image: user.image,
+            banner: user.banner,
             roles,
             memberSince: user.createdAt.getTime(),
             isSelf: user.id === access.userId,

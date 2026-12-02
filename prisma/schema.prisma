@@ -74,6 +74,15 @@ model User {
   lastName               String?             @db.Text
   newsletterSubscription Boolean             @default(false)
   onboardedAt            DateTime?
+  /// Pseudo (displayUsername), photo and banner follow the linked Discord account. Read from
+  /// Discord only: nothing of Solar (full name, membership details) is ever sent there
+  discordSync            Boolean             @default(false)
+  /// Profile banner (from Discord when synced), as a data URL
+  banner                 String?             @db.LongText
+  discordAvatarHash      String?
+  discordBannerHash      String?
+  discordSyncedAt        DateTime?
+  discordSyncError       String?             @db.Text
   accounts               Account[]
   apikeys                Apikey[]
   events                 Event[]

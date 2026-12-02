@@ -54,6 +54,7 @@ import {AudioSettings} from "@/components/settings/audio-settings";
 import {VoiceModeSettings} from "@/components/settings/voice-mode-settings";
 import {SoundSettings} from "@/components/settings/sound-settings";
 import {AboutSettings} from "@/components/settings/about-settings";
+import {DiscordProfileSync} from "@/components/settings/discord-profile-sync";
 import {describeDevice} from "@/lib/devices";
 import {signOutEverywhere} from "@/lib/sign-out";
 import {cn} from "@/lib/utils";
@@ -133,6 +134,8 @@ export default function SettingsPage() {
     /** Why the list could not be read: better-auth only lists sessions within 24 h of signing in. */
     const [sessionsError, setSessionsError] = useState<'stale' | 'failed' | null>(null);
     const [accounts, setAccounts] = useState<any[]>([]);
+    /** Pseudo and photo follow Discord: not changed here meanwhile */
+    const [discordSynced, setDiscordSynced] = useState(false);
 
     const fetchSessions = async () => {
         const {data, error} = await authClient.listSessions();
@@ -560,7 +563,7 @@ export default function SettingsPage() {
                                         <div className="space-y-4 flex-1 max-w-sm">
                                             <div className="space-y-2">
                                                 <Label htmlFor="imageFile">Photo de profil</Label>
-                                                <Button type="button" variant="outline" className="gap-2"
+                                                <Button type="button" variant="outline" className="gap-2" disabled={discordSynced}
                                                         onClick={() => document.getElementById("imageFile")?.click()}>
                                                     <Upload className="h-4 w-4" aria-hidden/>
                                                     Choisir une photo
@@ -574,7 +577,9 @@ export default function SettingsPage() {
                                                     tabIndex={-1}
                                                     onChange={handleImageUpload}
                                                 />
-                                                <p className="text-xs text-muted-foreground">JPEG ou PNG.</p>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {discordSynced ? "Votre photo suit Discord." : "JPEG ou PNG."}
+                                                </p>
                                             </div>
                                         </div>
                                     </div>
@@ -597,6 +602,11 @@ export default function SettingsPage() {
                                                 defaultValue={(user as any).username || ""}
                                                 placeholder="mon_pseudo"
                                             />
+                                            {discordSynced && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    Le nom affiché aux autres membres suit votre pseudo Discord ; celui-ci sert à vous connecter.
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
                                     <Button type="submit" disabled={loading}>
@@ -606,6 +616,7 @@ export default function SettingsPage() {
                                 </form>
                             </CardContent>
                         </Card>
+                        <DiscordProfileSync linked={accounts.some(a => a.providerId === "discord")} onEnabledChange={setDiscordSynced}/>
                     </TabsContent>
 
                     <TabsContent value="account" className="min-w-0 space-y-6">

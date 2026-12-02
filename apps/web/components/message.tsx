@@ -98,38 +98,8 @@ export function Message(props: {
         : node;
     const {socket} = useSocket();
 
-    const mediaTenorGifRegex = /^https:\/\/media\.tenor\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.gif$/;
-    const tenorViewRegex = /^https:\/\/tenor\.com\/view\/[A-Za-z0-9_-]+-gif-(\d+)$/;
-
-    const [resolvedTenorGif, setResolvedTenorGif] = useState<string | null>(null);
-    const [loadingTenorGif, setLoadingTenorGif] = useState(false);
-
-    useEffect(() => {
-        const match = content.match(tenorViewRegex);
-        if (match) {
-            const id = match[1];
-            const fetchTenorGif = async () => {
-                try {
-                    const res = await fetch(`https://tenor.googleapis.com/v2/posts?ids=${id}&key=${process.env.NEXT_PUBLIC_TENOR_KEY}`);
-                    const data = await res.json();
-                    // The actual structure might differ: adjust if needed
-                    const mediaUrl = data?.results?.[0]?.media_formats?.gif?.url
-                        || data?.results?.[0]?.media_formats?.mediumgif?.url;
-                    if (mediaUrl) {
-                        setResolvedTenorGif(mediaUrl);
-                    } else {
-                        setResolvedTenorGif(null);
-                    }
-                } catch (error) {
-                    console.error("Failed to fetch Tenor GIF:", error);
-                    setResolvedTenorGif(null);
-                }
-            };
-            fetchTenorGif();
-        } else {
-            setResolvedTenorGif(null);
-        }
-    }, [content]);
+    // A GIF sent from the picker (KLIPY), or one sent earlier from Tenor (its images are still served)
+    const gifRegex = /^https:\/\/(?:static[0-9]?\.klipy\.com\/[A-Za-z0-9_\/.-]+\.(?:gif|webp)|media\.tenor\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.gif)$/;
 
 
     const urlRegex = /(https?:\/\/[^\s]+)/g;
@@ -253,12 +223,13 @@ export function Message(props: {
             data-slot="message"
             data-last-in-block={isLastInBlock ? "" : undefined}
             className={cn(
-                "relative group w-full flex flex-row gap-2 transition-colors duration-200 rounded-lg px-2",
+                // Same room above and below the text, so a highlighted one-line message is not flush at the bottom
+                "relative group w-full flex flex-row gap-2 transition-colors duration-200 rounded-lg px-2 py-1",
                 isLastInBlock ? 'mb-6' : 'mb-1',
                 "hover:bg-neutral-200 dark:hover:bg-neutral-800",
                 replyTargetId === id ? 'ring-2 ring-blue-400 bg-blue-50/50' : '',
                 // Mentions me: a band on the side, as on Discord
-                mentionsMe && 'bg-amber-200/70 dark:bg-amber-400/20 border-l-4 border-amber-500 rounded-l-none hover:bg-amber-200 dark:hover:bg-amber-400/25'
+                mentionsMe && 'bg-amber-50 dark:bg-amber-300/[0.07] border-l-2 border-amber-400/80 rounded-l-none hover:bg-amber-100/70 dark:hover:bg-amber-300/10'
             )}
         >
             <div
@@ -343,7 +314,7 @@ export function Message(props: {
                     </>
                 )}
             </div>
-            <div data-slot="message-gutter" className="w-12 flex-shrink-0 flex flex-col items-center justify-start pt-2">
+            <div data-slot="message-gutter" className="w-12 flex-shrink-0 flex flex-col items-center justify-start pt-1">
                 {showAuthorInfo ? (
                     withProfile(
                         <Avatar className="h-10 w-10 rounded-xl border">
@@ -442,9 +413,9 @@ export function Message(props: {
                     </div>
                 ) : (
                     <div className="text-base font-normal text-foreground whitespace-pre-wrap break-words max-w-full">
-                        {mediaTenorGifRegex.test(content) || resolvedTenorGif ? (
+                        {gifRegex.test(content) ? (
                             <Image
-                                src={resolvedTenorGif || content}
+                                src={content}
                                 alt="GIF"
                                 height={256}
                                 width={256}
