@@ -57,7 +57,13 @@ const pluginList: any[] = [
             expirationTime: "15m",
             // The API, the realtime and the voice services check that this session is still
             // open: signing out or resetting the password ends their access at once (#276)
-            definePayload: ({user, session}) => ({...user, sid: session.id}),
+            // Never the photo nor the banner: as data URLs (Discord's can be animated, up to a few
+            // MB) they made the token too big for request headers and the realtime handshake, and
+            // nothing reads them from the token
+            definePayload: ({user, session}) => {
+                const {image: _image, banner: _banner, ...rest} = user as typeof user & {banner?: unknown};
+                return {...rest, sid: session.id};
+            },
         },
     }),
     // The app signs in with cookies only: a session token sent as "Authorization: Bearer", and

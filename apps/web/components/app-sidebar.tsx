@@ -48,6 +48,7 @@ import {isTicketCallLive, useVoiceStatus} from "@/hooks/use-voice-status";
 import {UserButton} from "@/components/user-button";
 import {DirectMessagesNav} from "@/components/direct-messages-nav";
 import {isDirectChannel} from "@/lib/direct-channel";
+import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 
 /**
  * Where an open écoute stands, from the viewer's side: waiting for a volunteer, assigned to
@@ -84,6 +85,16 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         : pathname === '/app/be' ? '1'
             : pathname === '/app/chat' ? 'chat'
                 : null;
+
+    // Where closing the settings leads back to (kept across a Discord sign-in round trip)
+    useEffect(() => {
+        if (pathname.startsWith("/app/settings")) return;
+        try {
+            sessionStorage.setItem(LAST_APP_PAGE_KEY, pathname + window.location.search);
+        } catch {
+            // Storage refused: the settings close to the home page
+        }
+    }, [pathname]);
 
     const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set(unreadChannelIds));
     const [pendingIds, setPendingIds] = useState<Set<string>>(new Set(pendingDocsIds));

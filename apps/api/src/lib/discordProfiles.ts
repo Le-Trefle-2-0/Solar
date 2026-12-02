@@ -120,12 +120,16 @@ export async function fetchDiscordFullProfile(discordId: string, given?: Discord
     const user = await discordGet<DiscordUser>(deps, `/users/${discordId}`);
     if (!user) throw new DiscordProfileError('not_found', 'Aucun compte Discord avec cet identifiant');
 
+    // Still images, small: a member's photo is sent with each of their messages, an animated
+    // 256px GIF weighed up to a megabyte
+    const still = (url: string, size: number) => url.replace(/\.(gif|png)\?size=\d+$/,`.webp?size=${size}`);
     const avatar = avatarOf(user, deps.guildId, member);
+    const banner = bannerOf(user, deps.guildId, member);
     return {
         displayName: displayNameOf(user, member),
-        avatarUrl: avatar.url,
+        avatarUrl: still(avatar.url, 128),
         avatarHash: avatar.hash,
-        banner: bannerOf(user, deps.guildId, member),
+        banner: banner ? {...banner, url: still(banner.url, 600)} : null,
     };
 }
 

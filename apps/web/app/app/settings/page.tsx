@@ -55,6 +55,7 @@ import {VoiceModeSettings} from "@/components/settings/voice-mode-settings";
 import {SoundSettings} from "@/components/settings/sound-settings";
 import {AboutSettings} from "@/components/settings/about-settings";
 import {DiscordProfileSync} from "@/components/settings/discord-profile-sync";
+import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 import {describeDevice} from "@/lib/devices";
 import {signOutEverywhere} from "@/lib/sign-out";
 import {cn} from "@/lib/utils";
@@ -92,10 +93,19 @@ export default function SettingsPage() {
     const openSection = (value: string) => router.replace(`${pathname}?section=${value}`, {scroll: false});
     const sectionLabel = SECTION_LABELS[section] ?? "";
 
-    /** Back to where the settings were opened from (sections replace each other in the history). */
+    /**
+     * Back to the Solar page the settings were opened from. Not the browser's "back": after linking
+     * Discord, the previous page in the tab's history is Discord's own.
+     */
     const close = useCallback(() => {
-        if (window.history.length > 1) router.back();
-        else router.push("/app");
+        let back = "/app";
+        try {
+            const last = sessionStorage.getItem(LAST_APP_PAGE_KEY);
+            if (last && last.startsWith("/app") && !last.startsWith("/app/settings")) back = last;
+        } catch {
+            // Storage refused (private window): the home page
+        }
+        router.push(back);
     }, [router]);
 
     // Escape closes the settings, as in Discord, unless a dialog or a menu is open: Escape is theirs then
