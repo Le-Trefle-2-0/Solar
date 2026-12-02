@@ -9,7 +9,7 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Switch} from "@/components/ui/switch";
 import * as Icons from "lucide-react";
-import {ChevronDown, ChevronUp, Crown, GripVertical, Lock, Plus, RotateCcw, Shield, Trash2} from "lucide-react";
+import {Crown, GripVertical, Lock, Plus, RotateCcw, Shield, Trash2} from "lucide-react";
 import {IconPicker} from "@/components/ui/icon-picker";
 import {ALL_PERMISSIONS, PERMISSION_METADATA} from "@/lib/permissions";
 import {toast} from "sonner";
@@ -145,7 +145,7 @@ export function RolesManager() {
         setRoles(newRoles);
     };
 
-    /** Keyboard and screen reader alternative to dragging: one place up (-1) or down (+1). */
+    /** Keyboard alternative to dragging (Alt + ↑ / ↓ on the role): one place up (-1) or down (+1). */
     const moveRole = (index: number, step: -1 | 1) => {
         const target = index + step;
         if (target < 0 || target >= roles.length || !canManage(roles[index]) || !canManage(roles[target])) return;
@@ -307,6 +307,11 @@ export function RolesManager() {
                                     <button type="button"
                                             className="flex flex-1 min-w-0 items-center gap-3 text-left rounded-md"
                                             aria-pressed={editingRole?.id === role.id}
+                                            onKeyDown={(e) => {
+                                                if (!manageable || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+                                                e.preventDefault();
+                                                moveRole(index, e.key === "ArrowUp" ? -1 : 1);
+                                            }}
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 setEditingRole({...role});
@@ -319,28 +324,12 @@ export function RolesManager() {
                                         </span>
                                         {renderRoleIcon(role)}
                                         <span className="font-medium text-sm truncate">{role.name}</span>
-                                        {!manageable && <span className="sr-only">, rôle égal ou supérieur au vôtre</span>}
+                                        {manageable
+                                            ? <span className="sr-only">, Alt et flèches haut ou bas pour le déplacer</span>
+                                            : <span className="sr-only">, rôle égal ou supérieur au vôtre</span>}
                                     </button>
                                     {manageable && (
                                         <div className="flex items-center gap-1">
-                                            <Button variant="ghost" size="icon" className="h-8 w-8"
-                                                    aria-label={`Monter le rôle ${role.name}`}
-                                                    disabled={index === 0 || !canManage(roles[index - 1])}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        moveRole(index, -1);
-                                                    }}>
-                                                <ChevronUp className="h-4 w-4"/>
-                                            </Button>
-                                            <Button variant="ghost" size="icon" className="h-8 w-8"
-                                                    aria-label={`Descendre le rôle ${role.name}`}
-                                                    disabled={index === roles.length - 1 || !canManage(roles[index + 1])}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        moveRole(index, 1);
-                                                    }}>
-                                                <ChevronDown className="h-4 w-4"/>
-                                            </Button>
                                             {role.name !== DEFAULT_ROLE && (
                                                 <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive"
                                                         aria-label={`Supprimer le rôle ${role.name}`}
