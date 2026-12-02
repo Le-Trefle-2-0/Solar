@@ -20,7 +20,7 @@ profite donc tout de suite à l'application, sans nouvelle version.
 | Commande | Serveur chargé | Pour le changer |
 |---|---|---|
 | `npm run dev:desktop` | `http://localhost:3000` (le site lancé avec `npm run dev`) | `SOLAR_DEV_URL=http://localhost:3005` |
-| `npm run build:desktop` | `https://solar.letrefle.org` | `SOLAR_URL=https://beta.example.org` |
+| `npm run build:desktop` | `https://letrefle.org` | `SOLAR_URL=https://beta.example.org` |
 
 L'adresse est fixée à la compilation (`src-tauri/build.rs`) : une version publiée ne peut pas être redirigée
 vers un autre serveur. Seul ce serveur peut appeler les fonctions de l'application ; HTTPS est obligatoire, sauf

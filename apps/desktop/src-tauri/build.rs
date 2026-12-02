@@ -1,7 +1,7 @@
 //! Picks the Solar server this build loads, and lets only that server call the app's commands.
 //!
 //! - debug builds (`npm run dev`): http://localhost:3000, or SOLAR_DEV_URL
-//! - release builds (`npm run build`): https://solar.letrefle.org, or SOLAR_URL
+//! - release builds (`npm run build`): https://letrefle.org, or SOLAR_URL
 //!
 //! The address reaches the code as SOLAR_SERVER_URL, and capabilities/server.json (generated, not
 //! committed) grants the commands below to that origin only.
@@ -9,7 +9,7 @@
 use std::{env, fs, path::Path};
 
 const DEV_DEFAULT: &str = "http://localhost:3000";
-const PROD_DEFAULT: &str = "https://solar.letrefle.org";
+const PROD_DEFAULT: &str = "https://letrefle.org";
 
 /// Every command of the app. Commands left out of this list are refused to every page.
 const COMMANDS: &[&str] = &[

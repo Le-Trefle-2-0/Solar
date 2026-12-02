@@ -20,7 +20,7 @@ React Native. On y installe donc ses dépendances à part (`npm install` dans `a
 
 ## Serveur
 
-Production par défaut (`https://solar.letrefle.org`). Pour un build de développement branché sur le serveur
+Production par défaut (`https://letrefle.org`, l'API sur `api.letrefle.org`, le temps réel sur `ws.letrefle.org`, le vocal sur `voice.letrefle.org`). Pour un build de développement branché sur le serveur
 local, `EXPO_PUBLIC_SOLAR_URL` donne l'adresse de l'ordinateur **sur le réseau local** (un téléphone ne
 voit pas son `localhost`), par exemple `http://192.168.1.20:3000`.
 
@@ -136,6 +136,68 @@ workflow lance lui-même.
 Les tests de bout en bout (`maestro/`) tournent sur un émulateur Android à chaque pull request qui touche l'app
 (workflow GitHub *Apps mobiles — tests de bout en bout*). Ceux qui se connectent demandent un compte de test dans
 les secrets `MAESTRO_TEST_EMAIL` et `MAESTRO_TEST_PASSWORD`.
+
+## Publier sur l'App Store (diffusion non répertoriée)
+
+Pour les bénévoles, sans la limite de 90 jours de TestFlight : l'app est validée par Apple puis diffusée
+« non répertoriée » (introuvable dans la recherche de l'App Store, installable par le lien). Les builds de
+production lisent l'environnement **production** d'expo.dev, vide : ils prennent les adresses par défaut
+du code, celles de la production (section Serveur).
+
+### 1. Le serveur
+
+- `stable` déployé, avec la page `https://letrefle.org/confidentialite/benevoles` (politique de
+  confidentialité de la fiche) en ligne.
+- Le compte de test des validateurs, sur le serveur, depuis le dossier de la version en service :
+  `npm run create:review-account -- --email <adresse>`. Noter le mot de passe affiché (une seule fois).
+
+### 2. Le build et l'envoi
+
+```powershell
+npx eas-cli@latest build --platform ios --profile production
+npx eas-cli@latest submit --platform ios --latest
+```
+
+L'envoi demande la clé App Store Connect (questions interactives) : le lancer depuis un terminal.
+
+### 3. La fiche (`store.config.json`)
+
+Titre, sous-titre, description, mots-clés, catégories, classification par âge et notes pour les
+validateurs (en anglais) sont dans `store.config.json`. Le contact pour la validation et le compte de test
+ne sont pas commités : `store.config.js` les lit dans l'environnement au moment de l'envoi.
+
+```powershell
+$env:REVIEW_FIRST_NAME = "…"; $env:REVIEW_LAST_NAME = "…"; $env:REVIEW_EMAIL = "…"; $env:REVIEW_PHONE = "+33 …"
+$env:REVIEW_DEMO_EMAIL = "<adresse du compte de test>"; $env:REVIEW_DEMO_PASSWORD = "<son mot de passe>"
+npx eas-cli@latest metadata:push
+```
+
+### 4. Dans App Store Connect (ce que `metadata:push` ne fait pas)
+
+- **Captures d'écran** : iPhone 6,9 pouces et iPad 13 pouces (l'app tourne sur iPad), prises avec le
+  compte de test, sans données réelles d'écoute.
+- **Confidentialité de l'app** (questionnaire) : données liées à l'utilisateur, pour le fonctionnement de
+  l'app, sans suivi publicitaire :
+  - Coordonnées : nom, adresse e-mail ;
+  - Contenu utilisateur : messages (écoutes, discussions), photo de profil ;
+  - Identifiants : identifiant utilisateur.
+  Ni publicité, ni outil d'analyse ou de rapports de plantage. Les appels vocaux ne sont pas enregistrés.
+- **Classification par âge** : envoyée par `metadata:push` ; vérifier les réponses (thèmes sensibles
+  occasionnels, messagerie, contenus des utilisateurs, sujets de santé et de bien-être).
+- **Distribution** : prix gratuit ; dans *Disponibilité*, les pays (au moins la France).
+- Choisir le build envoyé, puis *Ajouter pour vérification*. La publication est manuelle
+  (`automaticRelease: false`) : une fois l'app acceptée, la publier quand la diffusion non répertoriée est
+  accordée.
+
+### 5. La diffusion non répertoriée
+
+La demander à Apple avec le formulaire « Unlisted App Distribution » (developer.apple.com/support/unlisted-app-distribution),
+avant ou après la validation, avec l'identifiant de l'app (6749146710). Une fois accordée, le lien de l'App
+Store de Solar est à transmettre aux bénévoles. Supprimer ensuite le compte de test :
+`npm run create:review-account -- --email <adresse> --delete`.
+
+Les mises à jour sans nouveau build vont aux builds de production par le canal `production`
+(`node scripts/publish-update.mjs --channel production --environment production --message "…"`).
 
 ## Appareils compatibles
 
