@@ -275,6 +275,7 @@ Solar et son manifeste d'application ; sans `brand`, ce sont ceux de l'associati
 
 - `npm run dev:all` : Lance tous les services en mode dev.
 - `npm run setup:admin` : Outil de création du premier administrateur.
+- `npm run create:review-account -- --email <adresse>` : Crée (ou remet en état, avec un nouveau mot de passe) un compte de test pour les équipes de validation des stores (App Review d'Apple, Google Play), à renseigner dans App Store Connect > Informations pour la validation de l'app. C'est un bénévole ordinaire (rôle « Bénévole Écoutant », ou `--role "…"` sans droit de gestion, donc sans double authentification), ses pièces comptées comme reçues, les documents et la notice déjà signés : il ouvre l'application tout de suite. Le mot de passe est généré et affiché une seule fois (ou `--password "…"`, 12 caractères au moins). À supprimer après la validation : `--email <adresse> --delete`. Sur le serveur, depuis le dossier de la version en service.
 - `npm run reset:owner-2fa` : Retire la double authentification du compte propriétaire (application d'authentification et codes de secours perdus) et le déconnecte partout. Sur un serveur compilé : `node apps/api/dist/scripts/reset-owner-2fa.js`.
 - `npm run db` : Réinitialise la base de données (Attention : destructif).
 - `npm run build:all` : Compile tous les services pour la production.
