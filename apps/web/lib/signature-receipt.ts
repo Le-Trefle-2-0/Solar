@@ -40,7 +40,7 @@ export async function sendSignatureCopy(copy: SignedCopy): Promise<void> {
     const user = await prisma.user.findUnique({where: {id: copy.userId}, select: {email: true, name: true}});
     if (!user?.email || user.email.endsWith(".invalid")) return;
 
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://solar.letrefle.org").replace(/\/$/, "");
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://letrefle.org").replace(/\/$/, "");
     const when = copy.signedAt.toLocaleString("fr-FR", {dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris"});
 
     // The PDFs, as long as they stay reasonably small together

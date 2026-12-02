@@ -83,7 +83,7 @@ const MAX_DISCORD_MESSAGES = 6;
  * formatting, link or mention), split over a bounded number of messages (#265).
  */
 async function sendApplicationToDiscord(webhook: string, title: string, answers: { label: string; value: string }[]) {
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://solar.letrefle.org";
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://letrefle.org";
     const fields: { name: string; value: string; inline: boolean }[] = [];
     for (const {label, value} of answers) {
         const text = escapeDiscord(value || "Non renseigné");
@@ -331,7 +331,7 @@ export async function updateRecruitment(id: string, data: z.infer<typeof recruit
             const {getResendClient} = await import("@/lib/resend");
             const resend = getResendClient();
 
-            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://solar.letrefle.org";
+            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://letrefle.org";
             const recruitmentUrl = `${baseUrl}/benevoles/${id}`;
 
             const {html} = renderEmailTemplate({
@@ -439,7 +439,7 @@ export async function toggleRecruitment(id: string, enabled: boolean) {
             const {getResendClient} = await import("@/lib/resend");
             const resend = getResendClient();
 
-            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://solar.letrefle.org";
+            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://letrefle.org";
             const recruitmentUrl = `${baseUrl}/benevoles/${id}`;
 
             const {html} = renderEmailTemplate({

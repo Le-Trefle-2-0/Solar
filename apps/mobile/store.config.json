@@ -1,0 +1,65 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "copyright": "2026 Le Trèfle 2.0",
+    "categories": [
+      "PRODUCTIVITY",
+      "SOCIAL_NETWORKING"
+    ],
+    "info": {
+      "fr-FR": {
+        "title": "Solar - Le Trèfle 2.0",
+        "subtitle": "Outil des bénévoles écoutants",
+        "description": "Solar est l'application des bénévoles de l'association Le Trèfle 2.0, qui offre une écoute anonyme et un soutien moral gratuits.\n\nElle est réservée aux bénévoles de l'association : les comptes sont créés par l'équipe, sur invitation.\n\nAVEC SOLAR, LES BÉNÉVOLES PEUVENT :\n• Recevoir les demandes d'écoute et répondre aux personnes, par écrit ou en appel vocal\n• Suivre leurs écoutes en cours, même téléphone verrouillé (Activité en direct)\n• Rejoindre la permanence du moment et échanger avec l'équipe\n• Consulter le planning et s'inscrire aux permanences\n• Rédiger la transmission à la fin d'une écoute\n• Être prévenus d'une nouvelle écoute, d'un message ou d'un appel à renfort\n\nCONFIDENTIALITÉ\nLes notifications n'affichent jamais le contenu d'une écoute. L'accès peut être protégé par Face ID, et les captures d'écran sont bloquées pendant les écoutes. Le nom complet et les informations d'adhésion des bénévoles restent dans Solar.",
+        "keywords": [
+          "bénévole",
+          "écoute",
+          "soutien",
+          "association",
+          "permanence",
+          "planning",
+          "trèfle",
+          "entraide"
+        ],
+        "releaseNotes": "Première version de Solar sur l'App Store.",
+        "privacyPolicyUrl": "https://letrefle.org/confidentialite/benevoles",
+        "supportUrl": "https://letrefle.org/faq",
+        "marketingUrl": "https://letrefle.org"
+      }
+    },
+    "advisory": {
+      "alcoholTobaccoOrDrugUseOrReferences": "NONE",
+      "contests": "NONE",
+      "gambling": false,
+      "gamblingSimulated": "NONE",
+      "horrorOrFearThemes": "NONE",
+      "matureOrSuggestiveThemes": "INFREQUENT_OR_MILD",
+      "medicalOrTreatmentInformation": "NONE",
+      "profanityOrCrudeHumor": "NONE",
+      "sexualContentGraphicAndNudity": "NONE",
+      "sexualContentOrNudity": "NONE",
+      "unrestrictedWebAccess": false,
+      "violenceCartoonOrFantasy": "NONE",
+      "violenceRealistic": "NONE",
+      "violenceRealisticProlongedGraphicOrSadistic": "NONE",
+      "seventeenPlus": false,
+      "kidsAgeBand": null,
+      "ageRatingOverride": "NONE",
+      "koreaAgeRatingOverride": "NONE",
+      "messagingAndChat": true,
+      "userGeneratedContent": true,
+      "healthOrWellnessTopics": true,
+      "advertising": false,
+      "ageAssurance": false,
+      "parentalControls": false,
+      "lootBox": false,
+      "gunsOrOtherWeapons": "NONE"
+    },
+    "release": {
+      "automaticRelease": false
+    },
+    "review": {
+      "notes": "Solar is the internal tool of Le Trèfle 2.0, a French non-profit offering free, anonymous emotional support by chat and voice calls. The app is only for the association's volunteers: accounts are created by the association on invitation, there is no public sign-up.\n\nTo sign in: tap \"Se connecter\", then enter the demo account's e-mail and password (\"Se connecter avec Discord\" is not needed).\n\nThe demo account is an ordinary volunteer. What you can try:\n- Écoutes (first tab): support conversations waiting or in progress. Outside a permanence (a staffed time slot) the list may be empty.\n- Planning: the permanences, which a volunteer can sign up for.\n- Discussion and Permanence: chat between volunteers.\n- Paramètres: notifications, sounds, Face ID lock.\n\nThe microphone is used only during voice calls with a person being supported or within the team. Screenshots are blocked in conversations to protect the people who reach out. The app is in French only."
+    }
+  }
+}

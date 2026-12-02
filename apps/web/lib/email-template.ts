@@ -5,7 +5,7 @@ interface EmailTemplateProps {
 }
 
 export function renderEmailTemplate({title, content, footer}: EmailTemplateProps) {
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://solar.letrefle.org";
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://letrefle.org";
     const primaryColor = "#8cc088";
     const backgroundColor = "#f6f6f6";
     const textColor = "#202020";
