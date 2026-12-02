@@ -60,7 +60,7 @@
     "build:ios:dev": "npx eas-cli@latest build --platform ios --profile development --auto-submit",
     "build:ios:preprod": "npx eas-cli@latest build --platform ios --profile preprod --auto-submit",
     "build:android:preprod": "npx eas-cli@latest build --platform android --profile preprod",
-    "update:preprod": "npx eas-cli@latest update --channel preprod --environment preview --platform ios --auto && npx eas-cli@latest update --channel preprod --environment preview --platform android --auto"
+    "update:preprod": "npx eas-cli@latest update --channel preprod --environment preview --platform all --auto"
   },
   "private": true
 }

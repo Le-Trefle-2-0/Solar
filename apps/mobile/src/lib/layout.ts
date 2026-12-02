@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { useWindowDimensions, type ViewStyle } from 'react-native';
 
 /**
@@ -18,9 +19,16 @@ export const SIDEBAR_WIDTH = 360;
 /** For a scroll view's content: full width on a phone, centred and capped on a large screen. */
 export const readable: ViewStyle = { width: '100%', maxWidth: READABLE_WIDTH, alignSelf: 'center' };
 
-/** Whether the window is wide enough for two columns (an iPad in Split View may not be). */
+/** The width a screen has beside the iPad's sidebar, when it shows (set by `SideInsets`). */
+export const AvailableWidth = createContext<number | null>(null);
+
+/**
+ * Whether there is room for two columns: an iPad in Split View, or with its sidebar shown in
+ * portrait, may not have it.
+ */
 export function useWide(): boolean {
-  return useWindowDimensions().width >= SPLIT_MIN_WIDTH;
+  const window = useWindowDimensions().width;
+  return (useContext(AvailableWidth) ?? window) >= SPLIT_MIN_WIDTH;
 }
 
 /** Side padding that centres a capped column in a container of `width`, without narrowing its background. */
