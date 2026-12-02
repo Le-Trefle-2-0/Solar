@@ -238,9 +238,39 @@ model Channel {
   messages     Message[]
   ticket       Ticket?
   channelReads UserChannelRead[]
+  direct       DirectConversation?
 
   @@unique([id, name])
   @@map("channel")
+}
+
+/// A member mentioned in a message (<@userId> in its text): counted on the channel until they read it.
+model MessageMention {
+  id        Int      @id @default(autoincrement())
+  messageId Int
+  channelId String
+  userId    String
+  createdAt DateTime @default(now())
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, createdAt])
+  @@map("message_mention")
+}
+
+/// A conversation between two members (direct messages). Its channel's id starts with "dm-": only
+/// its two members may read or write it, whatever their permissions. userAId < userBId, so a pair
+/// has one conversation.
+model DirectConversation {
+  channelId String   @id
+  userAId   String
+  userBId   String
+  createdAt DateTime @default(now())
+  channel   Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userBId])
+  @@map("direct_conversation")
 }
 
 model UserChannelRead {
@@ -275,6 +305,7 @@ model Message {
   ticket    Ticket?    @relation(fields: [ticketId], references: [id])
   user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
   reactions Reaction[]
+  mentions  MessageMention[]
 
   @@index([channelId], map: "message_channelId_fkey")
   @@index([ticketId], map: "message_ticketId_fkey")
@@ -636,6 +667,8 @@ model NotificationPreference {
   planningGaps    Boolean  @default(true)
   /// A manager on a permanence calls for reinforcement (volunteers who may take écoutes)
   reinforcementCalls Boolean @default(true)
+  /// A direct message from another member
+  directMessage   Boolean  @default(true)
   /// Reinforcement calls paused until then (time off)
   reinforcementPausedUntil DateTime?
   /// The desktop app last said it was open: the phone is not sent what the desktop app shows

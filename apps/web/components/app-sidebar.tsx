@@ -46,6 +46,8 @@ import {useSocket} from "@/context/Socket";
 import {VoiceDock} from "@/components/voice/voice-dock";
 import {isTicketCallLive, useVoiceStatus} from "@/hooks/use-voice-status";
 import {UserButton} from "@/components/user-button";
+import {DirectMessagesNav} from "@/components/direct-messages-nav";
+import {isDirectChannel} from "@/lib/direct-channel";
 
 /**
  * Where an open écoute stands, from the viewer's side: waiting for a volunteer, assigned to
@@ -69,19 +71,32 @@ const TICKET_STATES: Record<TicketState, { label: string; icon: LucideIcon; clas
     report: {label: "transmission à rédiger", icon: NotebookPen, className: "text-sky-600 dark:text-sky-400", voiceIcon: false},
 };
 
-export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], ...props}: React.ComponentProps<typeof Sidebar> & { pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[] }) {
+const NO_MENTIONS: Record<string, number> = {};
+
+export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], mentionCounts = NO_MENTIONS, ...props}: React.ComponentProps<typeof Sidebar> & { pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[], mentionCounts?: Record<string, number> }) {
     const {rooms: voiceRooms} = useVoiceStatus();
     const {socket} = useSocket();
     const [session, setSession] = useState<any>(null);
     // The channel on screen, from the path (pages without route parameters included)
     const pathname = usePathname();
-    const activeChannelId = pathname.startsWith('/app/ticket/') ? pathname.split('/').pop() || null
+    const activeChannelId = pathname.startsWith('/app/ticket/') || pathname.startsWith('/app/messages/')
+        ? decodeURIComponent(pathname.split('/').pop() || '') || null
         : pathname === '/app/be' ? '1'
             : pathname === '/app/chat' ? 'chat'
                 : null;
 
     const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set(unreadChannelIds));
     const [pendingIds, setPendingIds] = useState<Set<string>>(new Set(pendingDocsIds));
+    /** Unread mentions of me, per channel */
+    const [mentions, setMentions] = useState<Record<string, number>>(mentionCounts);
+
+    useEffect(() => {
+        setMentions(mentionCounts);
+    }, [mentionCounts]);
+
+    // My écoutes (fetched below): their channels are not permanence channels
+    const [rawTickets, setRawTickets] = useState<any[]>([]);
+    const ticketChannelIds = React.useMemo(() => new Set<string>(rawTickets.map((t: any) => t.channelId).filter(Boolean)), [rawTickets]);
 
     useEffect(() => {
         setUnreadIds(new Set(unreadChannelIds));
@@ -105,6 +120,12 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
 
         const handleChannelRead = (data: any) => {
             if (data.userId === session?.user?.id) {
+                setMentions(prev => {
+                    if (!prev[data.channelId]) return prev;
+                    const next = {...prev};
+                    delete next[data.channelId];
+                    return next;
+                });
                 setUnreadIds(prev => {
                     const next = new Set(prev);
                     next.delete(data.channelId);
@@ -113,8 +134,24 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             }
         };
 
+        // A direct message for me, wherever I am in Solar
+        const handleDirectMessage = (data: any) => {
+            if (data?.channelId && data.channelId !== activeChannelId) {
+                setUnreadIds(prev => new Set(prev).add(data.channelId));
+            }
+        };
+
         socket.on('message', handleMessage);
         socket.on('channelRead', handleChannelRead);
+        socket.on('directMessage', handleDirectMessage);
+        // Someone mentioned me: counted until I read the channel
+        const handleMention = (data: any) => {
+            const channelId = data?.channelId;
+            if (!channelId || channelId === activeChannelId) return;
+            setMentions(prev => ({...prev, [channelId]: (prev[channelId] ?? 0) + 1}));
+            setUnreadIds(prev => new Set(prev).add(channelId));
+        };
+        socket.on('mention', handleMention);
 
         const handleDocumentsUpdate = (data: any) => {
             setPendingIds(prev => {
@@ -132,6 +169,8 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         return () => {
             socket.off('message', handleMessage);
             socket.off('channelRead', handleChannelRead);
+            socket.off('directMessage', handleDirectMessage);
+            socket.off('mention', handleMention);
             socket.off('documentsUpdate', handleDocumentsUpdate);
         };
     }, [socket, activeChannelId, session]);
@@ -152,7 +191,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             name: "Chat Permanence",
             url: "/app/chat",
             icon: MessagesSquare,
-            hasNotification: Array.from(unreadIds).some(id => id !== '1' && !id.startsWith('ticket-')) && activeChannelId !== 'chat'
+            hasNotification: Array.from(unreadIds).some(id => id !== '1' && !id.startsWith('ticket-') && !isDirectChannel(id)) && activeChannelId !== 'chat'
         },
         {
             name: "Planning",
@@ -231,17 +270,21 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             return !required || can(required);
         }).map(item => {
             if (item.name === "Discussion BE libre") {
-                return { ...item, hasNotification: unreadIds.has('1') && activeChannelId !== '1' };
+                return {...item, hasNotification: unreadIds.has('1') && activeChannelId !== '1', mentionCount: activeChannelId !== '1' ? mentions['1'] : 0};
             }
             if (item.name === "Chat Permanence") {
-                return { ...item, hasNotification: Array.from(unreadIds).some(id => id !== '1' && !id.startsWith('ticket-')) && activeChannelId !== 'chat' };
+                // Permanence channels: neither the shared one, an écoute nor a direct conversation
+                const isPermanence = (id: string) => id !== '1' && !id.startsWith('ticket-') && !isDirectChannel(id) && !ticketChannelIds.has(id);
+                const mentionCount = activeChannelId === 'chat' ? 0
+                    : Object.entries(mentions).filter(([id]) => isPermanence(id)).reduce((sum, [, n]) => sum + n, 0);
+                return {...item, hasNotification: Array.from(unreadIds).some(id => isPermanence(id)) && activeChannelId !== 'chat', mentionCount};
             }
             if (item.name === "Bénévoles") {
                 return { ...item, hasNotification: pendingIds.size > 0 };
             }
             return item;
         });
-    }, [session, unreadIds, activeChannelId, pendingIds]);
+    }, [session, unreadIds, activeChannelId, pendingIds, mentions, ticketChannelIds]);
 
 
     const MAX_TICKETS_BEFORE_COLLAPSE = 5;
@@ -249,7 +292,6 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
     // The list is fetched when it may have changed (session, updateRequest); unread marks and the
     // open écoute are applied to it on render, so they never use an outdated copy of each other
     const userId = session?.user?.id;
-    const [rawTickets, setRawTickets] = useState<any[]>([]);
     const loadTickets = React.useCallback(() => {
         apiFetch(`/v1/tickets`)
             .then((res) => {
@@ -371,6 +413,8 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                         )}
                     </>
                 )}
+                <SidebarSeparator/>
+                <DirectMessagesNav unreadIds={unreadIds} mentions={mentions} userId={session?.user?.id}/>
             </SidebarContent>
             <SidebarFooter>
                 {/* Voice connection (permanence voice channel or a voice ticket) */}

@@ -22,6 +22,8 @@ export interface NotificationPreferences {
     reinforcementCalls: boolean;
     /** Reinforcement calls paused until then (ISO date), or null */
     reinforcementPausedUntil: string | null;
+    /** A direct message from another member, or a mention */
+    directMessage: boolean;
 }
 
 export const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -34,6 +36,7 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
     planningGaps: true,
     reinforcementCalls: true,
     reinforcementPausedUntil: null,
+    directMessage: true,
 };
 
 export const LEAD_OPTIONS = [0, 5, 10, 15, 30, 60] as const;
@@ -105,6 +108,35 @@ export function messageNotice(message: MessageEvent, assigned: Map<string, numbe
         title: 'Nouveau message',
         body: `Nouveau message dans l'écoute n°${assigned.get(channelId)}.`,
         path: ecoutePath(channelId),
+    };
+}
+
+/** A direct message, as the realtime service sends it to its recipient. */
+export interface DirectMessageEvent {
+    channelId?: string;
+    from?: { id?: string; name?: string } | null;
+}
+
+/** A direct message: who wrote, never what (notifications show on the lock screen). */
+export function directMessageNotice(event: DirectMessageEvent, prefs: NotificationPreferences): Notice | null {
+    if (!prefs.directMessage || !event?.channelId) return null;
+    return {
+        key: `direct:${event.channelId}`,
+        title: 'Message privé',
+        body: `${event.from?.name || 'Un membre'} vous a écrit.`,
+        path: `/app/messages/${encodeURIComponent(event.channelId)}`,
+    };
+}
+
+/** A mention of the member in a channel: who, never the message. Same setting as direct messages. */
+export function mentionNotice(event: DirectMessageEvent, prefs: NotificationPreferences): Notice | null {
+    if (!prefs.directMessage || !event?.channelId) return null;
+    const channelId = event.channelId;
+    return {
+        key: `mention:${channelId}`,
+        title: 'Mention',
+        body: `${event.from?.name || 'Un membre'} vous a mentionné·e.`,
+        path: channelId === '1' ? '/app/be' : channelId.startsWith('dm-') ? `/app/messages/${encodeURIComponent(channelId)}` : '/app/chat',
     };
 }
 

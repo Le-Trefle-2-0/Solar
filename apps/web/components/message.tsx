@@ -29,6 +29,9 @@ import Image from "next/image";
 import {toast} from "sonner";
 import {useSocket} from "@/context/Socket";
 import {cn} from "@/lib/utils";
+import {MemberProfileCard} from "@/components/member-profile-card";
+import {MENTION_SPLIT, MENTION_TOKEN, MentionContext, MentionPill} from "@/components/mentions";
+import {mentionsToText} from "@/lib/mentions";
 import {
     ContextMenu,
     ContextMenuContent,
@@ -48,6 +51,8 @@ export function Message(props: {
     profilePicture: string,
     authorRole: string,
     authorName: string,
+    /** The author's account: their name and photo then open their profile card (not for visitors nor the bot) */
+    authorId?: string,
     content: string,
     userID: string,
     id: number,
@@ -71,6 +76,7 @@ export function Message(props: {
         profilePicture,
         authorRole,
         authorName,
+        authorId,
         content,
         userID,
         id,
@@ -83,6 +89,13 @@ export function Message(props: {
         undelivered,
         readOnly,
     } = props;
+    const {names: mentionNames, me} = React.useContext(MentionContext);
+    /** This message mentions the reader: it stands out, as on Discord */
+    const mentionsMe = !!me && content.includes(`<@${me}>`);
+    // Members only: visitors (no role) and the bot have no profile
+    const withProfile = (node: React.ReactNode) => authorId && authorRole && authorRole !== 'bot'
+        ? <MemberProfileCard userId={authorId} name={authorName} image={profilePicture} side="right">{node}</MemberProfileCard>
+        : node;
     const {socket} = useSocket();
 
     const mediaTenorGifRegex = /^https:\/\/media\.tenor\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.gif$/;
@@ -243,7 +256,9 @@ export function Message(props: {
                 "relative group w-full flex flex-row gap-2 transition-colors duration-200 rounded-lg px-2",
                 isLastInBlock ? 'mb-6' : 'mb-1',
                 "hover:bg-neutral-200 dark:hover:bg-neutral-800",
-                replyTargetId === id ? 'ring-2 ring-blue-400 bg-blue-50/50' : ''
+                replyTargetId === id ? 'ring-2 ring-blue-400 bg-blue-50/50' : '',
+                // Mentions me: a band on the side, as on Discord
+                mentionsMe && 'bg-amber-100/60 dark:bg-amber-400/10 border-l-2 border-amber-500 hover:bg-amber-100 dark:hover:bg-amber-400/15'
             )}
         >
             <div
@@ -330,12 +345,14 @@ export function Message(props: {
             </div>
             <div data-slot="message-gutter" className="w-12 flex-shrink-0 flex flex-col items-center justify-start pt-2">
                 {showAuthorInfo ? (
-                    <Avatar className="h-10 w-10 rounded-xl border">
-                        <AvatarImage src={profilePicture || ""} alt={authorName}/>
-                        <AvatarFallback className="rounded-xl bg-primary text-primary-foreground font-bold">
-                            {authorName?.slice(0, 2).toUpperCase() || "US"}
-                        </AvatarFallback>
-                    </Avatar>
+                    withProfile(
+                        <Avatar className="h-10 w-10 rounded-xl border">
+                            <AvatarImage src={profilePicture || ""} alt={authorName}/>
+                            <AvatarFallback className="rounded-xl bg-primary text-primary-foreground font-bold">
+                                {authorName?.slice(0, 2).toUpperCase() || "US"}
+                            </AvatarFallback>
+                        </Avatar>
+                    )
                 ) : (
                     <span className="hidden group-hover:block group-focus-within:block text-xs text-muted-foreground">
                 {dateObj.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'})}
@@ -363,7 +380,10 @@ export function Message(props: {
                         </Avatar>
                         <span className="font-medium text-foreground/80">{replyOf.authorName}</span>
                         <span
-                            className="truncate">{replyOf.content.length > 60 ? `${replyOf.content.slice(0, 60)}…` : replyOf.content}</span>
+                            className="truncate">{(() => {
+                            const text = mentionsToText(replyOf.content, mentionNames);
+                            return text.length > 60 ? `${text.slice(0, 60)}…` : text;
+                        })()}</span>
                     </button>
                 )}
                 {showAuthorInfo && (
@@ -375,7 +395,7 @@ export function Message(props: {
                             : 'font-semibold text-sm text-foreground flex flex-row gap-3'
                     }
                 >
-                  {authorName}
+                  {withProfile(<span className="hover:underline">{authorName}</span>)}
                     {authorRole === 'bot' &&
                         <Badge
                             variant="secondary"
@@ -432,7 +452,11 @@ export function Message(props: {
                                 className="rounded-xl p-2"
                             />
                         ) : (
-                            content.split(/(https?:\/\/[^\s]+)/g).map((part, i) => {
+                            // Mentions first ("<@id>" as "@Name"), then links and emphasis in the rest
+                            content.split(MENTION_SPLIT).flatMap((segment, k) => MENTION_TOKEN.test(segment)
+                                ? [<MentionPill key={`mention-${k}`} id={segment.match(MENTION_TOKEN)![1]}/>]
+                                : segment.split(/(https?:\/\/[^\s]+)/g).map((part, j) => {
+                                const i = k * 1000 + j;
                                 if (/https?:\/\/[^\s]+/.test(part)) {
                                     return (
                                         <a
@@ -472,7 +496,7 @@ export function Message(props: {
                                     }
                                     return <React.Fragment key={i}>{elements}</React.Fragment>;
                                 }
-                            })
+                            }))
                         )}
                         {wasEdited ? (
                             <span className="ml-2 text-xs text-muted-foreground italic">Modifié</span>) : null}

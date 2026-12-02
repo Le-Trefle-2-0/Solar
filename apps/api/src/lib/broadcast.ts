@@ -6,8 +6,9 @@ import {nudgeLiveActivities} from './liveActivity.js';
  * the sockets authenticated with a bot API key instead; `audience: 'staff'` the volunteers of the
  * room and those who may read every ticket, never the visitor's widget nor the bot (team notes);
  * `audience: 'guests'` every visitor's widget, whose connection is then closed (widget switched off).
+ * `userId` targets that member's own connections only (room ignored): a direct message for them.
  */
-export async function broadcast(room: string | null, event: string, data: any, options: {audience?: 'bots' | 'staff' | 'guests'} = {}) {
+export async function broadcast(room: string | null, event: string, data: any, options: {audience?: 'bots' | 'staff' | 'guests'; userId?: string} = {}) {
     // Whatever the team sees change (an écoute, a presence) may change the Live Activities' figures
     nudgeLiveActivities();
     try {
@@ -33,6 +34,7 @@ export async function broadcast(room: string | null, event: string, data: any, o
                 event,
                 data,
                 ...(options.audience ? {audience: options.audience} : {}),
+                ...(options.userId ? {userId: options.userId} : {}),
             }),
         });
 

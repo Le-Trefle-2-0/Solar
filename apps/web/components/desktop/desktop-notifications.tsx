@@ -10,6 +10,9 @@ import {
     DEFAULT_PREFERENCES,
     isAppPath,
     messageNotice,
+    directMessageNotice,
+    mentionNotice,
+    type DirectMessageEvent,
     newlyAssigned,
     onDuty,
     ticketOpenedNotice,
@@ -191,13 +194,43 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
                 waiting.current.add(event.channelId);
             }
         };
+        // A direct message for me: shown unless I am reading that conversation
+        const onDirectMessage = (event: DirectMessageEvent) => {
+            const notice = directMessageNotice(event, prefs.current);
+            if (notice) void notify.current(notice);
+            const heard = directMessageNotice(event, ALL_ON);
+            if (heard) {
+                const reading = currentPath.current === heard.path && document.visibilityState === 'visible' && document.hasFocus();
+                const last = lastMessageSound.current.get(heard.key) ?? 0;
+                if (!reading && Date.now() - last > MESSAGE_SOUND_GAP_MS) {
+                    lastMessageSound.current.set(heard.key, Date.now());
+                    playEvent('ticketMessage');
+                }
+            }
+        };
+        // Mentioned somewhere: shown unless I am reading that channel
+        const onMention = (event: DirectMessageEvent) => {
+            // In a direct conversation, the message itself is already announced
+            if (event?.channelId?.startsWith('dm-')) return;
+            const notice = mentionNotice(event, prefs.current);
+            if (notice) void notify.current(notice);
+            const heard = mentionNotice(event, ALL_ON);
+            if (heard) {
+                const reading = currentPath.current === heard.path && document.visibilityState === 'visible' && document.hasFocus();
+                if (!reading) playEvent('ticketMessage');
+            }
+        };
         void refresh();
+        socket.on('mention', onMention);
+        socket.on('directMessage', onDirectMessage);
         socket.on('updateRequest', refresh);
         socket.on('connect', refresh);
         socket.on('message', onMessage);
         socket.on('ticketOpened', onTicketOpened);
         return () => {
             cancelled = true;
+            socket.off('directMessage', onDirectMessage);
+            socket.off('mention', onMention);
             socket.off('updateRequest', refresh);
             socket.off('connect', refresh);
             socket.off('message', onMessage);

@@ -68,6 +68,10 @@ import {useSocket} from "@/context/Socket";
 import {PermanenceVoiceControls, TicketVoiceControls} from "@/components/voice/chat-voice-controls";
 import {apiFetch} from "@/lib/api";
 import {markChannelAsRead} from "@/app/actions/chat";
+import {isDirectChannel} from "@/lib/direct-channel";
+import {MemberProfileCard} from "@/components/member-profile-card";
+import {MentionContext} from "@/components/mentions";
+import {mentionQuery, withMentionTokens} from "@/lib/mentions";
 
 /** "Nouveaux messages" divider: cleared once it has been fully on screen. One observer, cleaned up. */
 function UnreadSeparator({onSeen}: { onSeen: () => void }) {
@@ -102,6 +106,8 @@ function UnreadSeparator({onSeen}: { onSeen: () => void }) {
 export function Chat(props: { channelID: string, statusID: number }) {
     const {channelID, statusID} = props;
     const [status, setStatus] = useState(statusID);
+    /** A direct conversation between two members: no permanence tools, sent through the API (it tells the other member) */
+    const isDirect = isDirectChannel(channelID);
     // Dialogs closed by hand once their request succeeded (a closing button must not be the
     // submit button: it removes the form before the browser submits it)
     const [assignOpen, setAssignOpen] = useState(false);
@@ -208,8 +214,15 @@ export function Chat(props: { channelID: string, statusID: number }) {
         };
 
         try {
-            // The server takes the author from the session and returns the stored (sanitised) content
-            const savedMessage = await saveMessage({channelId: channelID, content, replyID: msg.replyID ?? null});
+            // The server takes the author from the session and returns the stored (sanitised) content.
+            // A direct message goes through the API, which sends it to the room and tells the other
+            // member (sidebar, desktop notification, phone)
+            const savedMessage: {id: number; content: string} = isDirect
+                ? await apiFetch("/v1/messages", {
+                    method: "POST",
+                    body: JSON.stringify({channelId: channelID, content, replyID: msg.replyID ?? null}),
+                }).then((res: {message: {id: number; content: string}}) => res.message)
+                : await saveMessage({channelId: channelID, content, replyID: msg.replyID ?? null});
             const msgWithID: MsgWithID = {
                 ...msg,
                 content: savedMessage.content,
@@ -217,7 +230,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                 replyID: msg.replyID ?? null,
             };
 
-            socket?.emit("sendMessage", msgWithID);
+            if (!isDirect) socket?.emit("sendMessage", msgWithID);
             isAtBottomRef.current = true;
             setChat((pre) => {
                 if (savedMessage.id && pre.some(m => m.id === savedMessage.id)) return pre;
@@ -246,10 +259,15 @@ export function Chat(props: { channelID: string, statusID: number }) {
             const reply = replyTo;
             setCurrentMsg("");
             setReplyTo(null);
+            setMention(null);
+            // The "@Name" picked from the suggestions are sent as mentions
+            const sent = await sendMessage(withMentionTokens(draft, pickedMentions.current));
             // Not saved: the text and the reply come back, so nothing typed is lost
-            if (!await sendMessage(draft)) {
+            if (!sent) {
                 setCurrentMsg(current => current || draft);
                 setReplyTo(current => current ?? reply);
+            } else {
+                pickedMentions.current = new Map();
             }
         }
     }
@@ -277,6 +295,43 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
     const [onlineUsers, setOnlineUsers] = useState<UserFromList[]>([]);
     const [allMembers, setAllMembers] = useState<UserFromList[]>([]);
+
+    // ---- Mentions: "@" in the box suggests the channel's members (not in écoutes, read by the visitor)
+    const canMention = status === 0;
+    /** The "@query" being typed, and the highlighted suggestion */
+    const [mention, setMention] = useState<{query: string; index: number} | null>(null);
+    /** "@Name" picked from the suggestions → member id, turned into mentions when sending */
+    const pickedMentions = useRef<Map<string, string>>(new Map());
+    const mentionCandidates = mention
+        ? allMembers
+            .filter(m => m.id !== session?.user.id && m.username.toLowerCase().includes(mention.query.toLowerCase()))
+            .slice(0, 8)
+        : [];
+    const updateMention = (value: string, caret: number | null) => {
+        if (!canMention) return;
+        const query = mentionQuery(value.slice(0, caret ?? value.length));
+        setMention(query === null ? null : {query, index: 0});
+    };
+    const pickMention = (member: UserFromList) => {
+        const box = textRef.current;
+        const caret = box?.selectionStart ?? currentMsg.length;
+        const before = currentMsg.slice(0, caret).replace(/@[^\s@<>]*$/,`@${member.username} `);
+        const next = before + currentMsg.slice(caret);
+        pickedMentions.current.set(member.username, member.id);
+        setCurrentMsg(next);
+        setMention(null);
+        requestAnimationFrame(() => {
+            box?.focus();
+            box?.setSelectionRange(before.length, before.length);
+        });
+    };
+    /** Names behind the mentions shown in the messages, and the reader (their mentions stand out) */
+    const mentionNames = React.useMemo(() => {
+        const names = new Map<string, string>();
+        for (const m of allMembers) names.set(m.id, m.username);
+        return names;
+    }, [allMembers]);
+    const mentionContext = React.useMemo(() => ({names: mentionNames, me: session?.user.id}), [mentionNames, session?.user.id]);
     const onlineIds = new Set(onlineUsers.map(u => u.id));
     const onlineMemberCount = allMembers.filter(m => onlineIds.has(m.id)).length;
 
@@ -864,9 +919,12 @@ export function Chat(props: { channelID: string, statusID: number }) {
         return name ? (LucideIcons as any)[name] as React.ComponentType<{ className?: string }> | undefined : undefined;
     };
 
+    // min-w-0: the conversation shrinks to the room left by the members list. Without it, its
+    // content set its width and the centred row spilled under the app's sidebar on 13" screens
     return (
-        <div className="flex flex-row items-center justify-center w-full">
-            <div className="flex flex-col relative h-svh p-3 gap-4 w-full" ref={rootDivRef}>
+        <MentionContext.Provider value={mentionContext}>
+        <div className="flex flex-row w-full min-w-0">
+            <div className="flex flex-col relative h-svh p-3 gap-4 flex-1 min-w-0" ref={rootDivRef}>
                 {/* The conversation: a live log, so screen readers announce new messages */}
                 <div className="flex flex-col flex-grow overflow-y-auto" ref={messagesContainerRef}
                      role="log" aria-live="polite" aria-relevant="additions" aria-label={`Messages${channelName ? ` : ${channelName}` : ""}`}
@@ -945,6 +1003,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                             profilePicture={author.image}
                                             authorRole={author.role}
                                             authorName={author.name}
+                                            authorId={author.id}
                                             content={content}
                                             userID={session?.user.id as string}
                                             id={id as number}
@@ -977,7 +1036,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
                 {
                     // Permanence chat (status 0): only its voice channel. Other channels: the écoute toolbar.
-                    status === 0 ? (channelID !== "1" && (
+                    status === 0 ? (channelID !== "1" && !isDirect && (
                         <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
                             <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
                             <PermanencePresence/>
@@ -1370,18 +1429,67 @@ export function Chat(props: { channelID: string, statusID: number }) {
                     ) : (
                     <form ref={formRef} onSubmit={(e) => sendForm(e)}
                           className='flex flex-row w-full gap-2 items-center'>
-                        <div className="relative w-full">
+                        {/* min-w-0: the box sizes itself to its text (field-sizing), placeholder included; without
+                            it, a long placeholder widened the row until WebKit laid it out again on hover */}
+                        <div className="relative flex-1 min-w-0">
+                            {mention && mentionCandidates.length > 0 && (
+                                <ul id="mention-suggestions" role="listbox" aria-label="Mentionner un membre"
+                                    className="absolute bottom-full left-0 mb-2 w-64 max-w-full rounded-lg border bg-popover p-1 shadow-md z-30">
+                                    {mentionCandidates.map((m, i) => (
+                                        <li key={m.id} id={"mention-" + m.id} role="option" aria-selected={i === mention.index}
+                                            onMouseDown={(e) => {
+                                                // Keeps the focus in the box
+                                                e.preventDefault();
+                                                pickMention(m);
+                                            }}
+                                            onMouseEnter={() => setMention({...mention, index: i})}
+                                            className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm", i === mention.index && "bg-accent text-accent-foreground")}>
+                                            <Avatar className="h-6 w-6 rounded-md">
+                                                <AvatarImage src={m.image || ""} alt=""/>
+                                                <AvatarFallback className="rounded-md bg-primary text-[10px] font-bold text-primary-foreground">
+                                                    {m.username.slice(0, 2).toUpperCase()}
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <span className="truncate">{m.username}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
                             {/* The browser's own spell checker underlines mistakes: drafts never leave Solar (#260) */}
                             <Textarea
                                 placeholder={`Envoyer un message dans ${channelName}`}
                                 aria-label={`Message${channelName ? ` dans ${channelName}` : ""}`}
                                 onChange={(e) => {
                                     setCurrentMsg(e.target.value)
+                                    updateMention(e.target.value, e.target.selectionStart)
                                     sendTyping()
                                 }}
+                                role={canMention ? "combobox" : undefined}
+                                aria-expanded={canMention ? mentionCandidates.length > 0 : undefined}
+                                aria-controls={canMention ? "mention-suggestions" : undefined}
+                                aria-activedescendant={mention && mentionCandidates[mention.index] ? "mention-" + mentionCandidates[mention.index].id : undefined}
                                 disabled={status == 3 || status == 4}
                                 ref={textRef}
                                 onKeyDown={(e) => {
+                                    // The suggestions of "@": arrows to choose, Enter or Tab to pick, Escape to close
+                                    if (mention && mentionCandidates.length) {
+                                        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                                            e.preventDefault();
+                                            const step = e.key === "ArrowDown" ? 1 : -1;
+                                            setMention({...mention, index: (mention.index + step + mentionCandidates.length) % mentionCandidates.length});
+                                            return;
+                                        }
+                                        if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing) {
+                                            e.preventDefault();
+                                            pickMention(mentionCandidates[mention.index] ?? mentionCandidates[0]);
+                                            return;
+                                        }
+                                        if (e.key === "Escape") {
+                                            e.preventDefault();
+                                            setMention(null);
+                                            return;
+                                        }
+                                    }
                                     // Enter sends, Shift+Enter goes to a new line; never while an input
                                     // method is still composing a word
                                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1392,7 +1500,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                 spellCheck
                                 lang="fr"
                                 value={currentMsg}
-                                className="w-full flex flex-row outline-main outline-1 p-2 rounded-lg resize-none"
+                                className="w-full min-w-0 flex flex-row outline-main outline-1 p-2 rounded-lg resize-none"
                             />
                         </div>
 
@@ -1443,10 +1551,11 @@ export function Chat(props: { channelID: string, statusID: number }) {
                 </div>
             </div>
 
-            <div className="hidden lg:flex flex-col justify-start h-svh w-80 p-6 gap-3 border-l-main border-l">
+            <div className="hidden lg:flex flex-col justify-start h-svh w-80 shrink-0 p-6 gap-3 border-l-main border-l">
                 <div>
                     <div className="flex items-center justify-between gap-2">
                         <h3 className="scroll-m-20 text-2xl font-semibold tracking-tight truncate">{channelName}</h3>
+                        {!isDirect && (
                         <Dialog open={eventDialogOpen} onOpenChange={(open) => {
                             setEventDialogOpen(open);
                             if (open) fetchEventInfo();
@@ -1544,6 +1653,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                 )}
                             </DialogContent>
                         </Dialog>
+                        )}
                     </div>
                     <small className="text-sm leading-none font-medium">
                         {onlineMemberCount} membre{onlineMemberCount >= 2 ? "s" : ""} connecté{onlineMemberCount >= 2 ? "s" : ""}
@@ -1591,8 +1701,11 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                 </h4>
                                 <div className="flex flex-col gap-2">
                                     {sortedUsers.map(user => (
-                                        <div
+                                        <MemberProfileCard
                                             key={user.id}
+                                            userId={user.id}
+                                            name={user.username}
+                                            image={user.image}
                                             className={cn(
                                                 "flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-opacity",
                                                 !user.isOnline && "opacity-50"
@@ -1610,7 +1723,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                             <span className="text-sm text-gray-900 dark:text-gray-100 truncate">
                                                 {user.username}
                                             </span>
-                                        </div>
+                                        </MemberProfileCard>
                                     ))}
                                 </div>
                             </div>
@@ -1619,5 +1732,6 @@ export function Chat(props: { channelID: string, statusID: number }) {
                 </div>
             </div>
         </div>
+        </MentionContext.Provider>
     );
 }

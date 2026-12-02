@@ -33,7 +33,8 @@ export type NoticeData =
     | {kind: 'spectate'}
     | {kind: 'transmission'; channelId: string}
     | {kind: 'planning'; eventId: string}
-    | {kind: 'reinforcement'; eventId: string};
+    | {kind: 'reinforcement'; eventId: string}
+    | {kind: 'direct'; channelId: string};
 
 export interface PushNotice {
     title: string;
@@ -86,6 +87,19 @@ export function ticketMessageNotice(ticketId: number, channelId: string): PushNo
         data: {kind: 'ticket', channelId},
         key: `message:${channelId}`,
         categoryId: 'ticket-message',
+    };
+}
+
+/**
+ * A direct message: who wrote, never what (it shows on the lock screen). The phone app has no
+ * conversations yet: opening it lands on its home screen.
+ */
+export function directMessageNotice(authorName: string, channelId: string): PushNotice {
+    return {
+        title: 'Message privé',
+        body: `${authorName} vous a écrit.`,
+        data: {kind: 'direct', channelId},
+        key: `direct:${channelId}`,
     };
 }
 
@@ -241,6 +255,11 @@ export function pushTicketMessage(channelId: string, authorId: string | null) {
         if (!ticket?.assignedUserId || ticket.statusName !== 'started' || ticket.assignedUserId === authorId) return;
         await pushTo([ticket.assignedUserId], ticketMessageNotice(ticket.id, channelId), 'ticketMessage', {badge: true});
     });
+}
+
+/** A direct message, to the other member of the conversation. */
+export function pushDirectMessage(recipientId: string, authorName: string, channelId: string) {
+    background(() => pushTo([recipientId], directMessageNotice(authorName, channelId), 'directMessage'));
 }
 
 /** An écoute assigned to someone, unless they took it themselves. */

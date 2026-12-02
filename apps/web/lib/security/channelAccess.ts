@@ -29,10 +29,13 @@ export interface ChannelAccess {
     assignedUserId: string | null;
     /** The channel of a permanence (planning event): open to every signed-in member. */
     isPermanence?: boolean;
+    /** A direct conversation ("dm-…"): its two members, and no one else whatever their permissions. */
+    participantIds?: string[];
 }
 
 /** Read rule shared with GET /v1/messages/:channelId. */
-export function canReadChannel({channelId, userId, permissions, assignedUserId, isPermanence}: ChannelAccess): boolean {
+export function canReadChannel({channelId, userId, permissions, assignedUserId, isPermanence, participantIds}: ChannelAccess): boolean {
+    if (participantIds) return participantIds.includes(userId);
     if (channelId === PUBLIC_CHANNEL_ID || isPermanence) return true;
     if (has(permissions, "tickets.read_all")) return true;
     // Being assigned is not enough on its own: the role must still allow listening (#249)
@@ -40,7 +43,8 @@ export function canReadChannel({channelId, userId, permissions, assignedUserId, 
 }
 
 /** Write rule: open channels, tickets.send_message_all, or the assigned volunteer with tickets.send_message. */
-export function canWriteChannel({channelId, userId, permissions, assignedUserId, isPermanence}: ChannelAccess): boolean {
+export function canWriteChannel({channelId, userId, permissions, assignedUserId, isPermanence, participantIds}: ChannelAccess): boolean {
+    if (participantIds) return participantIds.includes(userId);
     if (channelId === PUBLIC_CHANNEL_ID || isPermanence) return true;
     if (has(permissions, "tickets.send_message_all")) return true;
     return assignedUserId !== null && assignedUserId === userId && has(permissions, "tickets.send_message");

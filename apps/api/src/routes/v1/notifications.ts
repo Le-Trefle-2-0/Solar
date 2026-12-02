@@ -20,6 +20,8 @@ export interface NotificationPreferences {
     reinforcementCalls: boolean;
     /** Reinforcement calls paused until then (time off); null when not paused */
     reinforcementPausedUntil: Date | null;
+    /** A direct message from another member */
+    directMessage: boolean;
 }
 
 export const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -32,6 +34,7 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
     planningGaps: true,
     reinforcementCalls: true,
     reinforcementPausedUntil: null,
+    directMessage: true,
 };
 
 export interface UpcomingPermanence {
@@ -65,6 +68,7 @@ const preferenceFields = {
     planningGaps: true,
     reinforcementCalls: true,
     reinforcementPausedUntil: true,
+    directMessage: true,
 } as const;
 
 const defaultDeps: NotificationsRouteDeps = {
@@ -120,6 +124,7 @@ const preferencesSchema = z.object({
     transmissionReminder: z.boolean(),
     planningGaps: z.boolean(),
     reinforcementCalls: z.boolean(),
+    directMessage: z.boolean(),
     // A pause ends in the future, within a year; null resumes the calls
     reinforcementPausedUntil: z.string().datetime({offset: true}).nullable()
         .transform(v => (v === null ? null : new Date(v)))

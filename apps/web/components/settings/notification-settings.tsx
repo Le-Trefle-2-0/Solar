@@ -113,6 +113,11 @@ export function NotificationSettings() {
                         <Switch id={`${ids}-message`} aria-describedby={`${ids}-message-description`} disabled={disabled}
                                 checked={current.ticketMessage} onCheckedChange={v => save({ticketMessage: v})}/>
                     </SettingRow>
+                    <SettingRow id={`${ids}-direct`} label="Messages privés et mentions"
+                                description="Un membre vous écrit en message privé, ou vous mentionne avec @. Seul son nom est affiché, jamais le message.">
+                        <Switch id={`${ids}-direct`} aria-describedby={`${ids}-direct-description`} disabled={disabled}
+                                checked={current.directMessage} onCheckedChange={v => save({directMessage: v})}/>
+                    </SettingRow>
                     <SettingRow id={`${ids}-assigned`} label="Écoutes attribuées"
                                 description="Une écoute vient de vous être attribuée.">
                         <Switch id={`${ids}-assigned`} aria-describedby={`${ids}-assigned-description`} disabled={disabled}

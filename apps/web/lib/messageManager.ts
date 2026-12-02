@@ -3,6 +3,8 @@ import prisma from "@/lib/prisma";
 import {canWriteChannel, MessageInputSchema} from "@/lib/security/channelAccess";
 import {neutralizeHtml} from "@/lib/security/sanitize";
 import {getAccess} from "@/lib/userPermissions";
+import {directParticipants, isDirectChannel} from "@/lib/direct-messages";
+import {recordMentions} from "@/lib/mention-store";
 
 /**
  * Server action: anyone can call it with any argument, so nothing from the
@@ -27,7 +29,9 @@ export const saveMessage = async (input: unknown) => {
     if (ticket && !["waiting", "started"].includes(ticket.statusName)) throw new Error("Ticket closed");
     // A permanence's channel is open to every member, signed up or not
     const isPermanence = !ticket && !!(await prisma.event.findFirst({where: {channelID: channelId}, select: {id: true}}));
-    if (!canWriteChannel({channelId, userId, permissions, assignedUserId: ticket?.assignedUserId ?? null, isPermanence})) {
+    // A direct conversation: its two members only
+    const participantIds = isDirectChannel(channelId) ? await directParticipants(channelId) : undefined;
+    if (!canWriteChannel({channelId, userId, permissions, assignedUserId: ticket?.assignedUserId ?? null, isPermanence, participantIds})) {
         throw new Error("Forbidden");
     }
 
@@ -44,6 +48,9 @@ export const saveMessage = async (input: unknown) => {
         },
         select: {id: true},
     });
+    // Those it mentions see it counted on the channel; a failure never loses the message
+    await recordMentions({id: message.id, channelId, authorId: userId, content, isTicket: !!ticket})
+        .catch(e => console.warn("[mentions] not recorded:", e));
 
     return {id: message.id, content};
 }

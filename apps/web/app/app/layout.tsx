@@ -17,6 +17,8 @@ import {fr} from "date-fns/locale";
 import prisma from "@/lib/prisma";
 import {AgreementsGate} from "@/components/users/agreements-gate";
 import {pendingAgreements} from "@/lib/agreements";
+import {DIRECT_PREFIX} from "@/lib/direct-channel";
+import {mentionCounts as countMentions} from "@/lib/mention-store";
 
 import {constructMetadata} from "@/lib/metadata";
 
@@ -112,7 +114,13 @@ export default async function RootLayout({
 
     const channelLastReadMap = new Map(unreadChannels.map(ur => [ur.channelId, ur.lastRead]));
 
+    // Direct conversations: only the reader's own
+    const myDirect = new Set((await prisma.directConversation.findMany({
+        where: {OR: [{userAId: user.id}, {userBId: user.id}]},
+        select: {channelId: true},
+    })).map(c => c.channelId));
     const channels = await prisma.channel.findMany({
+        where: {OR: [{id: {not: {startsWith: DIRECT_PREFIX}}}, {id: {in: [...myDirect]}}]},
         select: {
             id: true,
             messages: {
@@ -139,6 +147,9 @@ export default async function RootLayout({
         })
         .map(c => c.id);
 
+    // Mentions of me not read yet, per channel (the sidebar shows their number)
+    const mentionCounts = await countMentions(user.id, channelLastReadMap);
+
     // Accounts waiting for document review: only for those who review them
     const pendingDocsIds = isAdmin
         ? (await prisma.user.findMany({where: {documentsStatus: 'submitted'}, select: {id: true}})).map(u => u.id)
@@ -159,6 +170,7 @@ export default async function RootLayout({
                         className="border-r-main border-r"
                         pendingDocsCount={pendingDocsCount}
                         unreadChannelIds={unreadChannelIds}
+                        mentionCounts={mentionCounts}
                         pendingDocsIds={pendingDocsIds}
                     />
                     <div className="flex flex-col h-full w-full overflow-hidden relative">
