@@ -101,11 +101,12 @@ export function DirectMessagesNav({unreadIds, mentions, userId}: {unreadIds: Set
                                                 {c.other.name.slice(0, 2).toUpperCase()}
                                             </AvatarFallback>
                                         </Avatar>
-                                        {mentionCount ? <MentionBadge count={mentionCount}/> : unread && (
+                                        {!mentionCount && unread && (
                                             <span aria-hidden className="absolute -top-1 -right-1 flex h-2 w-2 rounded-full bg-red-500 motion-safe:animate-pulse"/>
                                         )}
                                     </span>
                                     <span className={unread ? "truncate font-semibold" : "truncate"}>{c.other.name}</span>
+                                    {mentionCount ? <MentionBadge count={mentionCount}/> : null}
                                     {mentionCount
                                         ? <span className="sr-only">, {mentionCount} mention{mentionCount > 1 ? "s" : ""}</span>
                                         : unread && <span className="sr-only">, nouveaux messages</span>}

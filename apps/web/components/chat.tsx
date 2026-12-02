@@ -261,13 +261,13 @@ export function Chat(props: { channelID: string, statusID: number }) {
             setReplyTo(null);
             setMention(null);
             // The "@Name" picked from the suggestions are sent as mentions
-            const sent = await sendMessage(withMentionTokens(draft, pickedMentions.current));
+            const sent = await sendMessage(withMentionTokens(draft, pickedMentions));
             // Not saved: the text and the reply come back, so nothing typed is lost
             if (!sent) {
                 setCurrentMsg(current => current || draft);
                 setReplyTo(current => current ?? reply);
             } else {
-                pickedMentions.current = new Map();
+                setPickedMentions(new Map());
             }
         }
     }
@@ -301,7 +301,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
     /** The "@query" being typed, and the highlighted suggestion */
     const [mention, setMention] = useState<{query: string; index: number} | null>(null);
     /** "@Name" picked from the suggestions → member id, turned into mentions when sending */
-    const pickedMentions = useRef<Map<string, string>>(new Map());
+    const [pickedMentions, setPickedMentions] = useState<Map<string, string>>(() => new Map());
     const mentionCandidates = mention
         ? allMembers
             .filter(m => m.id !== session?.user.id && m.username.toLowerCase().includes(mention.query.toLowerCase()))
@@ -317,7 +317,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
         const caret = box?.selectionStart ?? currentMsg.length;
         const before = currentMsg.slice(0, caret).replace(/@[^\s@<>]*$/,`@${member.username} `);
         const next = before + currentMsg.slice(caret);
-        pickedMentions.current.set(member.username, member.id);
+        setPickedMentions(prev => new Map(prev).set(member.username, member.id));
         setCurrentMsg(next);
         setMention(null);
         requestAnimationFrame(() => {
@@ -331,6 +331,18 @@ export function Chat(props: { channelID: string, statusID: number }) {
         for (const m of allMembers) names.set(m.id, m.username);
         return names;
     }, [allMembers]);
+    const mentionLayerRef = useRef<HTMLDivElement>(null);
+    /** The box's text cut around the "@Name" picked from the suggestions (coloured behind it) */
+    const mentionSegments = React.useMemo(() => {
+        const names = [...pickedMentions.keys()].sort((a, b) => b.length - a.length);
+        if (!names.length || !currentMsg) return [{text: currentMsg}] as {text: string; id?: string}[];
+        const escaped = names.map(n => ("@" + n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        const re = new RegExp("(" + escaped.join("|") + ")", "g");
+        return currentMsg.split(re).filter(Boolean).map(text => ({
+            text,
+            id: text.startsWith("@") ? pickedMentions.get(text.slice(1)) : undefined,
+        }));
+    }, [currentMsg, pickedMentions]);
     const mentionContext = React.useMemo(() => ({names: mentionNames, me: session?.user.id}), [mentionNames, session?.user.id]);
     const onlineIds = new Set(onlineUsers.map(u => u.id));
     const onlineMemberCount = allMembers.filter(m => onlineIds.has(m.id)).length;
@@ -1434,7 +1446,8 @@ export function Chat(props: { channelID: string, statusID: number }) {
                         <div className="relative flex-1 min-w-0">
                             {mention && mentionCandidates.length > 0 && (
                                 <ul id="mention-suggestions" role="listbox" aria-label="Mentionner un membre"
-                                    className="absolute bottom-full left-0 mb-2 w-64 max-w-full rounded-lg border bg-popover p-1 shadow-md z-30">
+                                    style={{bottom: "calc(100% + 0.5rem)"}}
+                                    className="absolute left-0 w-64 max-w-full max-h-72 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md z-30">
                                     {mentionCandidates.map((m, i) => (
                                         <li key={m.id} id={"mention-" + m.id} role="option" aria-selected={i === mention.index}
                                             onMouseDown={(e) => {
@@ -1454,6 +1467,17 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                         </li>
                                     ))}
                                 </ul>
+                            )}
+                            {/* The mentions picked so far, coloured as on Discord: the same text, laid out the same
+                                way behind the box, with only the mentions visible */}
+                            {mentionSegments.some(seg => seg.id) && (
+                                <div aria-hidden ref={mentionLayerRef}
+                                     className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-lg border border-transparent p-2 text-base text-transparent md:text-sm">
+                                    {mentionSegments.map((seg, i) => seg.id
+                                        ? <span key={i} className="rounded-sm bg-primary/25 text-primary">{seg.text}</span>
+                                        : <span key={i}>{seg.text}</span>)}
+                                    {"\u200b"}
+                                </div>
                             )}
                             {/* The browser's own spell checker underlines mistakes: drafts never leave Solar (#260) */}
                             <Textarea
@@ -1500,7 +1524,12 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                 spellCheck
                                 lang="fr"
                                 value={currentMsg}
-                                className="w-full min-w-0 flex flex-row outline-main outline-1 p-2 rounded-lg resize-none"
+                                onScroll={(e) => {
+                                    if (mentionLayerRef.current) mentionLayerRef.current.scrollTop = e.currentTarget.scrollTop;
+                                }}
+                                className={cn("relative w-full min-w-0 flex flex-row outline-main outline-1 p-2 rounded-lg resize-none",
+                                    // The coloured mentions show through; the typed text stays on top
+                                    mentionSegments.some(seg => seg.id) && "bg-transparent dark:bg-transparent")}
                             />
                         </div>
 
@@ -1551,7 +1580,8 @@ export function Chat(props: { channelID: string, statusID: number }) {
                 </div>
             </div>
 
-            <div className="hidden lg:flex flex-col justify-start h-svh w-80 shrink-0 p-6 gap-3 border-l-main border-l">
+            {/* Not in a private conversation: always the same two people */}
+            <div className={cn("hidden flex-col justify-start h-svh w-80 shrink-0 p-6 gap-3 border-l-main border-l", !isDirect && "lg:flex")}>
                 <div>
                     <div className="flex items-center justify-between gap-2">
                         <h3 className="scroll-m-20 text-2xl font-semibold tracking-tight truncate">{channelName}</h3>

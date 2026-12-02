@@ -258,7 +258,7 @@ export function Message(props: {
                 "hover:bg-neutral-200 dark:hover:bg-neutral-800",
                 replyTargetId === id ? 'ring-2 ring-blue-400 bg-blue-50/50' : '',
                 // Mentions me: a band on the side, as on Discord
-                mentionsMe && 'bg-amber-100/60 dark:bg-amber-400/10 border-l-2 border-amber-500 hover:bg-amber-100 dark:hover:bg-amber-400/15'
+                mentionsMe && 'bg-amber-200/70 dark:bg-amber-400/20 border-l-4 border-amber-500 rounded-l-none hover:bg-amber-200 dark:hover:bg-amber-400/25'
             )}
         >
             <div
