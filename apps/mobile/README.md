@@ -119,15 +119,23 @@ Une correction du code de l'app (écrans, textes, logique) part en quelques minu
 lui-même (voir plus bas). À la main, si besoin :
 
 ```bash
-npm run update:preprod
+npm run update:preprod -- "Ce qui change"
 ```
 
-Les testeurs la reçoivent en rouvrant l'app (elle est téléchargée au lancement et appliquée au suivant).
+Le script (`scripts/publish-update.mjs`) publie iOS puis Android, et **refuse** de publier quand aucun build installé
+n'a l'empreinte de la mise à jour : elle n'atteindrait personne. `npm run update:check` dit seulement si une mise à
+jour passerait. Les testeurs la reçoivent en rouvrant l'app (elle est téléchargée au lancement et appliquée au
+suivant). Paramètres → Mise à jour montre celle qui tourne, et la touche en cherche une plus récente.
 
 Une mise à jour n'atteint que les builds de la **même empreinte native** (`runtimeVersion` : `fingerprint` dans
 `app.json`) : Expo calcule cette empreinte à partir des bibliothèques natives, des permissions, des plugins, de la
-version d'Expo et de la version de l'app. Une mise à jour ne peut donc jamais envoyer du code à un build qui n'a pas
-ce qu'il attend ; un changement natif demande un nouveau build, que le workflow lance lui-même.
+version d'Expo et de la version de l'app, et des scripts de `package.json`. Une mise à jour ne peut donc jamais
+envoyer du code à un build qui n'a pas ce qu'il attend ; un changement natif demande un nouveau build, que le
+workflow lance lui-même.
+
+Les tests de bout en bout (`maestro/`) tournent sur un émulateur Android à chaque pull request qui touche l'app
+(workflow GitHub *Apps mobiles — tests de bout en bout*). Ceux qui se connectent demandent un compte de test dans
+les secrets `MAESTRO_TEST_EMAIL` et `MAESTRO_TEST_PASSWORD`.
 
 ## Appareils compatibles
 

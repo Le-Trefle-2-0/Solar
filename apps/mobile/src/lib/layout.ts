@@ -1,5 +1,7 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { useWindowDimensions, type ViewStyle } from 'react-native';
+
+import { addFoldListener, getFold, type Fold } from '../../modules/window-layout/src';
 
 /**
  * Large screens (iPad, Android tablets, Chromebooks): lines of text and rows stop at a comfortable
@@ -28,7 +30,31 @@ export const AvailableWidth = createContext<number | null>(null);
  */
 export function useWide(): boolean {
   const window = useWindowDimensions().width;
-  return (useContext(AvailableWidth) ?? window) >= SPLIT_MIN_WIDTH;
+  const available = useContext(AvailableWidth);
+  // A foldable held like a book: each half is a column
+  const fold = useVerticalFold();
+  return !!fold || (available ?? window) >= SPLIT_MIN_WIDTH;
+}
+
+/** A foldable held like a book (Android): the fold between its left and right halves, or null. */
+export function useVerticalFold(): Fold | null {
+  const [fold, setFold] = useState(getFold);
+  useEffect(() => {
+    const sub = addFoldListener(setFold);
+    return () => sub?.remove();
+  }, []);
+  return fold?.vertical ? fold : null;
+}
+
+/**
+ * The list's column in a two-column layout: `width` wide, or, on a foldable held like a book,
+ * the whole left half, so the fold falls between the list and what it opens rather than across it.
+ */
+export function useListColumn(width: number = SIDEBAR_WIDTH): ViewStyle {
+  const fold = useVerticalFold();
+  if (!fold) return { width };
+  // A hinge has a width of its own: the right column starts after it
+  return { width: fold.left, marginRight: fold.right - fold.left };
 }
 
 /** Side padding that centres a capped column in a container of `width`, without narrowing its background. */

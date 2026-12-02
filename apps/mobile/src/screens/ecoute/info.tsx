@@ -8,6 +8,7 @@ import { colors } from '@/constants/colors';
 import { readable } from '@/lib/layout';
 import { api, ApiError } from '@/lib/api';
 import { formatShortDay } from '@/lib/format';
+import { useProtectedScreen } from '@/lib/protect-screen';
 
 /** GET /v1/tickets/:channelId/info */
 interface TicketInfo {
@@ -25,6 +26,7 @@ interface TicketInfo {
  * their Discord id (the reason is written in the transcript, which the person never sees).
  */
 export function EcouteInfo({ channelId }: { channelId: string }) {
+  useProtectedScreen(`info:${channelId}`);
   const [info, setInfo] = useState<TicketInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);

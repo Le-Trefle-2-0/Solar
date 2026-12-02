@@ -1,0 +1,37 @@
+# Signs in with the test account (GitHub secrets MAESTRO_TEST_EMAIL and
+# MAESTRO_TEST_PASSWORD), then visits each main tab. The account must not use two-factor sign-in.
+appId: org.letrefle.solar
+tags:
+  - account
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Adresse e-mail"
+    timeout: 30000
+- tapOn: "Adresse e-mail"
+- inputText: ${MAESTRO_TEST_EMAIL}
+- tapOn: "Mot de passe"
+- inputText: ${MAESTRO_TEST_PASSWORD}
+- hideKeyboard
+- tapOn: "Se connecter"
+# The first launch asks for notifications
+- runFlow:
+    when:
+      visible: "Autoriser"
+    commands:
+      - tapOn: "Autoriser"
+- runFlow:
+    when:
+      visible: "Allow"
+    commands:
+      - tapOn: "Allow"
+- extendedWaitUntil:
+    visible: "Mes écoutes"
+    timeout: 30000
+- tapOn: "Planning"
+- assertVisible: "Planning"
+- tapOn: "Paramètres"
+- assertVisible: "Mise à jour"
+- tapOn: "Écoutes"
+- assertVisible: "Mes écoutes"

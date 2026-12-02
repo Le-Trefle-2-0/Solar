@@ -16,6 +16,7 @@ import {canLinkFile, isFileId} from "@/lib/security/fileAccess";
 import {escapeHtml} from "@/lib/security/escape";
 import {purgeDocuments} from "@/lib/security/documentRetention";
 import {membershipFields} from "@/lib/membership";
+import {addYears} from "date-fns";
 
 const inviteSchema = z.object({
     name: z.string().min(1),
@@ -497,9 +498,116 @@ export async function deleteUserAction(userId: string) {
         return {error: "Vous ne pouvez pas supprimer un membre de rang égal ou supérieur."};
     }
 
+    return closeAccount(userId, access.userId);
+}
+
+/** At most this many accounts per bulk action: a slip of the "select all" stays bounded. */
+const BULK_LIMIT = 200;
+
+const idsSchema = z.array(z.string().min(1).max(64)).min(1).max(BULK_LIMIT);
+
+/**
+ * "Nous ne vous avons pas vu depuis un moment": an e-mail to volunteers who no longer come, from
+ * the Bénévoles page (several at once). It asks them to sign in if they want to stay, or to say
+ * so if they would rather leave, and says their access may be closed otherwise, so that no
+ * forgotten account keeps a way into the écoutes. The date is kept to show who was reminded.
+ */
+export async function sendInactivityReminderAction(userIds: string[]) {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "management.manage_accounts")) return {error: "Unauthorized"};
+    const parsed = idsSchema.safeParse(userIds);
+    if (!parsed.success) return {error: "Invalid data"};
+
+    const users = await prisma.user.findMany({
+        where: {id: {in: parsed.data}, banned: {not: true}, NOT: {email: {endsWith: DELETED_EMAIL_DOMAIN}}},
+        select: {id: true, name: true, email: true},
+    });
+    const resend = getResendClient();
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const sent: string[] = [];
+    for (const user of users) {
+        const {html} = renderEmailTemplate({
+            title: "Vous nous manquez",
+            content: `
+                <p>Bonjour ${escapeHtml(user.name)},</p>
+                <p>Cela fait un moment que nous ne vous avons pas vu sur Solar, l'espace des bénévoles du Trèfle 2.0.</p>
+                <p>Si vous souhaitez continuer l'aventure, il vous suffit de vous connecter : <a href="${appUrl}/auth/sign-in">${appUrl.replace(/^https?:\/\//, "")}</a>. Vous y retrouverez le planning et les permanences à venir.</p>
+                <p>Si vous préférez vous arrêter, ce n'est pas un problème : répondez simplement à la personne qui coordonne votre équipe. Sans nouvelles de votre part, votre accès pourra être fermé pour protéger les écoutes et les données qu'elles contiennent.</p>
+                <p>Merci pour tout ce que vous avez donné,<br/>L'équipe du Trèfle 2.0</p>
+            `,
+        });
+        const {error} = await resend.emails.send({
+            from: "Le Trèfle 2.0 <noreply@solar.letrefle.org>",
+            to: user.email,
+            subject: "Le Trèfle 2.0 - Vous nous manquez",
+            html,
+        });
+        if (error) {
+            console.error("[reminder] not sent:", error);
+            continue;
+        }
+        sent.push(user.id);
+    }
+    const now = new Date();
+    if (sent.length) await prisma.user.updateMany({where: {id: {in: sent}}, data: {lastReminderAt: now}});
+    return {success: true, sent: sent.length, failed: users.length - sent.length, at: now.getTime(), ids: sent};
+}
+
+/** Closes several accounts, one by one with the same checks as deleteUserAction (rank, owner, oneself). */
+export async function deleteUsersAction(userIds: string[]) {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "management.manage_accounts")) return {error: "Unauthorized"};
+    const parsed = idsSchema.safeParse(userIds);
+    if (!parsed.success) return {error: "Invalid data"};
+    const deleted: string[] = [];
+    const refused: {id: string; error: string}[] = [];
+    for (const id of parsed.data) {
+        const result = await deleteUserAction(id);
+        if ("success" in result && result.success) deleted.push(id);
+        else refused.push({id, error: result.error ?? "La suppression a échoué."});
+    }
+    return {success: true, deleted, refused};
+}
+
+/** Of these addresses, those that already have an account (for the bulk invitation's preview). */
+export async function existingEmailsAction(emails: string[]) {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "management.manage_accounts")) return {error: "Unauthorized"};
+    const parsed = z.array(z.string().max(320)).max(2000).safeParse(emails);
+    if (!parsed.success) return {error: "Invalid data"};
+    const found = await prisma.user.findMany({
+        where: {email: {in: parsed.data.map(e => e.toLowerCase())}},
+        select: {email: true},
+    });
+    return {success: true, emails: found.map(u => u.email.toLowerCase())};
+}
+
+/** How long the register keeps a former volunteer, and their signatures, after they leave. */
+const MEMBERSHIP_RECORD_YEARS = 5;
+
+/**
+ * Closes and empties an account, after filing it in the register of former volunteers. Only an
+ * account manager does it (the callers check who may): volunteers cannot delete their own account.
+ */
+async function closeAccount(userId: string, managerId: string) {
     try {
         const now = new Date();
         await prisma.$transaction(async (tx) => {
+            // The register of former volunteers keeps who they were, and when they joined and left:
+            // their registration and signatures stay provable for 5 years (MembershipRecord)
+            const person = await tx.user.findUniqueOrThrow({
+                where: {id: userId},
+                select: {name: true, email: true, firstName: true, lastName: true, createdAt: true},
+            });
+            await tx.membershipRecord.upsert({
+                where: {userId},
+                create: {
+                    userId, name: person.name, email: person.email, firstName: person.firstName, lastName: person.lastName,
+                    joinedAt: person.createdAt, leftAt: now, closedById: managerId,
+                    purgeAfter: addYears(now, MEMBERSHIP_RECORD_YEARS),
+                },
+                update: {},
+            });
             await tx.user.update({
                 where: {id: userId},
                 data: {
@@ -544,7 +652,9 @@ export async function deleteUserAction(userId: string) {
         });
 
         // A removed account keeps no identity document (#272)
-        await prisma.file.deleteMany({where: {uploadedById: userId}})
+        // ...but the documents volunteers sign stay, whoever uploaded them
+        const memberFiles = (await prisma.memberDocument.findMany({select: {fileId: true}})).map(d => d.fileId);
+        await prisma.file.deleteMany({where: {uploadedById: userId, id: {notIn: memberFiles}}})
             .catch(e => console.error("[removeUser] document purge failed:", e));
 
         // Check the result instead of assuming it (#248)
@@ -560,7 +670,37 @@ export async function deleteUserAction(userId: string) {
         await broadcast(null, "permissionsUpdate", {userId});
         return {success: true};
     } catch (e) {
-        console.error("[deleteUserAction] Error:", e);
+        console.error("[closeAccount] Error:", e);
         return {error: "La suppression a échoué."};
     }
+}
+
+/** The register of former volunteers, with their signatures (account managers only). */
+export async function membershipRegisterAction() {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "management.manage_accounts")) return {error: "Unauthorized"};
+    const records = await prisma.membershipRecord.findMany({orderBy: {leftAt: "desc"}, take: 500});
+    const signatures = await prisma.documentAcceptance.findMany({
+        where: {userId: {in: records.map(r => r.userId)}},
+        orderBy: {acceptedAt: "asc"},
+        select: {userId: true, acceptedAt: true, signatureName: true, privacyVersion: true, ip: true, document: {select: {title: true, version: true}}},
+    });
+    const hideEmails = process.env.HIDE_EMAILS_IN_ADMIN === "true";
+    return {
+        success: true,
+        records: records.map(r => ({
+            id: r.id,
+            name: [r.firstName, r.lastName].filter(Boolean).join(" ") || r.name,
+            email: hideEmails ? truncateEmail(r.email) : r.email,
+            joinedAt: r.joinedAt.getTime(),
+            leftAt: r.leftAt.getTime(),
+            purgeAfter: r.purgeAfter.getTime(),
+            signatures: signatures.filter(s => s.userId === r.userId).map(s => ({
+                what: s.document ? `${s.document.title} (version ${s.document.version})` : `Notice de confidentialité des bénévoles (${s.privacyVersion})`,
+                at: s.acceptedAt.getTime(),
+                signatureName: s.signatureName,
+                ip: s.ip,
+            })),
+        })),
+    };
 }

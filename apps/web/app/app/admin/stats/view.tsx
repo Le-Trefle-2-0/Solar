@@ -15,6 +15,7 @@ import {cn} from "@/lib/utils";
 import {DateRange} from "react-day-picker";
 import {Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, XAxis, YAxis} from "recharts";
 import {ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent,} from "@/components/ui/chart";
+import {EngagementSection} from "./engagement";
 
 interface StatsData {
     volume: number;
@@ -566,6 +567,8 @@ export function StatsView() {
                     </div>
                 </div>
             )}
+
+            {date?.from && date?.to && <EngagementSection from={date.from} to={date.to} interval={getInterval(date)}/>}
         </div>
     );
 }

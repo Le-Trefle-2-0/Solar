@@ -8,6 +8,7 @@ import {
     Ear,
     History,
     Eye,
+    Gauge,
     Hourglass,
     House,
     type LucideIcon,
@@ -157,6 +158,12 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             name: "Planning",
             url: "/app/planning",
             icon: CalendarDays,
+        },
+        {
+            name: "En direct",
+            url: "/app/live",
+            icon: Gauge,
+            permission: "tickets.attribute",
         },
         {
             name: "Recrutement",

@@ -20,6 +20,7 @@ import {registerInternalVoiceRoutes} from './internalVoice.js';
 import {registerBotBridgeRoutes} from './botBridge.js';
 import {registerTicketInfoRoutes} from './ticketInfo.js';
 import {registerPresenceRoutes} from './presence.js';
+import {registerEngagementRoutes} from './engagement.js';
 import {registerSpectateRoutes} from './spectate.js';
 import {registerReceptionRoutes} from './reception.js';
 import {registerLiveActivityRoutes} from './liveActivity.js';
@@ -50,6 +51,7 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerBotBridgeRoutes(app);
     await registerTicketInfoRoutes(app);
     await registerPresenceRoutes(app);
+    await registerEngagementRoutes(app);
     await registerSpectateRoutes(app);
     await registerReceptionRoutes(app);
     await registerLiveActivityRoutes(app);

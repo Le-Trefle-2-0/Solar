@@ -11,6 +11,7 @@ import { Conversation } from '@/components/conversation';
 import { colors } from '@/constants/colors';
 import { api } from '@/lib/api';
 import { useEcoutes } from '@/lib/ecoutes';
+import { useProtectedScreen } from '@/lib/protect-screen';
 import { ecouteTitle } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import { useViewingChannel } from '@/lib/sound-cues';
@@ -28,6 +29,7 @@ const STATUS: Record<string, string> = {
  * list (`onClose`: then it draws its own title bar, and closing goes back to the list's placeholder).
  */
 export function Ecoute({ channelId, onClose }: { channelId: string; onClose?: () => void }) {
+  useProtectedScreen(`ecoute:${channelId}`);
   const router = useRouter();
   const embedded = !!onClose;
   useViewingChannel(channelId);

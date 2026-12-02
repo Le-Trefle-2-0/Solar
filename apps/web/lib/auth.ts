@@ -266,6 +266,12 @@ export const auth = betterAuth({
                         });
                     }
                 },
+                // Every sign-in (website, desktop or mobile app, any method): the Bénévoles page
+                // shows it, to spot accounts that no longer come
+                after: async (session) => {
+                    await prisma.user.update({where: {id: session.userId}, data: {lastLoginAt: new Date()}})
+                        .catch(e => console.error("[auth] lastLoginAt not recorded:", e));
+                },
             },
         },
         user: {

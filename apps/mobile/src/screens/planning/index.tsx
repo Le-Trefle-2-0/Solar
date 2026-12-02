@@ -8,7 +8,7 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 import { EmptyState, Row, Section } from '@/components/grouped';
 import { dayKey, MonthCalendar, type DayMark } from '@/components/month-calendar';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
-import { readable, useWide } from '@/lib/layout';
+import { readable, useListColumn, useWide } from '@/lib/layout';
 import { api, ApiError } from '@/lib/api';
 import { formatDay, formatRange, formatShortDay } from '@/lib/format';
 import { slotTitle, type MyRegistration, type Permanence, type PlanningRequest, type Slot } from '@/lib/planning';
@@ -42,6 +42,7 @@ export function Planning() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const wide = useWide();
+  const listColumn = useListColumn(420);
   const [registering, setRegistering] = useState<string | null>(null);
   /** When the list was read: "today" and the deadlines are judged from there. */
   const [loadedAt, setLoadedAt] = useState(0);
@@ -293,7 +294,7 @@ export function Planning() {
         {headerButton}
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
-          style={styles.sidebar}
+          style={[styles.sidebar, listColumn]}
           refreshControl={refresher}>
           {statusView}
           {requestsView}
@@ -330,7 +331,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   sidebar: {
-    width: 420,
     flexGrow: 0,
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.separator,

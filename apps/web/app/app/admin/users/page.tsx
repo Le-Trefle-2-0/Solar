@@ -3,7 +3,6 @@ import {DEFAULT_ROLE} from "@/lib/permissions";
 import {can, getAccess} from "@/lib/userPermissions";
 import {DisplayAccount} from "@/lib/interface";
 import prisma from "@/lib/prisma";
-import {subDays} from "date-fns";
 import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
 import {redirect} from "next/navigation";
@@ -41,22 +40,18 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
             casierFileId: true,
             casierStatus: true,
             casierRejectReason: true,
-            tickets: {
-                where: {
-                    createdAt: {
-                        gte: subDays(new Date(), 90),
-                    },
-                },
-                orderBy: {
-                    createdAt: 'desc',
-                },
-                take: 1,
-                select: {
-                    createdAt: true,
-                }
-            },
+            lastLoginAt: true,
+            lastReminderAt: true,
         },
     });
+
+    // The latest écoute each volunteer took in charge, all time: who no longer comes shows
+    const lastTickets = await prisma.ticket.groupBy({
+        by: ['assignedUserId'],
+        where: {assignedUserId: {not: null}},
+        _max: {createdAt: true},
+    });
+    const lastTicketOf = new Map(lastTickets.map(t => [t.assignedUserId, t._max.createdAt?.getTime() ?? 0]));
 
     // The default role is never offered: no role selected means no access
     const roles = await prisma.role.findMany({
@@ -72,7 +67,9 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
                 username: acc.username as string,
                 email: hideEmails ? truncateEmail(acc.email) : acc.email,
                 role: acc.role as string,
-                lastTicketTimestamp: acc.tickets.length > 0 ? acc.tickets[0].createdAt.getTime() : 0,
+                lastTicketTimestamp: lastTicketOf.get(acc.id) ?? 0,
+                lastLoginAt: acc.lastLoginAt?.getTime() ?? null,
+                lastReminderAt: acc.lastReminderAt?.getTime() ?? null,
                 documentsStatus: acc.documentsStatus,
                 documentsSentAt: acc.documentsSentAt,
                 documentsValidatedAt: acc.documentsValidatedAt,

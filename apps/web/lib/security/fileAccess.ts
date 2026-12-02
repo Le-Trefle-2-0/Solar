@@ -26,9 +26,12 @@ export interface FileOwnership {
     uploadedById: string | null;
     /** Users whose idCardFileId or casierFileId points to this file. */
     linkedUserIds: string[];
+    /** A document every volunteer signs (statutes, internal rules): any member may read it */
+    memberDocument?: boolean;
 }
 
 export function canReadFile(viewer: Viewer, file: FileOwnership): boolean {
+    if (file.memberDocument) return true;
     if (file.uploadedById !== null && file.uploadedById === viewer.userId) return true;
     if (file.linkedUserIds.includes(viewer.userId)) return true;
     return isDocumentReviewer(viewer);

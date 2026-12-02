@@ -26,6 +26,8 @@ import {playEvent, readSoundPrefs, REPEAT_EVERY_MS, REPEAT_FOR_MS} from "@/lib/s
 /** Coming back to the app within this delay after a notice opens what it was about. */
 const FOLLOW_MS = 2 * 60 * 1000;
 const PERMANENCES_REFRESH_MS = 15 * 60 * 1000;
+/** Well within the API's 3 minutes (DESKTOP_FRESH_MS in apps/api/src/lib/push.ts). */
+const DESKTOP_HEARTBEAT_MS = 60 * 1000;
 const PERMANENCES_CHECK_MS = 30 * 1000;
 const SHOWN_KEY = 'solar.desktop.permanencesNotified';
 
@@ -103,6 +105,17 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         debug(notice.key, shown ? 'shown' : 'refused by the app (see the warning above)');
         if (shown) pending.current = {path: notice.path, at: Date.now()};
     });
+
+    // The desktop app tells the API it is open, every minute: while it is, the phone is not pushed
+    // what the desktop app shows itself (messages, assignments, waiting écoutes, permanences).
+    // Closed, or the computer asleep: the signs stop, and the phone takes over within 3 minutes.
+    useEffect(() => {
+        if (!desktop) return;
+        const beat = () => void apiFetch('/v1/notifications/desktop-heartbeat', {method: 'POST', body: '{}'}).catch(() => undefined);
+        beat();
+        const timer = window.setInterval(beat, DESKTOP_HEARTBEAT_MS);
+        return () => window.clearInterval(timer);
+    }, [desktop]);
 
     // Preferences: on start, and whenever the settings page changes them
     useEffect(() => {

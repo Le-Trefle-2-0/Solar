@@ -9,7 +9,8 @@ import { EmptyState, Row, Section } from '@/components/grouped';
 import { colors } from '@/constants/colors';
 import { api, ApiError } from '@/lib/api';
 import { ecouteTitle, formatShortDay, formatSpan, formatTime } from '@/lib/format';
-import { SIDEBAR_WIDTH } from '@/lib/layout';
+import { useListColumn } from '@/lib/layout';
+import { useProtectedScreen } from '@/lib/protect-screen';
 
 /** GET /v1/tickets/history: the ended écoutes, newest first. */
 interface PastEcoute {
@@ -43,6 +44,8 @@ const monthLabel = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'nume
  * A large-screen tab (iPad, tablets, Chromebooks).
  */
 export function History() {
+  const listColumn = useListColumn();
+  useProtectedScreen('history');
   const router = useRouter();
   const headerHeight = useHeaderHeight();
   const [tickets, setTickets] = useState<PastEcoute[] | null>(null);
@@ -95,7 +98,7 @@ export function History() {
   return (
     <View style={styles.split}>
       <ScrollView
-        style={styles.sidebar}
+        style={[styles.sidebar, listColumn]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardDismissMode="on-drag"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}>
@@ -180,7 +183,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   sidebar: {
-    width: SIDEBAR_WIDTH,
     flexGrow: 0,
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.separator,

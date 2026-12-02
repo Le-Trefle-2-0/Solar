@@ -40,7 +40,12 @@ export interface DisplayAccount {
     email: string;
     role: string;
     username?: string;
+    /** The latest écoute taken in charge, all time (0: never) */
     lastTicketTimestamp: number;
+    /** Last sign-in, any method (null: never since this was recorded) */
+    lastLoginAt?: number | null;
+    /** Last inactivity reminder sent from the Bénévoles page */
+    lastReminderAt?: number | null;
     documentsStatus?: string | null;
     documentsSentAt?: Date | null;
     documentsValidatedAt?: Date | null;

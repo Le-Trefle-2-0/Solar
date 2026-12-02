@@ -38,6 +38,9 @@ export default async function ConfidentialitePage() {
                         <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
                             Comment nous protégeons vos données et respectons votre vie privée.
                         </p>
+                        <p className="text-sm text-muted-foreground mt-4">
+                            Vous êtes bénévole ? Ce que nous faisons de vos données de bénévole est expliqué dans <a href="/confidentialite/benevoles" className="text-primary hover:underline">la notice des bénévoles</a>.
+                        </p>
                     </div>
 
                     <div className="max-w-4xl mx-auto prose prose-neutral dark:prose-invert">

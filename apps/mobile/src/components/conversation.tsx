@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
 import { api, ApiError } from '@/lib/api';
 import { formatDay, sameDay } from '@/lib/format';
+import { useKeyCommand } from '@/lib/key-commands';
 import { centeringInset, readable } from '@/lib/layout';
 import { useSession } from '@/lib/session';
 import { useSocket } from '@/lib/socket';
@@ -208,6 +209,9 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
       setSending(false);
     }
   };
+
+  // ⌘↩ with a hardware keyboard, while there is something to send
+  useKeyCommand('send', () => void send(), writable && !!draft.trim());
 
   // ---- Quick replies: put in the composer, to adjust before sending ----
   const pickQuickReply = async () => {

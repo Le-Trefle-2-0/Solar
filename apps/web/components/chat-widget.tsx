@@ -39,6 +39,15 @@ const formatOpening = (iso: string) => new Date(iso).toLocaleString('fr-FR', {
     weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
 });
 
+/**
+ * The pages of the public site, the only ones where the window shows: not the sign-in pages
+ * (/auth), the volunteers' space (/app, /settings) or a call (/vocal). A page added later stays
+ * without it until it is listed here.
+ */
+const PUBLIC_PAGES = ['/benevoles', '/confidentialite', '/don', '/faq', '/legal', '/newsletters', '/partner'];
+const isPublicPage = (pathname: string | null) =>
+    pathname === '/' || PUBLIC_PAGES.some(p => pathname === p || pathname?.startsWith(p + '/'));
+
 export default function ChatWidget() {
     const [confirm, confirmDialog] = useConfirm();
     const pathname = usePathname();
@@ -777,6 +786,6 @@ export default function ChatWidget() {
         </>
     );
 
-    if (!portalEl || pathname?.startsWith('/app') || pathname?.startsWith('/vocal')) return null;
+    if (!portalEl || !isPublicPage(pathname)) return null;
     return createPortal(ui, portalEl);
 }

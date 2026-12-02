@@ -15,6 +15,8 @@ import {tourSteps} from "@/lib/onboarding";
 import {addDays, differenceInDays, format} from "date-fns";
 import {fr} from "date-fns/locale";
 import prisma from "@/lib/prisma";
+import {AgreementsGate} from "@/components/users/agreements-gate";
+import {pendingAgreements} from "@/lib/agreements";
 
 import {constructMetadata} from "@/lib/metadata";
 
@@ -88,6 +90,12 @@ export default async function RootLayout({
         );
     }
 
+    // Statutes, internal rules and the volunteers' privacy notice: signed before anything else,
+    // at registration and whenever one changes
+    const agreements = await pendingAgreements(access.userId);
+    const mustSign = agreements.documents.length > 0 || !!agreements.privacyVersion;
+    if (mustSign) showDocDialog = false;
+
     let pendingDocsCount = 0;
     if (isAdmin) {
         pendingDocsCount = await prisma.user.count({
@@ -137,7 +145,7 @@ export default async function RootLayout({
         : [];
 
     // Welcome tour until seen once, after any document dialog (#82)
-    const showTour = !showDocDialog
+    const showTour = !showDocDialog && !mustSign
         && !(await prisma.user.findUnique({where: {id: access.userId}, select: {onboardedAt: true}}))?.onboardedAt;
 
     return (
@@ -166,6 +174,7 @@ export default async function RootLayout({
                         <WelcomeTour steps={tourSteps(access.permissions, access.needsTwoFactor)}
                                      needsTwoFactor={access.needsTwoFactor}/>
                     )}
+                    {mustSign && <AgreementsGate pending={agreements} defaultName={user.name ?? ""}/>}
                     {showDocDialog && (
                         <DocumentSubmissionDialog
                             open={true}

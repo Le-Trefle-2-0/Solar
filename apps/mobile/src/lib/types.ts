@@ -57,6 +57,8 @@ export interface Presence {
     }[];
     expected: { id: string; name: string }[];
   } | null;
+  /** For those who may assign écoutes: the reinforcement calls of this permanence (absent from an older server) */
+  reinforcement?: { count: number; lastAt: string | null } | null;
 }
 
 /** Visitors' messages carry no account: "guest", "guest_…", or none. */

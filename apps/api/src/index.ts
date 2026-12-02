@@ -16,6 +16,7 @@ import {redactUrl} from './lib/redact.js';
 import {GLOBAL_RATE_LIMIT, trustProxySetting} from './lib/rateLimit.js';
 import {errorHandler} from './lib/errors.js';
 import {startPermanenceReminders} from './lib/push.js';
+import {startRetentionJobs} from './lib/retention.js';
 import {startLiveActivitySync} from './lib/liveActivity.js';
 
 assertRequiredSecrets();
@@ -108,6 +109,7 @@ startNewsletterScheduler();
 startTeamDiscordSync();
 // Push reminders before the permanences volunteers registered for (mobile app)
 startPermanenceReminders();
+startRetentionJobs();
 // The permanence's Live Activity on managers' iPhones, kept current with the app closed (APNs)
 startLiveActivitySync();
 

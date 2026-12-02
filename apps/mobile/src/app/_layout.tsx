@@ -6,7 +6,9 @@ import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AppLockProvider } from '@/lib/app-lock';
+import { EcouteLiveActivity } from '@/lib/ecoute-live-activity';
 import { EcoutesProvider } from '@/lib/ecoutes';
+import { KeyCommandsProvider } from '@/lib/key-commands';
 import { PushNotifications } from '@/lib/notifications';
 import { PermanenceLiveActivity } from '@/lib/permanence-live-activity';
 import { SessionProvider, useSession } from '@/lib/session';
@@ -76,7 +78,8 @@ function RootStack() {
             <PushNotifications />
             <SoundCues />
             <PermanenceLiveActivity />
-            {stack}
+            <EcouteLiveActivity />
+            <KeyCommandsProvider>{stack}</KeyCommandsProvider>
           </AppLockProvider>
         </CallProvider>
       </EcoutesProvider>

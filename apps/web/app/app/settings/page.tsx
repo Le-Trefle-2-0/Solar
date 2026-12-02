@@ -701,6 +701,7 @@ export default function SettingsPage() {
                                 </div>
                             </CardContent>
                         </Card>
+
                     </TabsContent>
 
                     {/* Security Tab */}

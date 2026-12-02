@@ -26,11 +26,16 @@ export function documentsToDelete(
  */
 export async function purgeDocuments(userIds: string[], released: (string | null | undefined)[] = []) {
     if (userIds.length === 0) return 0;
-    const [uploads, attached] = await Promise.all([
+    const [uploads, attached, memberDocuments] = await Promise.all([
         prisma.file.findMany({where: {uploadedById: {in: userIds}}, select: {id: true, createdAt: true}}),
         prisma.user.findMany({where: {id: {in: userIds}}, select: {idCardFileId: true, casierFileId: true}}),
+        // The PDFs volunteers sign (statutes, internal rules) belong to the association, not to who uploaded them
+        prisma.memberDocument.findMany({select: {fileId: true}}),
     ]);
-    const current = new Set(attached.flatMap(u => [u.idCardFileId, u.casierFileId]).filter((id): id is string => !!id));
+    const current = new Set([
+        ...attached.flatMap(u => [u.idCardFileId, u.casierFileId]).filter((id): id is string => !!id),
+        ...memberDocuments.map(d => d.fileId),
+    ]);
     const ids = documentsToDelete(uploads, current, new Set(released.filter((id): id is string => !!id)));
     if (ids.length === 0) return 0;
     return (await prisma.file.deleteMany({where: {id: {in: ids}}})).count;

@@ -95,7 +95,8 @@
           "microphonePermission": "Solar utilise le micro pendant les appels vocaux des écoutes et des permanences.",
           "enableBackgroundPlayback": false
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

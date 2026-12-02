@@ -53,5 +53,7 @@ export async function getFileOwnership(meta: StorageMeta): Promise<FileOwnership
         where: {OR: [{idCardFileId: meta.id}, {casierFileId: meta.id}]},
         select: {id: true},
     });
-    return {uploadedById: meta.uploadedById, linkedUserIds: linked.map(u => u.id)};
+    // Statutes, internal rules… (Bénévoles > Documents à signer): every member reads them, old versions included
+    const memberDocument = !!await prisma.memberDocument.findFirst({where: {fileId: meta.id}, select: {id: true}});
+    return {uploadedById: meta.uploadedById, linkedUserIds: linked.map(u => u.id), memberDocument};
 }

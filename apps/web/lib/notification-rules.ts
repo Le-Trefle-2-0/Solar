@@ -14,6 +14,14 @@ export interface NotificationPreferences {
     permanenceStart: boolean;
     /** Minutes before a permanence starts */
     permanenceLead: number;
+    /** On the phone only: an écoute of mine still waiting for its transmission */
+    transmissionReminder: boolean;
+    /** On the phone only: a permanence in the next 48 hours missing volunteers (those who open permanences) */
+    planningGaps: boolean;
+    /** On the phone: a manager on a permanence calls for reinforcement */
+    reinforcementCalls: boolean;
+    /** Reinforcement calls paused until then (ISO date), or null */
+    reinforcementPausedUntil: string | null;
 }
 
 export const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -22,6 +30,10 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
     ticketOpened: true,
     permanenceStart: true,
     permanenceLead: 15,
+    transmissionReminder: true,
+    planningGaps: true,
+    reinforcementCalls: true,
+    reinforcementPausedUntil: null,
 };
 
 export const LEAD_OPTIONS = [0, 5, 10, 15, 30, 60] as const;

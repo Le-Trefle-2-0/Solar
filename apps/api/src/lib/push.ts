@@ -1,6 +1,8 @@
 import {prisma} from '../prisma.js';
 import {DEFAULT_PREFERENCES, type NotificationPreferences} from '../routes/v1/notifications.js';
 import {getUserPermissions, hasPermission} from './permissions.js';
+import {canHandleTickets} from './presence.js';
+import {gapsOf, gapStage, planningGapNotice, reinforcementNotice, reinforcementWanted, transmissionNotice, transmissionStage} from './pushReminders.js';
 import {unreadEcoutes} from './unread.js';
 
 /**
@@ -24,13 +26,24 @@ const LATE_MS = 5 * 60 * 1000;
 const MAX_LEAD_MINUTES = 60;
 const REMINDER_CHECK_MS = 60 * 1000;
 
+/** What the app opens when a notice is tapped (apps/mobile/src/lib/notifications.tsx). */
+export type NoticeData =
+    | {kind: 'ticket'; channelId: string}
+    | {kind: 'permanence'; eventId: string}
+    | {kind: 'spectate'}
+    | {kind: 'transmission'; channelId: string}
+    | {kind: 'planning'; eventId: string}
+    | {kind: 'reinforcement'; eventId: string};
+
 export interface PushNotice {
     title: string;
     body: string;
     /** What the app opens when the notice is tapped */
-    data: {kind: 'ticket'; channelId: string} | {kind: 'permanence'; eventId: string} | {kind: 'spectate'};
+    data: NoticeData;
     /** Groups notices on the phone (one thread per écoute) and throttles them */
     key: string;
+    /** The buttons the phone shows under the notice (categories registered by the app) */
+    categoryId?: 'ticket-message' | 'ticket-waiting' | 'transmission' | 'reinforcement';
 }
 
 export interface ExpoMessage {
@@ -43,6 +56,7 @@ export interface ExpoMessage {
     priority: 'high';
     /** The app icon's count: my écoutes with unread messages */
     badge?: number;
+    categoryId?: PushNotice['categoryId'];
 }
 
 /** Keeps a notice from repeating within THROTTLE_MS, per volunteer. */
@@ -71,6 +85,7 @@ export function ticketMessageNotice(ticketId: number, channelId: string): PushNo
         body: `Nouveau message dans l'écoute n°${reference(ticketId)}.`,
         data: {kind: 'ticket', channelId},
         key: `message:${channelId}`,
+        categoryId: 'ticket-message',
     };
 }
 
@@ -89,6 +104,7 @@ export function ticketOpenedNotice(ticketId: number | undefined, channelId: stri
         body: `${typeof ticketId === 'number' ? `L'écoute n°${reference(ticketId)}` : 'Une écoute'} attend d'être attribuée.`,
         data: {kind: 'ticket', channelId},
         key: `opened:${channelId}`,
+        categoryId: 'ticket-waiting',
     };
 }
 
@@ -122,6 +138,7 @@ export function expoMessages(tokens: string[], notice: PushNotice, badge?: numbe
         threadId: notice.key,
         priority: 'high',
         ...(badge === undefined ? {} : {badge}),
+        ...(notice.categoryId ? {categoryId: notice.categoryId} : {}),
     }));
 }
 
@@ -136,6 +153,22 @@ async function preferencesOf(userIds: string[]): Promise<Map<string, Notificatio
     for (const id of userIds) byUser.set(id, DEFAULT_PREFERENCES);
     for (const row of rows) byUser.set(row.userId, {...DEFAULT_PREFERENCES, ...row});
     return byUser;
+}
+
+/** How long after the desktop app's last sign of life the phone stays quiet (it says so every minute). */
+export const DESKTOP_FRESH_MS = 3 * 60 * 1000;
+
+/** Whether the desktop app, seen open at `seenAt`, still counts as open at `now`. */
+export const desktopOpen = (seenAt: Date | null | undefined, now: number) => !!seenAt && now - seenAt.getTime() < DESKTOP_FRESH_MS;
+
+/** Of these volunteers, those whose desktop app is open: it shows them the notice itself. */
+async function withDesktopOpen(userIds: string[], now = Date.now()): Promise<Set<string>> {
+    if (!userIds.length) return new Set();
+    const rows = await prisma.notificationPreference.findMany({
+        where: {userId: {in: userIds}, desktopSeenAt: {gte: new Date(now - DESKTOP_FRESH_MS)}},
+        select: {userId: true, desktopSeenAt: true},
+    });
+    return new Set(rows.filter(r => desktopOpen(r.desktopSeenAt, now)).map(r => r.userId));
 }
 
 async function tokensOf(userIds: string[]): Promise<Map<string, string[]>> {
@@ -181,8 +214,11 @@ async function pushTo(userIds: string[], notice: PushNotice, pref: keyof Notific
     if (!withPhone.length) return;
     const prefs = await preferencesOf(withPhone);
     const now = Date.now();
+    // What the desktop app shows itself: not on the phone too while it is open
+    const desktop = await withDesktopOpen(withPhone, now);
     const recipients = withPhone
         .filter(id => prefs.get(id)?.[pref])
+        .filter(id => !desktop.has(id))
         .filter(id => options.throttle === false || throttle.allow(`${id}:${notice.key}`, now));
     // About my écoutes: the app icon shows how many have unread messages
     const badges = new Map<string, number>();
@@ -288,9 +324,12 @@ export async function sendDueReminders(now = Date.now()) {
         const withPhone = registered.filter(id => tokens.has(id));
         if (!withPhone.length) continue;
         const prefs = await preferencesOf(withPhone);
+        // The desktop app announces permanences too
+        const desktop = await withDesktopOpen(withPhone, now);
         for (const userId of withPhone) {
             const p = prefs.get(userId)!;
             if (!p.permanenceStart || !reminderDue(event.start, p.permanenceLead, now)) continue;
+            if (desktop.has(userId)) continue;
             // Recorded first: two API instances, or a restart, never send it twice
             const recorded = await prisma.permanenceReminder.createMany({data: [{eventId: event.id, userId}], skipDuplicates: true});
             if (recorded.count === 0) continue;
@@ -299,8 +338,124 @@ export async function sendDueReminders(now = Date.now()) {
     }
 }
 
+/** Records a notice under its key; false when it was already sent (by this instance or another). */
+async function once(key: string): Promise<boolean> {
+    const recorded = await prisma.pushSentOnce.createMany({data: [{key}], skipDuplicates: true});
+    return recorded.count > 0;
+}
+
+/** How far back a closed écoute still gets reminders: older ones predate this feature, or were left for good. */
+const TRANSMISSION_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * The volunteer of an écoute ended without its transmission: reminded 30 minutes, then 24 hours
+ * after the server first saw it closed (an écoute records no closing time of its own).
+ */
+export async function sendTransmissionReminders(now = Date.now()) {
+    const tickets = await prisma.ticket.findMany({
+        where: {statusName: 'closed', assignedUserId: {not: null}, channelId: {not: null}, updatedAt: {gte: new Date(now - TRANSMISSION_WINDOW_MS)}},
+        select: {id: true, channelId: true, assignedUserId: true},
+    });
+    if (!tickets.length) return;
+    const seenKey = (id: number) => `transmission:${id}:seen`;
+    await prisma.pushSentOnce.createMany({data: tickets.map(t => ({key: seenKey(t.id)})), skipDuplicates: true});
+    const seen = new Map((await prisma.pushSentOnce.findMany({where: {key: {in: tickets.map(t => seenKey(t.id))}}}))
+        .map(r => [r.key, r.sentAt.getTime()]));
+    const userIds = [...new Set(tickets.map(t => t.assignedUserId!))];
+    const tokens = await tokensOf(userIds);
+    const prefs = await preferencesOf(userIds.filter(id => tokens.has(id)));
+    for (const t of tickets) {
+        const userId = t.assignedUserId!;
+        const stage = transmissionStage(seen.get(seenKey(t.id)) ?? now, now);
+        if (!stage || !tokens.has(userId) || !prefs.get(userId)?.transmissionReminder) continue;
+        if (!await once(`transmission:${t.id}:${stage}:${userId}`)) continue;
+        await send(expoMessages(tokens.get(userId) ?? [], transmissionNotice(t.id, t.channelId!, stage)));
+    }
+}
+
+/** How far ahead permanences are checked for unfilled roles. */
+const GAPS_AHEAD_MS = 48 * 60 * 60 * 1000;
+
+/** Those who open permanences, with a phone and the alert on. */
+async function planners(): Promise<Map<string, string[]>> {
+    const users = await prisma.user.findMany({where: {pushDevices: {some: {}}}, select: {id: true}});
+    const ids: string[] = [];
+    for (const u of users) {
+        if (hasPermission(await getUserPermissions(u.id), 'permanence.open')) ids.push(u.id);
+    }
+    if (!ids.length) return new Map();
+    const prefs = await preferencesOf(ids);
+    const tokens = await tokensOf(ids.filter(id => prefs.get(id)?.planningGaps));
+    return tokens;
+}
+
+/**
+ * Permanences in the next 48 hours with roles still missing volunteers: those who open
+ * permanences hear of it once at 48 hours, and again at 12 hours if still missing.
+ */
+export async function sendPlanningGapAlerts(now = Date.now()) {
+    const events = await prisma.event.findMany({
+        where: {start: {gt: new Date(now), lte: new Date(now + GAPS_AHEAD_MS)}},
+        select: {
+            id: true, title: true, start: true,
+            roleSlots: {select: {role: true, goalCount: true, registrations: {where: {status: 'confirmed'}, select: {id: true}}}},
+        },
+    });
+    const withGaps = events
+        .map(e => ({event: e, gaps: gapsOf(e.roleSlots.map(s => ({role: s.role, goal: s.goalCount, filled: s.registrations.length})))}))
+        .filter(e => e.gaps.length > 0);
+    if (!withGaps.length) return;
+    const recipients = await planners();
+    for (const {event, gaps} of withGaps) {
+        const stage = gapStage(event.start.getTime(), now);
+        if (!stage) continue;
+        for (const [userId, phoneTokens] of recipients) {
+            // A permanence created late: the 48-hour alert is not sent after the 12-hour one
+            if (stage === '12h') await once(`gaps:${event.id}:48h:${userId}`);
+            if (!await once(`gaps:${event.id}:${stage}:${userId}`)) continue;
+            await send(expoMessages(phoneTokens, planningGapNotice(event, gaps)));
+        }
+    }
+}
+
+/** Between two reinforcement calls for the same permanence. */
+export const REINFORCEMENT_COOLDOWN_MS = 10 * 60 * 1000;
+
+export type ReinforcementResult = {sent: number} | {retryAt: Date};
+
+/**
+ * A manager calls for reinforcement: every volunteer who may take écoutes, with a phone, not
+ * already present, and who has not turned the calls off or paused them. Once every ten minutes
+ * per permanence at most. Sent even when their desktop app is open: it is an urgent call.
+ */
+export async function callReinforcement(event: {id: string; title: string}, now = Date.now()): Promise<ReinforcementResult> {
+    const prefix = `reinforcement:${event.id}:`;
+    const last = await prisma.pushSentOnce.findFirst({where: {key: {startsWith: prefix}}, orderBy: {sentAt: 'desc'}});
+    if (last && now - last.sentAt.getTime() < REINFORCEMENT_COOLDOWN_MS) return {retryAt: new Date(last.sentAt.getTime() + REINFORCEMENT_COOLDOWN_MS)};
+    if (!await once(`${prefix}${now}`)) return {retryAt: new Date(now + REINFORCEMENT_COOLDOWN_MS)};
+
+    const present = new Set((await prisma.permanencePresence.findMany({where: {eventId: event.id, leftAt: null}, select: {userId: true}})).map(p => p.userId));
+    const users = (await prisma.user.findMany({where: {pushDevices: {some: {}}}, select: {id: true}})).map(u => u.id).filter(id => !present.has(id));
+    const able: string[] = [];
+    for (const id of users) {
+        if (canHandleTickets(await getUserPermissions(id))) able.push(id);
+    }
+    const prefs = await preferencesOf(able);
+    const recipients = able.filter(id => reinforcementWanted(prefs.get(id)!, now));
+    if (!recipients.length) return {sent: 0};
+    const waiting = await prisma.ticket.count({where: {statusName: 'waiting'}});
+    const tokens = await tokensOf(recipients);
+    const notice = reinforcementNotice(event, waiting);
+    await send(recipients.flatMap(id => expoMessages(tokens.get(id) ?? [], notice)));
+    return {sent: recipients.length};
+}
+
 export function startPermanenceReminders() {
-    const run = () => sendDueReminders().catch(e => console.warn('[push] reminders:', e));
+    const run = async () => {
+        await sendDueReminders().catch(e => console.warn('[push] reminders:', e));
+        await sendTransmissionReminders().catch(e => console.warn('[push] transmissions:', e));
+        await sendPlanningGapAlerts().catch(e => console.warn('[push] planning gaps:', e));
+    };
     void run();
-    return setInterval(run, REMINDER_CHECK_MS);
+    return setInterval(() => void run(), REMINDER_CHECK_MS);
 }

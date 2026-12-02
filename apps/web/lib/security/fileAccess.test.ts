@@ -55,3 +55,9 @@ test('served files: nosniff, and unknown types are downloaded as octet-stream', 
     assert.equal(html['content-type'], 'application/octet-stream');
     assert.match(html['content-disposition'], /^attachment;/);
 });
+
+test("the documents volunteers sign (statutes, internal rules) are readable by every member", () => {
+    const volunteer = {userId: "v", role: "Bénévole", permissions: ["tickets.send_message"]};
+    assert.equal(canReadFile(volunteer, {uploadedById: "admin", linkedUserIds: [], memberDocument: true}), true);
+    assert.equal(canReadFile(volunteer, {uploadedById: "admin", linkedUserIds: []}), false);
+});

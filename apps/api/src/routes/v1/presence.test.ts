@@ -45,6 +45,7 @@ function build(opts: {as?: string; permanence?: typeof evening | null; tickets?:
         users: async (ids) => ids.map(id => ({id, name: id.toUpperCase(), image: null})),
         openTicketsOf: async (ids) => (opts.tickets ?? []).filter(t => ids.includes(t.assignedUserId)),
         notify: async (event) => void notified.push(event),
+        reinforcementCalls: async () => ({count: 2, lastAt: at(21, 15)}),
     };
     const app = Fastify();
     registerPresenceRoutes(app, deps);
@@ -68,6 +69,7 @@ test('presence: volunteers see their own state, managers the whole team', async 
     const vol = (await build().app.inject('/v1/permanence/presence')).json();
     assert.deepEqual(vol.me, {present: true, canJoin: true, registered: true});
     assert.equal(vol.team, null);
+    assert.equal(vol.reinforcement, null);
 
     const tickets: OpenTicket[] = [
         {id: 42, channelId: 'chan42', assignedUserId: 'vol', statusName: 'started'},
@@ -76,7 +78,9 @@ test('presence: volunteers see their own state, managers the whole team', async 
     const manager = build({as: 'ref', tickets});
     await build({as: 'renfort'}).app.inject({method: 'POST', url: '/v1/permanence/join'});
     manager.present.set('renfort', at(20, 30));
-    const {team} = (await manager.app.inject('/v1/permanence/presence')).json();
+    const {team, reinforcement} = (await manager.app.inject('/v1/permanence/presence')).json();
+    // Managers see how often reinforcement was called during this permanence
+    assert.deepEqual(reinforcement, {count: 2, lastAt: '2026-11-27T21:15:00.000Z'});
     assert.deepEqual(team.present.map((p: any) => [p.id, p.registered, p.status, p.ticket?.reference ?? null, p.transmissionsDue]), [
         ['vol', true, 'in_ticket', '00042', 1],
         ['renfort', false, 'available', null, 0],
@@ -126,4 +130,30 @@ test('permanence chat: signed-in members only', async () => {
     const app = Fastify();
     registerPresenceRoutes(app, {...({} as PresenceDeps), authenticate: async () => null, chatPermanence: async () => evening});
     assert.equal((await app.inject({url: '/v1/permanence/chat'})).statusCode, 401);
+});
+
+test('reinforcement: managers only, during a permanence, once every ten minutes', async () => {
+    const calls: string[] = [];
+    const make = (as: string, permanence?: typeof evening | null, retry = false) => {
+        const app = Fastify();
+        registerPresenceRoutes(app, {
+            authenticate: async () => as,
+            getPermissions: async (id) => PERMS[id] ?? [],
+            currentPermanence: async () => (permanence === undefined ? evening : permanence),
+            notify: async () => undefined,
+            callReinforcement: async (e) => {
+                calls.push(e.id);
+                return retry ? {retryAt: new Date('2026-12-02T20:10:00Z')} : {sent: 4};
+            },
+        } as unknown as PresenceDeps);
+        return app;
+    };
+    assert.equal((await make('vol').inject({method: 'POST', url: '/v1/permanence/reinforcement'})).statusCode, 403);
+    assert.equal((await make('ref', null).inject({method: 'POST', url: '/v1/permanence/reinforcement'})).statusCode, 409);
+    const ok = await make('ref').inject({method: 'POST', url: '/v1/permanence/reinforcement'});
+    assert.deepEqual(ok.json(), {success: true, sent: 4});
+    const soon = await make('ref', undefined, true).inject({method: 'POST', url: '/v1/permanence/reinforcement'});
+    assert.equal(soon.statusCode, 429);
+    assert.equal(soon.json().retryAt, '2026-12-02T20:10:00.000Z');
+    assert.deepEqual(calls, [evening.id, evening.id]);
 });

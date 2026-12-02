@@ -1,0 +1,93 @@
+name: Apps mobiles — tests de bout en bout
+
+# Opens the Android app on an emulator and goes through it with Maestro (apps/mobile/maestro), on
+# each pull request that touches the app, or by hand. The APK is built here (no EAS build used),
+# pointed at letrefle.org as the store builds are.
+#
+# The flows tagged "account" sign in: they run only when the MAESTRO_TEST_EMAIL and
+# MAESTRO_TEST_PASSWORD secrets hold a test account (without two-factor sign-in). Otherwise only
+# the flows that need no account run.
+
+on:
+  pull_request:
+    branches:
+      - stable
+      - remake
+    paths:
+      - "apps/mobile/**"
+      - ".github/workflows/mobile-e2e.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android (émulateur)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - name: Dépendances
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Projet Android
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --no-install --clean
+
+      # x86_64 only: the emulator's architecture, and a quarter of the build time
+      - name: APK
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+
+      - name: Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Accélération de l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          MAESTRO_TEST_EMAIL: ${{ secrets.MAESTRO_TEST_EMAIL }}
+          MAESTRO_TEST_PASSWORD: ${{ secrets.MAESTRO_TEST_PASSWORD }}
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            if [ -n "$MAESTRO_TEST_EMAIL" ]; then maestro test apps/mobile/maestro --format junit --output maestro-report.xml; else maestro test apps/mobile/maestro --exclude-tags account --format junit --output maestro-report.xml; fi
+
+      - name: Rapport
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro
+          path: |
+            maestro-report.xml
+            ~/.maestro/tests
+          if-no-files-found: ignore
