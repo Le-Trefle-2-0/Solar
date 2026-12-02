@@ -12,6 +12,7 @@ import {Fingerprint, Key, Loader2, ShieldCheck} from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
 import {InputOTP, InputOTPGroup, InputOTPSlot} from "@/components/ui/input-otp";
+import {DiscordWelcome} from "@/components/auth/discord-welcome";
 
 export function AuthView({pathname}: { pathname: string }) {
     const isSignUp = pathname === "sign-up";
@@ -352,6 +353,8 @@ export function AuthView({pathname}: { pathname: string }) {
                             </form>
                         ) : (
                             <>
+                                {/* A first invitation: Discord offered instead of a password */}
+                                {pathname === "reset-password" && token && <DiscordWelcome token={token}/>}
                                 <form
                                     onSubmit={isSignUp ? handleSignUp : (pathname === "forgot-password" ? handleForgotPassword : (pathname === "reset-password" ? handleResetPassword : handleSignIn))}
                                     className="space-y-4">

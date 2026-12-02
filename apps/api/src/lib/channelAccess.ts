@@ -16,6 +16,8 @@ import {findDirectParticipants, isDirectChannel} from './directMessages.js';
 
 /** The shared volunteers' channel. */
 export const PUBLIC_CHANNEL_ID = '1';
+/** The volunteers' chat (bridged with Discord when set up): open like the shared channel. */
+export const VOLUNTEERS_CHANNEL_ID = 'benevoles';
 
 export interface ChannelAccessInput {
     channelId: string;
@@ -31,7 +33,8 @@ export interface ChannelAccessInput {
     participantIds?: string[];
 }
 
-const isOpen = ({channelId, isPermanence}: ChannelAccessInput) => channelId === PUBLIC_CHANNEL_ID || !!isPermanence;
+const isOpen = ({channelId, isPermanence}: ChannelAccessInput) =>
+    channelId === PUBLIC_CHANNEL_ID || channelId === VOLUNTEERS_CHANNEL_ID || !!isPermanence;
 
 export function canReadChannel(input: ChannelAccessInput): boolean {
     if (input.participantIds) return input.participantIds.includes(input.userId);

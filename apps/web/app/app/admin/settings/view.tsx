@@ -22,6 +22,7 @@ import {apiFetch} from "@/lib/api";
 import {Loader2, Lock, Plus, Trash2} from "lucide-react";
 import {TeamSettings} from "@/components/admin/team-settings";
 import {DiscordBotSetup} from "@/components/admin/discord-bot-setup";
+import {VolunteersBridgeSettings} from "@/components/admin/volunteers-bridge";
 import {QuickRepliesSettings} from "@/components/admin/quick-replies-settings";
 
 /** "Autres" is always offered in transmissions (added by the API): not a category to manage. */
@@ -399,6 +400,7 @@ export default function AdminSettingsView({initialSettings, roles, canManageNews
             </Card>
 
             <DiscordBotSetup/>
+            <VolunteersBridgeSettings/>
 
             <TeamSettings/>
 

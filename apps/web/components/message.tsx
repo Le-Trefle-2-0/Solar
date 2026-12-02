@@ -93,7 +93,7 @@ export function Message(props: {
     /** This message mentions the reader: it stands out, as on Discord */
     const mentionsMe = !!me && content.includes(`<@${me}>`);
     // Members only: visitors (no role) and the bot have no profile
-    const withProfile = (node: React.ReactNode) => authorId && authorRole && authorRole !== 'bot'
+    const withProfile = (node: React.ReactNode) => authorId && authorRole && authorRole !== 'bot' && authorRole !== 'discord'
         ? <MemberProfileCard userId={authorId} name={authorName} image={profilePicture} side="right">{node}</MemberProfileCard>
         : node;
     const {socket} = useSocket();
@@ -367,6 +367,10 @@ export function Message(props: {
                     }
                 >
                   {withProfile(<span className="hover:underline">{authorName}</span>)}
+                    {/* Written on Discord (volunteers' chat bridge) by someone without a Solar account */}
+                    {authorRole === 'discord' && (
+                        <Badge variant="secondary" className="bg-[#5865F2]/15 text-[#4752c4] dark:text-[#aab1ff]">Discord</Badge>
+                    )}
                     {authorRole === 'bot' &&
                         <Badge
                             variant="secondary"

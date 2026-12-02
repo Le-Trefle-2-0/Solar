@@ -69,6 +69,7 @@ import {PermanenceVoiceControls, TicketVoiceControls} from "@/components/voice/c
 import {apiFetch} from "@/lib/api";
 import {markChannelAsRead} from "@/app/actions/chat";
 import {isDirectChannel} from "@/lib/direct-channel";
+import {VOLUNTEERS_CHANNEL_ID} from "@/lib/security/channelAccess";
 import {MemberProfileCard} from "@/components/member-profile-card";
 import {MentionContext} from "@/components/mentions";
 import {mentionQuery, withMentionTokens} from "@/lib/mentions";
@@ -113,6 +114,9 @@ export function Chat(props: { channelID: string, statusID: number }) {
     }), []);
     /** A direct conversation between two members: no permanence tools, sent through the API (it tells the other member) */
     const isDirect = isDirectChannel(channelID);
+    /** The volunteers' chat: no permanence tools; sent through the API too (it copies it to Discord when bridged) */
+    const isVolunteers = channelID === VOLUNTEERS_CHANNEL_ID;
+    const viaApi = isDirect || isVolunteers;
     // Dialogs closed by hand once their request succeeded (a closing button must not be the
     // submit button: it removes the form before the browser submits it)
     const [assignOpen, setAssignOpen] = useState(false);
@@ -222,7 +226,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
             // The server takes the author from the session and returns the stored (sanitised) content.
             // A direct message goes through the API, which sends it to the room and tells the other
             // member (sidebar, desktop notification, phone)
-            const savedMessage: {id: number; content: string} = isDirect
+            const savedMessage: {id: number; content: string} = viaApi
                 ? await apiFetch("/v1/messages", {
                     method: "POST",
                     body: JSON.stringify({channelId: channelID, content, replyID: msg.replyID ?? null}),
@@ -235,7 +239,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                 replyID: msg.replyID ?? null,
             };
 
-            if (!isDirect) socket?.emit("sendMessage", msgWithID);
+            if (!viaApi) socket?.emit("sendMessage", msgWithID);
             isAtBottomRef.current = true;
             setChat((pre) => {
                 if (savedMessage.id && pre.some(m => m.id === savedMessage.id)) return pre;
@@ -1053,7 +1057,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
                 {
                     // Permanence chat (status 0): only its voice channel. Other channels: the écoute toolbar.
-                    status === 0 ? (channelID !== "1" && !isDirect && (
+                    status === 0 ? (channelID !== "1" && !isDirect && !isVolunteers && (
                         <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
                             <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
                             <PermanencePresence/>
@@ -1592,7 +1596,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                 <div>
                     <div className="flex items-center justify-between gap-2">
                         <h3 className="scroll-m-20 text-2xl font-semibold tracking-tight truncate">{channelName}</h3>
-                        {!isDirect && (
+                        {!isDirect && !isVolunteers && (
                         <Dialog open={eventDialogOpen} onOpenChange={(open) => {
                             setEventDialogOpen(open);
                             if (open) fetchEventInfo();

@@ -136,7 +136,7 @@ export function mentionNotice(event: DirectMessageEvent, prefs: NotificationPref
         key: `mention:${channelId}`,
         title: 'Mention',
         body: `${event.from?.name || 'Un membre'} vous a mentionné·e.`,
-        path: channelId === '1' ? '/app/be' : channelId.startsWith('dm-') ? `/app/messages/${encodeURIComponent(channelId)}` : '/app/chat',
+        path: channelId === '1' ? '/app/be' : channelId === 'benevoles' ? '/app/benevoles' : channelId.startsWith('dm-') ? `/app/messages/${encodeURIComponent(channelId)}` : '/app/chat',
     };
 }
 

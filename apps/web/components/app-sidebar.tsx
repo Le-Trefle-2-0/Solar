@@ -84,6 +84,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         ? decodeURIComponent(pathname.split('/').pop() || '') || null
         : pathname === '/app/be' ? '1'
             : pathname === '/app/chat' ? 'chat'
+                : pathname === '/app/benevoles' ? 'benevoles'
                 : null;
 
     // Where closing the settings leads back to (kept across a Discord sign-in round trip)
@@ -199,10 +200,16 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             hasNotification: unreadIds.has('1') && activeChannelId !== '1'
         },
         {
+            name: "Chat bénévoles",
+            url: "/app/benevoles",
+            icon: Users,
+            hasNotification: unreadIds.has('benevoles') && activeChannelId !== 'benevoles'
+        },
+        {
             name: "Chat Permanence",
             url: "/app/chat",
             icon: MessagesSquare,
-            hasNotification: Array.from(unreadIds).some(id => id !== '1' && !id.startsWith('ticket-') && !isDirectChannel(id)) && activeChannelId !== 'chat'
+            hasNotification: Array.from(unreadIds).some(id => id !== '1' && id !== 'benevoles' && !id.startsWith('ticket-') && !isDirectChannel(id)) && activeChannelId !== 'chat'
         },
         {
             name: "Planning",
@@ -283,9 +290,12 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             if (item.name === "Discussion BE libre") {
                 return {...item, hasNotification: unreadIds.has('1') && activeChannelId !== '1', mentionCount: activeChannelId !== '1' ? mentions['1'] : 0};
             }
+            if (item.name === "Chat bénévoles") {
+                return {...item, hasNotification: unreadIds.has('benevoles') && activeChannelId !== 'benevoles', mentionCount: activeChannelId !== 'benevoles' ? mentions['benevoles'] : 0};
+            }
             if (item.name === "Chat Permanence") {
-                // Permanence channels: neither the shared one, an écoute nor a direct conversation
-                const isPermanence = (id: string) => id !== '1' && !id.startsWith('ticket-') && !isDirectChannel(id) && !ticketChannelIds.has(id);
+                // Permanence channels: neither the shared ones, an écoute nor a direct conversation
+                const isPermanence = (id: string) => id !== '1' && id !== 'benevoles' && !id.startsWith('ticket-') && !isDirectChannel(id) && !ticketChannelIds.has(id);
                 const mentionCount = activeChannelId === 'chat' ? 0
                     : Object.entries(mentions).filter(([id]) => isPermanence(id)).reduce((sum, [, n]) => sum + n, 0);
                 return {...item, hasNotification: Array.from(unreadIds).some(id => isPermanence(id)) && activeChannelId !== 'chat', mentionCount};

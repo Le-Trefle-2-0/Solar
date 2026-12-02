@@ -57,7 +57,16 @@ async function check() {
     if (running) console.log('[bot] set-up changed in Solar: restarting');
     await stopRunning();
     try {
-        const stop = await startBot(loadConfig(credentials));
+        let stop: () => Promise<void>;
+        try {
+            stop = await startBot(loadConfig(credentials));
+        } catch (e) {
+            // "Message Content Intent" not switched on in Discord's developer portal: everything
+            // but reading the bridged volunteers' chat still works
+            if (!/disallowed intents/i.test((e as Error).message)) throw e;
+            console.warn('[bot] "Message Content Intent" is off in Discord\'s developer portal: the volunteers\' chat cannot be read from Discord');
+            stop = await startBot(loadConfig(credentials), {readChannels: false});
+        }
         running = {credentials, stop};
         failed = null;
         report('running', source === 'env' ? 'started with the .env credentials' : 'started with the set-up from Solar');

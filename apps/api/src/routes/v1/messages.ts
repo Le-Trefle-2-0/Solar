@@ -73,9 +73,16 @@ export async function registerMessagesRoutes(app: FastifyInstance, deps: Message
                 }
             }
 
+            // Written on Discord by someone without a linked Solar account (volunteers' chat bridge)
+            const external = !user ? (msg as any).externalAuthor as {name?: string; avatarUrl?: string | null; discordUserId?: string} | null : null;
             out.push({
                 id: msg.id,
-                author: {
+                author: external?.name ? {
+                    id: `discord:${external.discordUserId ?? ''}`,
+                    image: external.avatarUrl ?? null,
+                    name: external.name,
+                    role: 'discord',
+                } : {
                     id: user?.id ?? (msg.userId || 'guest'),
                     image: user?.image ?? null,
                     name: user ? (user.displayUsername || user.name) : (msg.userId?.startsWith('guest_') ? 'utilisateur' : (msg.userId ? 'Admin' : 'utilisateur')),

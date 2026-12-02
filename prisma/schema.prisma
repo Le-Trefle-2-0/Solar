@@ -310,6 +310,9 @@ model Message {
   /// Note of the team in the transcript (e.g. an identity revealed): never shown to the
   /// visitor nor sent to the Discord user
   internal    Boolean   @default(false)
+  /// Written on Discord by someone with no linked Solar account (volunteers' chat bridge):
+  /// {name, avatarUrl, discordUserId}, shown as its author
+  externalAuthor Json?
   channel   Channel    @relation(fields: [channelId], references: [id], onDelete: Cascade)
   ticket    Ticket?    @relation(fields: [ticketId], references: [id])
   user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)

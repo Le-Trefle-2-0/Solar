@@ -99,7 +99,9 @@ export default async function VolunteerPrivacyPage() {
                                 <li>l&apos;envoi des e-mails (Resend) ;</li>
                                 <li>l&apos;envoi des notifications sur téléphone (Expo, puis Apple ou Google), qui ne contiennent jamais le
                                     contenu d&apos;une écoute ;</li>
-                                <li>Discord, si vous y liez votre compte.</li>
+                                <li>Discord, si vous y liez votre compte, et pour le « Chat bénévoles » quand il est relié à un salon
+                                    du serveur de l&apos;association : vos messages y sont copiés sous votre pseudo (jamais votre nom
+                                    complet), et ceux écrits sur Discord sont copiés dans Solar.</li>
                             </ul>
                             <p className="mb-6">
                                 Certains de ces prestataires sont établis hors de l&apos;Union européenne ; les transferts sont alors encadrés par
