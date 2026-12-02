@@ -7,7 +7,7 @@ import {PERMISSION_METADATA} from "@/lib/permissions";
 import {Socket} from "socket.io-client";
 import {usePathname, useRouter} from "next/navigation";
 import {toast} from "sonner";
-import {SolarSymbol} from "@/components/solar-symbol";
+import {ConnectionLost} from "@/components/connection-lost";
 
 interface SocketContextProps {
     socket: Socket | null;
@@ -270,21 +270,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
 
     return (
         <SocketContext.Provider value={{socket, currentChannelID, setChannelID: setCurrentChannelID, connected}}>
+            {/* The desktop app's loading screen, here too: shown with the server down */}
             {showOverlay && (
-                <div
-                    className="fixed inset-0 z-[1000] flex items-center justify-center bg-background/90 backdrop-blur-sm">
-                    <div className="flex flex-col items-center gap-4">
-                        {/* Drawn in the page: shown even with the server down (an <img> would load from it) */}
-                        <SolarSymbol className="h-16 w-16 animate-pulse-scale"/>
-                        <p className="text-sm text-muted-foreground text-center px-4">
-                            {trouble ? 'Nous rencontrons des difficultés de connexion. Nouvelle tentative…' : ''}
-                        </p>
-                    </div>
-                    <style>{`
-                        .animate-pulse-scale { animation: pulseScale 1.2s ease-in-out infinite alternate; }
-                        @keyframes pulseScale { from { transform: scale(1); } to { transform: scale(1.15); } }
-                    `}</style>
-                </div>
+                <ConnectionLost trouble={trouble} onRetry={() => {
+                    // Without waiting for the next automatic attempt
+                    if (socket && !socket.connected) socket.connect();
+                }}/>
             )}
             {children}
         </SocketContext.Provider>
