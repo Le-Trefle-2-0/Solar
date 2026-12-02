@@ -93,7 +93,7 @@ async function generate() {
                 idCardStatus: 'validated',
                 casierStatus: 'validated',
                 onboardedAt: joined,
-                lastLoginAt: leaves ? null : active ? faker.date.recent({days: 14}) : faker.date.between({from: joined, to: days(now, -45)}),
+                lastLoginAt: leaves ? null : active ? faker.date.between({from: joined > days(now, -14) ? joined : days(now, -14), to: now}) : (joined < days(now, -45) ? faker.date.between({from: joined, to: days(now, -45)}) : joined),
             },
         });
         volunteers.push({id, joined, leaves});
