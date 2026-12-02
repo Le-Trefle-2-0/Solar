@@ -31,7 +31,7 @@ export type MemberProfile = {
     image: string | null;
     /** From Discord when the member syncs their profile */
     banner: string | null;
-    roles: {name: string; icon: string | null}[];
+    roles: {name: string; icon: string | null; color: string | null}[];
     memberSince: number;
     isSelf: boolean;
     /** Their page in Bénévoles, for those who manage accounts */
@@ -48,8 +48,8 @@ export async function memberProfileAction(userId: string): Promise<{profile?: Me
     if (!user) return {error: "Profil indisponible"};
 
     const names = splitRoles(user.role).filter(r => r && r !== "none");
-    const roleRows = await prisma.role.findMany({where: {name: {in: names}}, select: {name: true, icon: true, weight: true}});
-    const roles = roleRows.sort((a, b) => b.weight - a.weight).map(r => ({name: r.name, icon: r.icon}));
+    const roleRows = await prisma.role.findMany({where: {name: {in: names}}, select: {name: true, icon: true, color: true, weight: true}});
+    const roles = roleRows.sort((a, b) => b.weight - a.weight).map(r => ({name: r.name, icon: r.icon, color: r.color}));
     return {
         profile: {
             id: user.id,

@@ -7,6 +7,7 @@ import {can, getAccess} from "@/lib/userPermissions";
 import {canLinkFile, isFileId} from "@/lib/security/fileAccess";
 import {clientAddressFromForwarded} from "@/lib/security/clientAddress";
 import {pendingAgreements} from "@/lib/agreements";
+import {VOLUNTEER_PRIVACY_VERSION} from "@/lib/volunteer-privacy";
 
 /**
  * The documents every volunteer signs (the association's statutes, its internal rules…), and
@@ -51,16 +52,20 @@ async function manager() {
     return access && can(access.permissions, "management.manage_accounts") ? access : null;
 }
 
-/** The documents in force, with how many volunteers signed each (for account managers). */
+/** The documents in force and the privacy notice, with how many volunteers signed each (for account managers). */
 export async function listMemberDocumentsAction() {
     if (!await manager()) return {error: "Unauthorized"};
-    const documents = await prisma.memberDocument.findMany({
-        where: {active: true},
-        orderBy: {createdAt: "asc"},
-        select: {id: true, title: true, version: true, fileId: true, createdAt: true, _count: {select: {acceptances: true}}},
-    });
+    const [documents, privacyAccepted] = await Promise.all([
+        prisma.memberDocument.findMany({
+            where: {active: true},
+            orderBy: {createdAt: "asc"},
+            select: {id: true, title: true, version: true, fileId: true, createdAt: true, _count: {select: {acceptances: true}}},
+        }),
+        prisma.documentAcceptance.count({where: {privacyVersion: VOLUNTEER_PRIVACY_VERSION}}),
+    ]);
     return {
         success: true,
+        privacy: {version: VOLUNTEER_PRIVACY_VERSION, accepted: privacyAccepted},
         documents: documents.map(d => ({id: d.id, title: d.title, version: d.version, fileId: d.fileId, createdAt: d.createdAt.getTime(), signed: d._count.acceptances})),
     };
 }

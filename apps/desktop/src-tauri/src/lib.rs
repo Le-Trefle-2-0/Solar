@@ -58,18 +58,41 @@ const EXTERNAL_LINKS_SCRIPT: &str = r#"
       return null;
     }
   };
+  // A page of Solar meant for a new tab (the privacy notice, a document): in the browser too, as
+  // a link would. The engine would otherwise drop it without a word
+  var ownPage = function (href) {
+    try {
+      var url = new URL(href, location.href);
+      return url.origin === location.origin ? url.href : null;
+    } catch (e) {
+      return null;
+    }
+  };
   document.addEventListener('click', function (event) {
     var link = event.target instanceof Element ? event.target.closest('a[href]') : null;
-    var url = link && external(link.href);
-    if (!url) return;
-    event.preventDefault();
-    invoke('open_external', { url: url }).catch(function () {});
+    if (!link) return;
+    var url = external(link.href);
+    if (url) {
+      event.preventDefault();
+      invoke('open_external', { url: url }).catch(function () {});
+      return;
+    }
+    var page = link.target === '_blank' ? ownPage(link.href) : null;
+    if (page) {
+      event.preventDefault();
+      invoke('open_external', { url: page }).catch(function () {});
+    }
   }, true);
   var open = window.open;
   window.open = function (href, target, features) {
     var url = href ? external(String(href)) : null;
     if (url) {
       invoke('open_external', { url: url }).catch(function () {});
+      return null;
+    }
+    var page = href && target === '_blank' ? ownPage(String(href)) : null;
+    if (page) {
+      invoke('open_external', { url: page }).catch(function () {});
       return null;
     }
     return open.call(window, href, target, features);
@@ -361,7 +384,9 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_opener::init())
+        // Links are opened by the page script above (open_external, allowed for the server's
+        // pages); the plugin's own link handler would call open_url, which they may not use
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(
             // On macOS, a Launch Agent (the builder's default)
             tauri_plugin_autostart::Builder::new().args([MINIMIZED_ARG]).build(),

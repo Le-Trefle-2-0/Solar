@@ -32,6 +32,8 @@ export type VolunteerFilter = {
     /** Shown when holding any of these roles (NO_ROLE: those without any); empty: everyone */
     roles: string[];
     activity: "all" | "inactive" | "neverSignedIn" | "neverListened";
+    /** "missing": those with something still to sign (privacy notice, documents) */
+    signatures?: "all" | "missing";
 };
 
 const rolesOf = (role: string | null | undefined) =>
@@ -43,6 +45,7 @@ export function matchesFilters(user: DisplayAccount, filter: VolunteerFilter, no
         const wanted = filter.roles.some(r => (r === NO_ROLE ? roles.length === 0 : roles.includes(r)));
         if (!wanted) return false;
     }
+    if (filter.signatures === "missing" && !user.pendingSignatures?.length) return false;
     const lastSeen = Math.max(user.lastTicketTimestamp || 0, user.lastLoginAt || 0);
     switch (filter.activity) {
         case "inactive":
@@ -98,6 +101,15 @@ export function VolunteerFilters({roles, value, onChange}: {
                     <SelectItem value="inactive">{`Inactifs depuis ${INACTIVE_DAYS} jours`}</SelectItem>
                     <SelectItem value="neverSignedIn">Jamais connectés</SelectItem>
                     <SelectItem value="neverListened">Aucune écoute prise</SelectItem>
+                </SelectContent>
+            </Select>
+            <Select value={value.signatures ?? "all"} onValueChange={v => onChange({...value, signatures: v as "all" | "missing"})}>
+                <SelectTrigger className="w-[200px]" aria-label="Signatures">
+                    <SelectValue/>
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">Toutes signatures</SelectItem>
+                    <SelectItem value="missing">Signatures manquantes</SelectItem>
                 </SelectContent>
             </Select>
         </>

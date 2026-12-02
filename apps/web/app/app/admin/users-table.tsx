@@ -22,6 +22,7 @@ import {
     ChevronDown,
     ChevronsUpDown,
     FileCheck,
+    FileSignature,
     FileClock,
     FileX,
     IdCardLanyard,
@@ -98,6 +99,8 @@ import {format} from "date-fns";
 import {fr} from "date-fns/locale";
 import {Textarea} from "@/components/ui/textarea";
 import {AdminValidationView} from "@/components/users/admin-validation-view";
+import {HoverCard, HoverCardContent, HoverCardTrigger} from "@/components/ui/hover-card";
+import {roleColorOf} from "@/lib/role-colors";
 
 const FormSchema = z.object({
     name: z.string(),
@@ -109,7 +112,7 @@ const FormSchema = z.object({
 
 interface DataTableProps {
     data: DisplayAccount[];
-    availableRoles: { id: string, name: string, icon?: string }[];
+    availableRoles: { id: string, name: string, icon?: string | null, color?: string | null, weight?: number }[];
 }
 
 const RolesFormSchema = z.object({
@@ -429,8 +432,9 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
     const getRoleIcon = (roleName: string) => {
         const role = availableRoles.find(r => r.name === roleName);
         const Icon = (Icons as any)[role?.icon || "Shield"] || Icons.Shield;
-        return <Icon className="h-4 w-4"/>;
+        return <Icon className="h-4 w-4" style={role?.color ? {color: role.color} : undefined}/>;
     };
+    const roleLooks = React.useMemo(() => availableRoles.map(r => ({name: r.name, weight: r.weight ?? 0, color: r.color})), [availableRoles]);
 
     const columns: ColumnDef<DisplayAccount>[] = [
         {
@@ -468,7 +472,11 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     </Button>
                 );
             },
-            cell: ({row}) => <div>{row.getValue("name")}</div>,
+            // In the colour of their highest coloured role, as on Discord
+            cell: ({row}) => {
+                const color = roleColorOf(row.original.role, roleLooks);
+                return <div className={color ? "font-medium" : undefined} style={color ? {color} : undefined}>{row.getValue("name")}</div>;
+            },
         },
         {
             accessorKey: "username",
@@ -533,12 +541,35 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                 const roles = visibleRoles(String(row.getValue("role") || ""));
                 return (
                     <div className="flex items-center justify-center gap-2">
-                        {roles.map((r, idx) => (
-                            <span key={r + idx} title={r}
-                                  className="inline-flex items-center justify-center rounded-md bg-muted px-1.5 py-1">
-                                {getRoleIcon(r)}
-                            </span>
-                        ))}
+                        {roles.map((r, idx) => {
+                            const color = availableRoles.find(a => a.name === r)?.color;
+                            return (
+                                // The role on hover (or focus): its icon, name and colour
+                                <HoverCard key={r + idx} openDelay={150} closeDelay={50}>
+                                    <HoverCardTrigger asChild>
+                                        <span tabIndex={0} aria-label={r}
+                                              className="inline-flex items-center justify-center rounded-md bg-muted px-1.5 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                            {getRoleIcon(r)}
+                                        </span>
+                                    </HoverCardTrigger>
+                                    <HoverCardContent side="top" className="w-auto max-w-64 p-3">
+                                        <div className="flex items-center gap-2">
+                                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md"
+                                                  style={{backgroundColor: color ? `${color}26` : undefined}}>
+                                                {getRoleIcon(r)}
+                                            </span>
+                                            <span className="font-semibold" style={color ? {color} : undefined}>{r}</span>
+                                        </div>
+                                        {color && (
+                                            <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                                                <span aria-hidden className="h-3 w-3 rounded-full" style={{backgroundColor: color}}/>
+                                                Couleur {color}
+                                            </p>
+                                        )}
+                                    </HoverCardContent>
+                                </HoverCard>
+                            );
+                        })}
                     </div>
                 );
             },
@@ -580,6 +611,31 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                 return (
                     <Badge variant="outline" className="bg-gray-50 text-gray-700 border-gray-200 dark:bg-gray-900 dark:text-gray-300 dark:border-gray-700 gap-1">
                         <FileX size={14}/> Manquant
+                    </Badge>
+                );
+            },
+        },
+        {
+            // The privacy notice and the documents in force: what is still to sign
+            id: "signatures",
+            accessorFn: (u) => u.pendingSignatures?.length ?? 0,
+            header: "Signatures",
+            cell: ({row}) => {
+                const pending = row.original.pendingSignatures ?? [];
+                const last = row.original.lastSignedAt;
+                if (!pending.length) {
+                    return (
+                        <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200 gap-1"
+                               title={last ? `Dernière signature le ${new Date(last).toLocaleDateString("fr-FR")}` : undefined}>
+                            <FileCheck size={14}/> À jour
+                        </Badge>
+                    );
+                }
+                return (
+                    <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 gap-1"
+                           title={`À signer : ${pending.join(", ")}`}>
+                        <FileSignature size={14}/> {pending.length} à signer
+                        <span className="sr-only"> : {pending.join(", ")}</span>
                     </Badge>
                 );
             },

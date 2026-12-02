@@ -83,6 +83,10 @@ model User {
   discordBannerHash      String?
   discordSyncedAt        DateTime?
   discordSyncError       String?             @db.Text
+  /// Status shown to other members: "idle" or "dnd"; null when online
+  presence               String?             @db.VarChar(8)
+  /// When that status ends (back to online); null: until changed
+  presenceUntil          DateTime?
   accounts               Account[]
   apikeys                Apikey[]
   events                 Event[]
@@ -115,6 +119,8 @@ model Role {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   icon        String?
+  /// Colour of its members' names (#rrggbb), as on Discord; none: the default text colour
+  color       String?  @db.VarChar(7)
 
   @@map("role")
 }

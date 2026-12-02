@@ -4,6 +4,7 @@ import {useEffect, useRef} from "react";
 import {usePathname, useRouter} from "next/navigation";
 import {useSocket} from "@/context/Socket";
 import {apiFetch} from "@/lib/api";
+import {applyPresenceEvent, isDoNotDisturb, loadPresences} from "@/lib/presence-store";
 import {isDesktop, isWindowActive, PREFERENCES_CHANGED_EVENT, showNotification} from "@/lib/desktop";
 import {
     assignedEcoutes,
@@ -196,6 +197,8 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         };
         // A direct message for me: shown unless I am reading that conversation
         const onDirectMessage = (event: DirectMessageEvent) => {
+            // Ne pas déranger: silent (écoutes still ring)
+            if (isDoNotDisturb(userId)) return debug('direct message: silent, ne pas déranger');
             const notice = directMessageNotice(event, prefs.current);
             if (notice) void notify.current(notice);
             const heard = directMessageNotice(event, ALL_ON);
@@ -212,6 +215,7 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         const onMention = (event: DirectMessageEvent) => {
             // In a direct conversation, the message itself is already announced
             if (event?.channelId?.startsWith('dm-')) return;
+            if (isDoNotDisturb(userId)) return debug('mention: silent, ne pas déranger');
             const notice = mentionNotice(event, prefs.current);
             if (notice) void notify.current(notice);
             const heard = mentionNotice(event, ALL_ON);
@@ -227,7 +231,11 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         socket.on('connect', refresh);
         socket.on('message', onMessage);
         socket.on('ticketOpened', onTicketOpened);
+        // Statuses, kept up to date here too (one's own from another tab: "Ne pas déranger")
+        void loadPresences();
+        socket.on('userPresence', applyPresenceEvent);
         return () => {
+            socket.off('userPresence', applyPresenceEvent);
             cancelled = true;
             socket.off('directMessage', onDirectMessage);
             socket.off('mention', onMention);
@@ -253,6 +261,8 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
             for (const notice of permanencesDue(permanences.current, Date.now(), {...prefs.current, permanenceStart: true}, shown)) {
                 shown.add(notice.key.slice('permanence:'.length));
                 saveShown(shown);
+                // Ne pas déranger: the reminder is skipped, not kept for later
+                if (isDoNotDisturb(userId)) continue;
                 if (prefs.current.permanenceStart) void notify.current(notice);
                 playEvent('permanenceStart');
             }

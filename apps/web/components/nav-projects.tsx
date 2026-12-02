@@ -40,7 +40,8 @@ export function NavProjects({
         <SidebarGroup className="group-data-[collapsible=icon]:hidden">
             <SidebarMenu>
                 {projects.map((item) => {
-                    const isActive = pathname === item.url || (item.url !== '/app' && pathname.startsWith(item.url));
+                    // The page itself or one below it, by whole segments: /app/benevoles is not under /app/be
+                    const isActive = pathname === item.url || (item.url !== '/app' && pathname.startsWith(`${item.url}/`));
                     return (
                         <SidebarMenuItem key={item.name}>
                             <SidebarMenuButton asChild isActive={isActive}>

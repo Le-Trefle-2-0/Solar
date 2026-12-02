@@ -18,7 +18,11 @@ import {
     splitRoles,
 } from '../../lib/roleAssignment.js';
 
-type StoredRole = Required<Pick<KnownRole, 'id' | 'name' | 'weight'>> & {permissions: string[]; icon: string | null};
+type StoredRole = Required<Pick<KnownRole, 'id' | 'name' | 'weight'>> & {permissions: string[]; icon: string | null; color?: string | null};
+
+/** A role's colour: #rrggbb only (it ends up in a style attribute); null clears it, undefined: invalid. */
+export const readColor = (value: unknown): string | null | undefined =>
+    value === null || value === '' ? null : typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : undefined;
 
 export interface RolesRouteDeps {
     authenticate: (req: any) => Promise<string | null | undefined>;
@@ -26,7 +30,7 @@ export interface RolesRouteDeps {
     listRoles: () => Promise<StoredRole[]>;
     findUser: (id: string) => Promise<{id: string; role: string | null; isOwner: boolean} | null>;
     /** Creates or updates the role; on rename, every user holding the old name gets the new one. */
-    saveRole: (existing: StoredRole | null, data: {name: string; weight: number; permissions: string[]; icon: string | null}) => Promise<StoredRole>;
+    saveRole: (existing: StoredRole | null, data: {name: string; weight: number; permissions: string[]; icon: string | null; color: string | null}) => Promise<StoredRole>;
     /** Deletes the role and removes it from every user (who falls back to the default role if none is left). */
     deleteRole: (role: StoredRole) => Promise<void>;
     setWeights: (updates: {id: string; weight: number}[]) => Promise<void>;
@@ -45,7 +49,7 @@ const defaultDeps: RolesRouteDeps = {
         const rows = await prisma.role.findMany({orderBy: {weight: 'desc'}});
         const known = await getKnownRoles();
         const perms = new Map(known.map(k => [k.id, k.permissions ?? []]));
-        return rows.map(r => ({id: r.id, name: r.name, weight: r.weight, icon: r.icon, permissions: perms.get(r.id) ?? []}));
+        return rows.map(r => ({id: r.id, name: r.name, weight: r.weight, icon: r.icon, color: r.color, permissions: perms.get(r.id) ?? []}));
     },
     findUser: async (id) => {
         const [user, ownerId] = await Promise.all([
@@ -56,7 +60,7 @@ const defaultDeps: RolesRouteDeps = {
     },
     saveRole: async (existing, data) => {
         const row = await prisma.$transaction(async (tx) => {
-            const fields = {name: data.name, weight: data.weight, icon: data.icon, permissions: JSON.stringify(data.permissions)};
+            const fields = {name: data.name, weight: data.weight, icon: data.icon, color: data.color, permissions: JSON.stringify(data.permissions)};
             const saved = existing
                 ? await tx.role.update({where: {id: existing.id}, data: fields})
                 : await tx.role.create({data: fields});
@@ -83,7 +87,7 @@ const defaultDeps: RolesRouteDeps = {
             }
             return saved;
         });
-        return {id: row.id, name: row.name, weight: row.weight, icon: row.icon, permissions: data.permissions};
+        return {id: row.id, name: row.name, weight: row.weight, icon: row.icon, color: row.color, permissions: data.permissions};
     },
     deleteRole: async (role) => {
         await prisma.$transaction(async (tx) => {
@@ -152,7 +156,7 @@ export async function registerRolesRoutes(app: FastifyInstance, deps: RolesRoute
         const actor = await requireActor(req, reply);
         if (!actor) return;
 
-        const body = (req.body ?? {}) as {id?: unknown; name?: unknown; weight?: unknown; permissions?: unknown; icon?: unknown};
+        const body = (req.body ?? {}) as {id?: unknown; name?: unknown; weight?: unknown; permissions?: unknown; icon?: unknown; color?: unknown};
         const roles = await deps.listRoles();
         const existing = typeof body.id === 'string' ? roles.find(r => r.id === body.id) ?? null : null;
         if (typeof body.id === 'string' && !existing) return reply.status(404).send('role not found');
@@ -168,11 +172,14 @@ export async function registerRolesRoutes(app: FastifyInstance, deps: RolesRoute
         if (refusal) return reply.status(refusal.status).send(refusal.message);
 
         const icon = typeof body.icon === 'string' && body.icon.length <= 64 ? body.icon : existing?.icon ?? null;
+        const color = readColor(body.color);
+        if (body.color !== undefined && color === undefined) return reply.status(400).send('invalid colour (#rrggbb)');
         const role = await deps.saveRole(existing, {
             name: body.name as string,
             weight: body.weight as number,
             permissions: permissions as string[],
             icon,
+            color: color === undefined ? existing?.color ?? null : color,
         });
         await deps.notify(role);
         return reply.send({role: serialize(role)});

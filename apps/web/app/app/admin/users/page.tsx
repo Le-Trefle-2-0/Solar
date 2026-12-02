@@ -9,6 +9,7 @@ import {redirect} from "next/navigation";
 import {constructMetadata} from "@/lib/metadata";
 import {truncateEmail} from "@/lib/utils";
 import {Page} from "@/components/ui";
+import {VOLUNTEER_PRIVACY_VERSION} from "@/lib/volunteer-privacy";
 
 async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
     const hideEmails = process.env.HIDE_EMAILS_IN_ADMIN === "true";
@@ -53,6 +54,27 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
     });
     const lastTicketOf = new Map(lastTickets.map(t => [t.assignedUserId, t._max.createdAt?.getTime() ?? 0]));
 
+    // What each one still has to sign: the privacy notice in force and the documents in force
+    const [documents, acceptances] = await Promise.all([
+        prisma.memberDocument.findMany({where: {active: true}, orderBy: {createdAt: 'asc'}, select: {id: true, title: true, version: true}}),
+        prisma.documentAcceptance.findMany({select: {userId: true, documentId: true, privacyVersion: true, acceptedAt: true}}),
+    ]);
+    const signedBy = new Map<string, {docs: Set<string>; privacy: boolean; last: number}>();
+    for (const a of acceptances) {
+        const entry = signedBy.get(a.userId) ?? {docs: new Set<string>(), privacy: false, last: 0};
+        if (a.documentId) entry.docs.add(a.documentId);
+        if (a.privacyVersion === VOLUNTEER_PRIVACY_VERSION) entry.privacy = true;
+        entry.last = Math.max(entry.last, a.acceptedAt.getTime());
+        signedBy.set(a.userId, entry);
+    }
+    const pendingOf = (userId: string) => {
+        const signed = signedBy.get(userId);
+        return [
+            ...(signed?.privacy ? [] : ["Notice de confidentialité"]),
+            ...documents.filter(d => !signed?.docs.has(d.id)).map(d => (d.version > 1 ? `${d.title} (v${d.version})` : d.title)),
+        ];
+    };
+
     // The default role is never offered: no role selected means no access
     const roles = await prisma.role.findMany({
         where: {name: {not: DEFAULT_ROLE}},
@@ -88,9 +110,11 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
                 casierFileId: acc.casierFileId,
                 casierStatus: acc.casierStatus,
                 casierRejectReason: acc.casierRejectReason,
+                pendingSignatures: pendingOf(acc.id),
+                lastSignedAt: signedBy.get(acc.id)?.last || null,
             };
         }),
-        roles: roles.map(r => ({id: r.id, name: r.name, icon: r.icon}))
+        roles: roles.map(r => ({id: r.id, name: r.name, icon: r.icon, color: r.color, weight: r.weight}))
     };
 }
 

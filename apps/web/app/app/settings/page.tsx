@@ -38,6 +38,7 @@ import {
     Fingerprint,
     Key,
     Loader2,
+    Lock,
     LogOut,
     Music,
     X,
@@ -227,7 +228,8 @@ export default function SettingsPage() {
 
         setLoading(true);
 
-        const {error} = await authClient.updateUser({
+        // Synced with Discord: the pseudo follows Discord, only the full name is saved
+        const {error} = await authClient.updateUser(discordSynced ? {name} : {
             name,
             username,
         });
@@ -588,7 +590,7 @@ export default function SettingsPage() {
                                                     onChange={handleImageUpload}
                                                 />
                                                 <p className="text-xs text-muted-foreground">
-                                                    {discordSynced ? "Votre photo suit Discord." : "JPEG ou PNG."}
+                                                    {discordSynced ? "Suit votre photo Discord : arrêtez la synchronisation pour la modifier." : "JPEG ou PNG."}
                                                 </p>
                                             </div>
                                         </div>
@@ -605,16 +607,26 @@ export default function SettingsPage() {
                                             />
                                         </div>
                                         <div className="space-y-2">
-                                            <Label htmlFor="username">Pseudo (Username)</Label>
+                                            <Label htmlFor="username" className="flex items-center gap-1.5">
+                                                Pseudo
+                                                {discordSynced && <Lock className="h-3 w-3 text-muted-foreground" aria-hidden/>}
+                                            </Label>
                                             <Input
+                                                key={discordSynced ? "synced" : "own"}
                                                 id="username"
                                                 name="username"
-                                                defaultValue={(user as any).username || ""}
+                                                defaultValue={discordSynced
+                                                    ? (user as any).displayUsername || (user as any).username || ""
+                                                    : (user as any).username || ""}
                                                 placeholder="mon_pseudo"
+                                                readOnly={discordSynced}
+                                                aria-readonly={discordSynced}
+                                                aria-describedby={discordSynced ? "username-synced" : undefined}
+                                                className={discordSynced ? "bg-muted text-muted-foreground cursor-not-allowed" : undefined}
                                             />
                                             {discordSynced && (
-                                                <p className="text-xs text-muted-foreground">
-                                                    Le nom affiché aux autres membres suit votre pseudo Discord ; celui-ci sert à vous connecter.
+                                                <p id="username-synced" className="text-xs text-muted-foreground">
+                                                    Suit votre pseudo Discord : arrêtez la synchronisation pour le modifier.
                                                 </p>
                                             )}
                                         </div>

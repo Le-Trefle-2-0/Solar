@@ -20,6 +20,59 @@ interface Role {
     permissions: string; // JSON
     weight: number;
     icon?: string;
+    /** Colour of its members' names (#rrggbb), or none */
+    color?: string | null;
+}
+
+/**
+ * A few colours to choose from, any other with the picker or its hex code. Each one, as the bold
+ * text of a name, has at least 3:1 contrast on the light theme's backgrounds (#f6f6f6, white) and
+ * the dark theme's (#202020, #2a2a2a).
+ */
+const ROLE_COLORS: {hex: string; name: string}[] = [
+    {hex: "#e5484d", name: "Rouge"},
+    {hex: "#e8590c", name: "Orange"},
+    {hex: "#b07d00", name: "Or"},
+    {hex: "#2f9e6e", name: "Vert"},
+    {hex: "#0d9488", name: "Turquoise"},
+    {hex: "#4c8bf5", name: "Bleu"},
+    {hex: "#8e6cf0", name: "Violet"},
+    {hex: "#d6409f", name: "Rose"},
+    {hex: "#868e96", name: "Gris"},
+];
+const HEX = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i;
+
+/** "#abc", "ABCDEF"… as "#aabbcc"; null when it is not a colour. */
+function normalizeHex(value: string): string | null {
+    const match = HEX.exec(value.trim());
+    if (!match) return null;
+    const digits = match[1].length === 3 ? match[1].split("").map(d => d + d).join("") : match[1];
+    return `#${digits.toLowerCase()}`;
+}
+
+/** Any colour as its hex code: saved once it is a valid one, put back as it was otherwise. */
+function HexColorField({value, onChange}: {value: string | null; onChange: (color: string) => void}) {
+    const [draft, setDraft] = useState(value ?? "");
+    const [focused, setFocused] = useState(false);
+    const shown = focused ? draft : (value ?? "");
+    const invalid = focused && draft.trim() !== "" && !normalizeHex(draft);
+    return (
+        <div className="flex items-center gap-2">
+            <Label htmlFor="role-color-hex" className="sr-only">Code hexadécimal</Label>
+            <Input id="role-color-hex" value={shown} placeholder="#rrggbb" maxLength={7} spellCheck={false}
+                   autoComplete="off" aria-invalid={invalid} aria-describedby={invalid ? "role-color-hex-error" : undefined}
+                   className="h-8 w-28 font-mono text-sm"
+                   onFocus={() => { setDraft(value ?? ""); setFocused(true); }}
+                   onBlur={() => setFocused(false)}
+                   onChange={(e) => {
+                       setDraft(e.target.value);
+                       const color = normalizeHex(e.target.value);
+                       if (color && color !== value) onChange(color);
+                   }}
+                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}/>
+            {invalid && <span id="role-color-hex-error" className="text-xs text-destructive">Format #rrggbb</span>}
+        </div>
+    );
 }
 
 interface Me {
@@ -98,7 +151,8 @@ export function RolesManager() {
                     name: role.name,
                     permissions: role.permissions || "[]",
                     weight: role.weight ?? 0,
-                    icon: role.icon
+                    icon: role.icon,
+                    color: role.color ?? null,
                 })
             });
 
@@ -233,6 +287,16 @@ export function RolesManager() {
         handleSave(updatedRole);
     };
 
+    const handleColorChange = (color: string | null) => {
+        if (!editingRole) return;
+        const updatedRole = {...editingRole, color};
+        setEditingRole(updatedRole);
+        setRoles(prev => prev.map(r => r.id === editingRole.id ? {...r, color} : r));
+        if (debounceTimeout.current) clearTimeout(debounceTimeout.current);
+        // The picker sends a value at each move: saved once it settles
+        debounceTimeout.current = setTimeout(() => handleSave(updatedRole), 400);
+    };
+
     const createRole = () => {
         if (!me) return;
         // New roles go just below the creator (owner: on top)
@@ -248,7 +312,8 @@ export function RolesManager() {
 
     const renderRoleIcon = (role: Role) => {
         const Icon = (Icons as any)[role.icon || "Shield"] || Shield;
-        return <Icon className={`h-4 w-4 ${canManage(role) ? 'text-primary' : 'text-muted-foreground'}`}/>;
+        return <Icon className={`h-4 w-4 ${canManage(role) ? 'text-primary' : 'text-muted-foreground'}`}
+                     style={role.color ? {color: role.color} : undefined}/>;
     };
 
     if (loading) return <div>Chargement...</div>;
@@ -387,6 +452,47 @@ export function RolesManager() {
                                     </div>
                                 </div>
                             </div>
+
+                            {/* The colour of its members' names, as on Discord */}
+                            <fieldset className="space-y-2" disabled={!editable}>
+                                <legend className="text-sm font-medium">Couleur</legend>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button type="button" onClick={() => handleColorChange(null)}
+                                            aria-pressed={!editingRole.color} aria-label="Aucune couleur"
+                                            className={`h-8 w-8 rounded-md border bg-background text-xs text-muted-foreground disabled:opacity-50 ${!editingRole.color ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""}`}>
+                                        —
+                                    </button>
+                                    {ROLE_COLORS.map(c => (
+                                        <button key={c.hex} type="button" onClick={() => handleColorChange(c.hex)}
+                                                aria-pressed={editingRole.color === c.hex} aria-label={c.name} title={c.name}
+                                                style={{backgroundColor: c.hex}}
+                                                className={`h-8 w-8 rounded-md disabled:opacity-50 ${editingRole.color === c.hex ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""}`}/>
+                                    ))}
+                                    <label className="relative flex h-8 w-8 cursor-pointer items-center justify-center overflow-hidden rounded-md border"
+                                           title="Autre couleur"
+                                           style={{background: editingRole.color && !ROLE_COLORS.some(c => c.hex === editingRole.color)
+                                               ? editingRole.color
+                                               : "conic-gradient(#e5484d, #b07d00, #2f9e6e, #4c8bf5, #8e6cf0, #d6409f, #e5484d)"}}>
+                                        <span className="sr-only">Autre couleur</span>
+                                        <input type="color" className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                               value={editingRole.color ?? "#4c8bf5"}
+                                               onChange={(e) => handleColorChange(e.target.value)}/>
+                                    </label>
+                                    <HexColorField key={editingRole.id} value={editingRole.color ?? null}
+                                                   onChange={(color) => handleColorChange(color)}/>
+                                </div>
+                                {/* How a name in this colour reads on each theme */}
+                                <div className="flex flex-wrap gap-2" aria-label="Aperçu du nom">
+                                    <span className="rounded-md border border-black/10 bg-[#f6f6f6] px-3 py-1.5 text-sm font-semibold text-[#171717]"
+                                          style={{color: editingRole.color ?? undefined}}>
+                                        {editingRole.name || "Nom"} · thème clair
+                                    </span>
+                                    <span className="rounded-md border border-white/10 bg-[#202020] px-3 py-1.5 text-sm font-semibold text-[#ededed]"
+                                          style={{color: editingRole.color ?? undefined}}>
+                                        {editingRole.name || "Nom"} · thème sombre
+                                    </span>
+                                </div>
+                            </fieldset>
 
                             <div className="space-y-4">
                                 <Label className="text-base font-bold">Permissions</Label>

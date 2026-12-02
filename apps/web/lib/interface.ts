@@ -64,6 +64,10 @@ export interface DisplayAccount {
     casierFileId?: string | null;
     casierStatus?: string | null;
     casierRejectReason?: string | null;
+    /** What they still have to sign: the privacy notice and documents in force (titles) */
+    pendingSignatures?: string[];
+    /** When they last signed something (null: never) */
+    lastSignedAt?: number | null;
 }
 
 export interface Tickets {

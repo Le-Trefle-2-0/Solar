@@ -31,6 +31,22 @@ export function AuthView({pathname}: { pathname: string }) {
     });
 
     useEffect(() => {
+        // Discord sends the browser back to the configured address (NEXT_PUBLIC_APP_URL), and the
+        // sign-in's state cookie only exists on the address it began on: opened elsewhere (a LAN IP,
+        // 127.0.0.1, an older invitation link), the page first moves there, link and token kept
+        const configured = process.env.NEXT_PUBLIC_APP_URL;
+        if (configured) {
+            try {
+                const target = new URL(configured);
+                if (target.origin !== window.location.origin) {
+                    window.location.replace(target.origin + window.location.pathname + window.location.search + window.location.hash);
+                    return;
+                }
+            } catch {
+                // An unreadable address: stay here
+            }
+        }
+
         // Capture token from URL if on reset-password
         if (pathname === "reset-password") {
             const urlParams = new URLSearchParams(window.location.search);

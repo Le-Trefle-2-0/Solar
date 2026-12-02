@@ -1,7 +1,7 @@
 "use client";
 
 import {useCallback, useEffect, useState} from "react";
-import {FileSignature, FileText, Loader2, Trash2} from "lucide-react";
+import {FileSignature, FileText, Loader2, ShieldCheck, Trash2} from "lucide-react";
 import {toast} from "sonner";
 import {Button} from "@/components/ui/button";
 import {useConfirm} from "@/components/ui/confirm-dialog";
@@ -21,6 +21,7 @@ type Doc = {id: string; title: string; version: number; fileId: string; createdA
 export function MemberDocumentsDialog({volunteers}: { volunteers: number }) {
     const [open, setOpen] = useState(false);
     const [docs, setDocs] = useState<Doc[] | null>(null);
+    const [privacy, setPrivacy] = useState<{version: string; accepted: number} | null>(null);
     const [title, setTitle] = useState("");
     const [file, setFile] = useState<File | null>(null);
     const [busy, setBusy] = useState(false);
@@ -29,6 +30,7 @@ export function MemberDocumentsDialog({volunteers}: { volunteers: number }) {
     const load = useCallback(async () => {
         const res = await listMemberDocumentsAction();
         setDocs("documents" in res ? res.documents ?? [] : []);
+        setPrivacy("privacy" in res ? res.privacy ?? null : null);
     }, []);
 
     useEffect(() => {
@@ -89,14 +91,29 @@ export function MemberDocumentsDialog({volunteers}: { volunteers: number }) {
                 <DialogHeader>
                     <DialogTitle>Documents à signer</DialogTitle>
                     <DialogDescription>
-                        Statuts, règlement intérieur… Chaque bénévole les signe à son inscription, avec la notice de confidentialité
-                        des bénévoles. Une nouvelle version (même titre) est à signer de nouveau par tous.
+                        La notice de confidentialité et vos documents (statuts, règlement intérieur…) : chaque bénévole les signe à
+                        son inscription. Une nouvelle version d&apos;un document (même titre) est à signer de nouveau par tous. Qui
+                        n&apos;a pas encore signé : colonne « Signatures » et filtre « Signatures manquantes ».
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="space-y-2">
+                    {/* Always to accept; a new version comes with a new notice (its date, in the code) */}
+                    {privacy && (
+                        <div className="flex items-center gap-3 rounded-md border px-3 py-2">
+                            <ShieldCheck className="size-4 shrink-0 text-muted-foreground" aria-hidden="true"/>
+                            <div className="flex-1 min-w-0">
+                                <a href="/confidentialite/benevoles" target="_blank" rel="noreferrer" className="font-medium hover:underline">
+                                    Notice de confidentialité des bénévoles
+                                </a>
+                                <p className="text-xs text-muted-foreground">
+                                    Version du {new Date(`${privacy.version}T12:00:00`).toLocaleDateString("fr-FR")} · acceptée par {privacy.accepted} / {volunteers}
+                                </p>
+                            </div>
+                        </div>
+                    )}
                     {docs === null ? <Loader2 className="animate-spin"/> : docs.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">Aucun document pour l&apos;instant : seule la notice de confidentialité est à accepter.</p>
+                        <p className="text-sm text-muted-foreground">Aucun autre document pour l&apos;instant : seule la notice de confidentialité est à accepter.</p>
                     ) : docs.map(d => (
                         <div key={d.id} className="flex items-center gap-3 rounded-md border px-3 py-2">
                             <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true"/>

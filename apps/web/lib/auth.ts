@@ -16,7 +16,7 @@ import {
 } from "better-auth/plugins";
 import {apiKey} from "@better-auth/api-key";
 import {userAdditionalFields} from "./security/userFields";
-import {APIError} from "better-auth/api";
+import {APIError, getSessionFromCtx} from "better-auth/api";
 import {allowResetEmail} from "./security/resetEmailLimit";
 import {escapeHtml} from "./security/escape";
 import {TRUSTED_PROXIES} from "./security/clientAddress";
@@ -245,6 +245,17 @@ export const auth = betterAuth({
                 if (body.image !== undefined && body.image !== null
                     && (typeof body.image !== "string" || body.image.length > MAX_AVATAR_LENGTH)) {
                     throw new APIError("BAD_REQUEST", {message: "Image de profil trop lourde."});
+                }
+                // Synced with Discord: the pseudo, photo and banner follow Discord and are not changed here
+                const synced = body as Record<string, unknown>;
+                if (["image", "username", "displayUsername", "banner"].some(k => synced[k] !== undefined)) {
+                    const session = await getSessionFromCtx(context as any).catch(() => null);
+                    if (session) {
+                        const user = await prisma.user.findUnique({where: {id: session.user.id}, select: {discordSync: true}});
+                        if (user?.discordSync) {
+                            throw new APIError("FORBIDDEN", {message: "Votre pseudo, votre photo et votre bannière suivent Discord : arrêtez la synchronisation pour les modifier ici."});
+                        }
+                    }
                 }
             }
             if (path.includes("sign-up")) {

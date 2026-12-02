@@ -73,6 +73,9 @@ import {VOLUNTEERS_CHANNEL_ID} from "@/lib/security/channelAccess";
 import {MemberProfileCard} from "@/components/member-profile-card";
 import {MentionContext} from "@/components/mentions";
 import {mentionQuery, withMentionTokens} from "@/lib/mentions";
+import {roleColorOf} from "@/lib/role-colors";
+import {presenceLook, presenceUntilLabel} from "@/lib/presence";
+import {applyPresenceEvent, loadPresences, presenceOf, useNow, usePresences} from "@/lib/presence-store";
 
 /** "Nouveaux messages" divider: cleared once it has been fully on screen. One observer, cleaned up. */
 function UnreadSeparator({onSeen}: { onSeen: () => void }) {
@@ -355,9 +358,16 @@ export function Chat(props: { channelID: string, statusID: number }) {
     const mentionContext = React.useMemo(() => ({names: mentionNames, me: session?.user.id}), [mentionNames, session?.user.id]);
     const onlineIds = new Set(onlineUsers.map(u => u.id));
     const onlineMemberCount = allMembers.filter(m => onlineIds.has(m.id)).length;
+    /** In a direct conversation: the other member, with their status (offline when not connected) */
+    const directOther = isDirect ? allMembers.find(m => m.id !== session?.user.id) : undefined;
 
     // Roles as configured on the roles page (name, order, icon); refreshed when they change.
-    const [configuredRoles, setConfiguredRoles] = useState<{ name: string; weight: number; icon?: string | null }[]>([]);
+    const [configuredRoles, setConfiguredRoles] = useState<{ name: string; weight: number; icon?: string | null; color?: string | null }[]>([]);
+    /** A member's name colour: their highest coloured role, as on Discord */
+    const colorOf = (role: string | string[] | null | undefined) => roleColorOf(role, configuredRoles);
+    /** Members' statuses (online, absent, ne pas déranger), shown on the online ones */
+    const presences = usePresences();
+    const presenceNow = useNow();
     useEffect(() => {
         const load = () => apiFetch('/v1/admin/roles')
             .then((res: any) => setConfiguredRoles(Array.isArray(res?.roles) ? res.roles : []))
@@ -435,6 +445,10 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
         socket.on("userOnline", handleOnline);
         socket.on("userOffline", handleOffline);
+        // A member changed their status; after a reconnection, statuses may have changed meanwhile
+        socket.on("userPresence", applyPresenceEvent);
+        const reloadPresences = () => void loadPresences(true);
+        socket.on("connect", reloadPresences);
 
         const onMessage = (data: Msg) => {
             if (data.channel.id === channelID) {
@@ -574,6 +588,8 @@ export function Chat(props: { channelID: string, statusID: number }) {
             socket.off('userList', handleUserList);
             socket.off('userOnline', handleOnline);
             socket.off('userOffline', handleOffline);
+            socket.off('userPresence', applyPresenceEvent);
+            socket.off('connect', reloadPresences);
             socket.off('connect', handleConnect);
             socket.off('reconnect', handleConnect as any);
             socket.off('reconnect_attempt', requestSnapshot as any);
@@ -946,11 +962,45 @@ export function Chat(props: { channelID: string, statusID: number }) {
         <MentionContext.Provider value={mentionContext}>
         <div className="flex flex-row w-full min-w-0">
             <div className="flex flex-col relative h-svh p-3 gap-4 flex-1 min-w-0" ref={rootDivRef}>
+                {directOther && (() => {
+                    const online = onlineIds.has(directOther.id);
+                    const presence = presenceOf(presences, directOther.id, presenceNow);
+                    const look = presenceLook(presence.status);
+                    const until = online ? presenceUntilLabel(presence.until, presenceNow) : null;
+                    return (
+                        // Who this conversation is with, and whether they are there
+                        <header className="flex shrink-0 items-center gap-3 border-b px-2 pb-3">
+                            <MemberProfileCard userId={directOther.id} name={directOther.username} image={directOther.image}
+                                               side="bottom" className="flex min-w-0 items-center gap-3 p-1">
+                                <span className="relative shrink-0">
+                                    <Avatar className="h-9 w-9 rounded-lg border">
+                                        <AvatarImage src={directOther.image || ""} alt=""/>
+                                        <AvatarFallback className="rounded-lg bg-primary text-primary-foreground font-bold">
+                                            {directOther.username.slice(0, 2).toUpperCase()}
+                                        </AvatarFallback>
+                                    </Avatar>
+                                    <span aria-hidden className={cn("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-background",
+                                        online ? look.dot : "bg-muted-foreground/40")}/>
+                                </span>
+                                <span className="grid min-w-0 leading-tight">
+                                    <span className="truncate font-semibold"
+                                          style={colorOf(directOther.role) ? {color: colorOf(directOther.role)!} : undefined}>
+                                        {directOther.username}
+                                    </span>
+                                    <span className="truncate text-xs text-muted-foreground">
+                                        {online ? `${look.label}${until ? ` ${until}` : ""}` : "Hors ligne"}
+                                    </span>
+                                </span>
+                            </MemberProfileCard>
+                        </header>
+                    );
+                })()}
                 {/* The conversation: a live log, so screen readers announce new messages */}
                 <div className="flex flex-col flex-grow overflow-y-auto" ref={messagesContainerRef}
                      role="log" aria-live="polite" aria-relevant="additions" aria-label={`Messages${channelName ? ` : ${channelName}` : ""}`}
                      aria-busy={loadingMessages || loadingOlder}>
-                    <div className="h-28 shrink-0"/>
+                    {/* Room for the toolbars floating above (none in a direct conversation, which has its header) */}
+                    <div className={cn("shrink-0", isDirect ? "h-2" : "h-28")}/>
                     {loadingMessages ? (
                         <div className="flex flex-col gap-4 px-2 py-2">
                             {skeletonItems.map((item, i) => (
@@ -1024,6 +1074,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                             profilePicture={author.image}
                                             authorRole={author.role}
                                             authorName={author.name}
+                                            authorColor={colorOf(author.role) ?? undefined}
                                             authorId={author.id}
                                             content={content}
                                             userID={session?.user.id as string}
@@ -1760,8 +1811,18 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                                         {user.username?.slice(0, 2).toUpperCase() || "US"}
                                                     </AvatarFallback>
                                                 </Avatar>
+                                                {user.isOnline && (() => {
+                                                    const look = presenceLook(presenceOf(presences, user.id, presenceNow).status);
+                                                    return (
+                                                        <span title={look.label}
+                                                              className={cn("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-background", look.dot)}>
+                                                            <span className="sr-only">{look.label}</span>
+                                                        </span>
+                                                    );
+                                                })()}
                                             </div>
-                                            <span className="text-sm text-gray-900 dark:text-gray-100 truncate">
+                                            <span className="text-sm text-gray-900 dark:text-gray-100 truncate"
+                                                  style={colorOf(user.role) ? {color: colorOf(user.role)!} : undefined}>
                                                 {user.username}
                                             </span>
                                         </MemberProfileCard>

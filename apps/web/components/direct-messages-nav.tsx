@@ -21,6 +21,9 @@ import {directPath, isDirectChannel} from "@/lib/direct-channel";
 import {apiFetch} from "@/lib/api";
 import {useSocket} from "@/context/Socket";
 import {MentionBadge} from "@/components/nav-projects";
+import {presenceLook} from "@/lib/presence";
+import {applyPresenceEvent, presenceOf, useNow, usePresences} from "@/lib/presence-store";
+import {cn} from "@/lib/utils";
 
 type Member = {id: string; username: string; image: string | null};
 
@@ -35,6 +38,10 @@ export function DirectMessagesNav({unreadIds, mentions, userId}: {unreadIds: Set
     const [conversations, setConversations] = useState<DirectConversationItem[]>([]);
     const [picking, setPicking] = useState(false);
     const [members, setMembers] = useState<Member[] | null>(null);
+    /** Who is connected to Solar, and their status: a dot on each conversation */
+    const [onlineIds, setOnlineIds] = useState<Set<string>>(() => new Set());
+    const presences = usePresences();
+    const now = useNow();
 
     const load = useCallback(() => {
         void listDirectMessagesAction().then(res => setConversations(res.conversations), () => undefined);
@@ -50,9 +57,32 @@ export function DirectMessagesNav({unreadIds, mentions, userId}: {unreadIds: Set
         const onMessage = (data: {channel?: {id?: string}}) => {
             if (isDirectChannel(data?.channel?.id)) load();
         };
+        const askOnline = () => socket.emit("getOnlineUsers", {}, (users: {id: string}[]) => {
+            if (Array.isArray(users)) setOnlineIds(new Set(users.map(u => u.id)));
+        });
+        const onOnline = (p: {user?: {id: string}}) => {
+            if (p?.user) setOnlineIds(prev => new Set(prev).add(p.user!.id));
+        };
+        const onOffline = (p: {user?: {id: string}}) => {
+            if (!p?.user) return;
+            setOnlineIds(prev => {
+                const next = new Set(prev);
+                next.delete(p.user!.id);
+                return next;
+            });
+        };
+        if (socket.connected) askOnline();
+        socket.on("connect", askOnline);
+        socket.on("userOnline", onOnline);
+        socket.on("userOffline", onOffline);
+        socket.on("userPresence", applyPresenceEvent);
         socket.on("directMessage", load);
         socket.on("message", onMessage);
         return () => {
+            socket.off("connect", askOnline);
+            socket.off("userOnline", onOnline);
+            socket.off("userOffline", onOffline);
+            socket.off("userPresence", applyPresenceEvent);
             socket.off("directMessage", load);
             socket.off("message", onMessage);
         };
@@ -90,6 +120,9 @@ export function DirectMessagesNav({unreadIds, mentions, userId}: {unreadIds: Set
                     const active = pathname === url;
                     const unread = unreadIds.has(c.channelId) && !active;
                     const mentionCount = active ? 0 : mentions[c.channelId] ?? 0;
+                    const online = onlineIds.has(c.other.id);
+                    const look = presenceLook(presenceOf(presences, c.other.id, now).status);
+                    const statusLabel = online ? look.label : "Hors ligne";
                     return (
                         <SidebarMenuItem key={c.channelId}>
                             <SidebarMenuButton asChild isActive={active}>
@@ -104,8 +137,13 @@ export function DirectMessagesNav({unreadIds, mentions, userId}: {unreadIds: Set
                                         {!mentionCount && unread && (
                                             <span aria-hidden className="absolute -top-1 -right-1 flex h-2 w-2 rounded-full bg-red-500 motion-safe:animate-pulse"/>
                                         )}
+                                        {/* Their status: connected (online, absent, ne pas déranger) or not */}
+                                        <span aria-hidden title={statusLabel}
+                                              className={cn("absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-sidebar",
+                                                  online ? look.dot : "bg-muted-foreground/40")}/>
                                     </span>
                                     <span className={unread ? "truncate font-semibold" : "truncate"}>{c.other.name}</span>
+                                    <span className="sr-only">, {statusLabel}</span>
                                     {mentionCount ? <MentionBadge count={mentionCount}/> : null}
                                     {mentionCount
                                         ? <span className="sr-only">, {mentionCount} mention{mentionCount > 1 ? "s" : ""}</span>

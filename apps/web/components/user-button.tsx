@@ -1,51 +1,86 @@
 "use client";
 
-import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuGroup,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar} from "@/components/ui/sidebar";
-import {useSession} from "@/lib/auth-client";
-import {signOutEverywhere} from "@/lib/sign-out";
-import {LogOut, Settings} from "lucide-react";
+import {useState} from "react";
 import Link from "next/link";
-import {useRouter} from "next/navigation";
+import {Check, Settings} from "lucide-react";
 import {toast} from "sonner";
+import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
+import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
+import {SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar} from "@/components/ui/sidebar";
+import {ProfileCardView} from "@/components/member-profile-card";
+import {useSession} from "@/lib/auth-client";
+import {memberProfileAction, type MemberProfile} from "@/app/actions/direct-messages";
+import {setPresenceAction} from "@/app/actions/presence";
+import {
+    DEFAULT_PRESENCE_MINUTES,
+    PRESENCE_DURATIONS,
+    PRESENCE_STATUSES,
+    presenceLook,
+    presenceUntilLabel,
+    type PresenceStatus,
+} from "@/lib/presence";
+import {presenceOf, setPresence, useNow, usePresences} from "@/lib/presence-store";
+import {cn} from "@/lib/utils";
 
+/**
+ * The account area at the bottom of the sidebar, as on Discord: photo with the status dot, pseudo
+ * and status. A click opens one's own profile card with the status to choose (for a while, up to
+ * 24 h at most); the gear opens the settings, where one also signs out.
+ */
 export function UserButton({className}: { className?: string }) {
     const {data: session} = useSession();
-    const {isMobile} = useSidebar();
-    const router = useRouter();
+    const {isMobile, state: sidebarState} = useSidebar();
+    const presences = usePresences();
+    const now = useNow();
+    const [open, setOpen] = useState(false);
+    const [profile, setProfile] = useState<MemberProfile | null>(null);
+    const [profileError, setProfileError] = useState<string | null>(null);
+    const [duration, setDuration] = useState<string>(String(DEFAULT_PRESENCE_MINUTES));
+    const [saving, setSaving] = useState<PresenceStatus | null>(null);
 
     if (!session) return null;
 
     const user = session.user;
     // What other members see: the pseudo, never the full name nor the e-mail (kept in Paramètres)
     const shownName = (user as {displayUsername?: string | null}).displayUsername || user.name;
-    const username = (user as {username?: string | null}).username;
+    const presence = presenceOf(presences, user.id, now);
+    const look = presenceLook(presence.status);
+    const until = presenceUntilLabel(presence.until, now);
 
-    const handleSignOut = async () => {
-        await signOutEverywhere(() => {
-            toast.success("Déconnecté avec succès");
-            router.push("/auth/sign-in");
-        });
+    const onOpenChange = (next: boolean) => {
+        setOpen(next);
+        if (!next) return;
+        // Loaded at each opening: the photo, banner or roles may have changed
+        setProfileError(null);
+        void memberProfileAction(user.id).then(
+            res => (res.profile ? setProfile(res.profile) : setProfileError(res.error ?? "Profil indisponible")),
+            () => setProfileError("Profil indisponible"),
+        );
+    };
+
+    const choose = async (status: PresenceStatus, chosenDuration = duration) => {
+        setSaving(status);
+        try {
+            const minutes = Number(chosenDuration);
+            const res = await setPresenceAction({status, minutes});
+            if (!res.presence) throw new Error(res.error);
+            setPresence(user.id, res.presence);
+        } catch {
+            toast.error("Le statut n'a pas pu être changé.");
+        } finally {
+            setSaving(null);
+        }
     };
 
     return (
-        // As in Discord's user area: photo with a green dot, pseudo and "En ligne", the settings at hand
         <SidebarMenu className={className}>
             <SidebarMenuItem className="flex items-center gap-1 rounded-lg bg-sidebar-accent/60 p-1">
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                <Popover open={open} onOpenChange={onOpenChange}>
+                    <PopoverTrigger asChild>
                         <SidebarMenuButton
                             size="lg"
-                            aria-label={`${shownName}, en ligne : menu du compte`}
+                            aria-label={`${shownName}, ${look.label}${until ? ` ${until}` : ""} : votre profil et votre statut`}
                             className="min-w-0 flex-1 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground hover:bg-sidebar-accent transition-colors"
                         >
                             <span className="relative shrink-0">
@@ -55,48 +90,72 @@ export function UserButton({className}: { className?: string }) {
                                         {shownName?.slice(0, 2).toUpperCase() || "US"}
                                     </AvatarFallback>
                                 </Avatar>
-                                <span aria-hidden className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-sidebar"/>
+                                <span aria-hidden className={cn("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-sidebar", look.dot)}/>
                             </span>
                             <div className="grid flex-1 text-left text-sm leading-tight">
                                 <span className="truncate font-semibold">{shownName}</span>
-                                <span className="truncate text-xs text-muted-foreground">En ligne</span>
+                                <span className="truncate text-xs text-muted-foreground">{look.label}</span>
                             </div>
                         </SidebarMenuButton>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                        className="w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-lg"
-                        side={isMobile ? "bottom" : "right"}
-                        align="end"
-                        sideOffset={4}
-                    >
-                        <DropdownMenuLabel className="p-0 font-normal">
-                            <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                                <Avatar className="h-8 w-8 rounded-full">
-                                    <AvatarImage src={user.image || ""} alt=""/>
-                                    <AvatarFallback className="rounded-full bg-primary text-primary-foreground font-bold">
-                                        {shownName?.slice(0, 2).toUpperCase() || "US"}
-                                    </AvatarFallback>
-                                </Avatar>
-                                <div className="grid flex-1 text-left text-sm leading-tight">
-                                    <span className="truncate font-semibold">{shownName}</span>
-                                    {username && <span className="truncate text-xs text-muted-foreground">@{username}</span>}
+                    </PopoverTrigger>
+                    <PopoverContent side={isMobile ? "top" : "right"} align="end" sideOffset={8}
+                                    className="w-72 overflow-hidden p-0">
+                        <ProfileCardView name={shownName} image={user.image} profile={profile} error={profileError}
+                                         presence={presence}>
+                            <div className="space-y-2 rounded-lg border bg-muted/40 p-2">
+                                <div className="flex items-baseline justify-between gap-2 px-1">
+                                    <p id="presence-label" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Statut</p>
+                                    {until && <p className="text-xs text-muted-foreground">{until}</p>}
+                                </div>
+                                <div role="radiogroup" aria-labelledby="presence-label" className="flex flex-col">
+                                    {PRESENCE_STATUSES.map(s => {
+                                        const current = presence.status === s.value;
+                                        return (
+                                            <button key={s.value} type="button" role="radio" aria-checked={current}
+                                                    disabled={saving !== null}
+                                                    onClick={() => void choose(s.value)}
+                                                    className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
+                                                <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full", s.dot)}/>
+                                                <span className="flex-1">{s.label}</span>
+                                                {current && <Check className="h-4 w-4 text-muted-foreground" aria-hidden/>}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                {/* Absent and Ne pas déranger: for a while, then online again */}
+                                <div className="space-y-1 px-1 pt-1">
+                                    <label htmlFor="presence-duration" className="text-xs text-muted-foreground">
+                                        Durée pour « Absent » et « Ne pas déranger »
+                                    </label>
+                                    <Select value={duration} disabled={saving !== null}
+                                            onValueChange={(value) => {
+                                                setDuration(value);
+                                                // Already away: the new duration applies from now
+                                                if (presence.status !== "online") void choose(presence.status, value);
+                                            }}>
+                                        <SelectTrigger id="presence-duration" className="h-8 w-full text-sm">
+                                            <SelectValue/>
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {PRESENCE_DURATIONS.map(d => (
+                                                <SelectItem key={d.minutes} value={String(d.minutes)}>
+                                                    {d.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
                                 </div>
                             </div>
-                        </DropdownMenuLabel>
-                        <DropdownMenuSeparator/>
-                        <DropdownMenuGroup>
-                            <DropdownMenuItem onClick={() => router.push("/app/settings")}>
-                                <Settings className="mr-2 size-4"/>
-                                Paramètres
-                            </DropdownMenuItem>
-                        </DropdownMenuGroup>
-                        <DropdownMenuSeparator/>
-                        <DropdownMenuItem onClick={handleSignOut} className="text-destructive focus:text-destructive">
-                            <LogOut className="mr-2 size-4"/>
-                            Se déconnecter
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                            {/* The sidebar folded to icons hides the gear: the settings from here then */}
+                            {sidebarState === "collapsed" && !isMobile && (
+                                <Link href="/app/settings" onClick={() => setOpen(false)}
+                                      className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                    <Settings className="h-4 w-4 text-muted-foreground" aria-hidden/> Paramètres
+                                </Link>
+                            )}
+                        </ProfileCardView>
+                    </PopoverContent>
+                </Popover>
                 <Link href="/app/settings" title="Paramètres" aria-label="Paramètres"
                       className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden">
                     <Settings className="size-4" aria-hidden/>

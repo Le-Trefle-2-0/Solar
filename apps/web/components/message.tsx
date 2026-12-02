@@ -53,6 +53,8 @@ export function Message(props: {
     authorName: string,
     /** The author's account: their name and photo then open their profile card (not for visitors nor the bot) */
     authorId?: string,
+    /** Their highest coloured role's colour, for their name */
+    authorColor?: string,
     content: string,
     userID: string,
     id: number,
@@ -77,6 +79,7 @@ export function Message(props: {
         authorRole,
         authorName,
         authorId,
+        authorColor,
         content,
         userID,
         id,
@@ -366,7 +369,7 @@ export function Message(props: {
                             : 'font-semibold text-sm text-foreground flex flex-row gap-3'
                     }
                 >
-                  {withProfile(<span className="hover:underline">{authorName}</span>)}
+                  {withProfile(<span className="hover:underline" style={authorColor ? {color: authorColor} : undefined}>{authorName}</span>)}
                     {/* Written on Discord (volunteers' chat bridge) by someone without a Solar account */}
                     {authorRole === 'discord' && (
                         <Badge variant="secondary" className="bg-[#5865F2]/15 text-[#4752c4] dark:text-[#aab1ff]">Discord</Badge>

@@ -7,6 +7,7 @@ import {PERMISSION_METADATA} from "@/lib/permissions";
 import {Socket} from "socket.io-client";
 import {usePathname, useRouter} from "next/navigation";
 import {toast} from "sonner";
+import {SolarSymbol} from "@/components/solar-symbol";
 
 interface SocketContextProps {
     socket: Socket | null;
@@ -273,8 +274,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
                 <div
                     className="fixed inset-0 z-[1000] flex items-center justify-center bg-background/90 backdrop-blur-sm">
                     <div className="flex flex-col items-center gap-4">
-                        <img src="/solar/solar-symbole-couleur.svg" alt="Solar" className="h-16 w-16 animate-pulse-scale dark:hidden"/>
-                        <img src="/solar/solar-symbole-negatif.svg" alt="Solar" className="hidden h-16 w-16 animate-pulse-scale dark:block"/>
+                        {/* Drawn in the page: shown even with the server down (an <img> would load from it) */}
+                        <SolarSymbol className="h-16 w-16 animate-pulse-scale"/>
                         <p className="text-sm text-muted-foreground text-center px-4">
                             {trouble ? 'Nous rencontrons des difficultés de connexion. Nouvelle tentative…' : ''}
                         </p>
