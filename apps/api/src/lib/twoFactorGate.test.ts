@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyTwoFactorGate, BASIC_PERMISSIONS} from './twoFactorGate.js';
+import {applyTwoFactorGate, BASIC_PERMISSIONS, twoFactorBypassed} from './twoFactorGate.js';
 import {ALL_PERMISSIONS} from './permissionCatalogue.js';
 import {resolveActor} from './permissions.js';
 import {DEFAULT_ROLES} from './defaultRoles.js';
@@ -50,4 +50,14 @@ test('the bot account has its own authentication and needs no 2FA', () => {
 test('the API and web lists of basic permissions are identical', async () => {
     const web: any = await import('../../../web/lib/twoFactorGate.ts' as string);
     assert.deepEqual(web.BASIC_PERMISSIONS ?? web.default?.BASIC_PERMISSIONS, [...BASIC_PERMISSIONS]);
+});
+
+test('DEV_SKIP_TWO_FACTOR only applies on a development machine served over http', () => {
+    assert.equal(twoFactorBypassed({DEV_SKIP_TWO_FACTOR: 'true', NEXT_PUBLIC_APP_URL: 'http://localhost:3000'}), true);
+    assert.equal(twoFactorBypassed({DEV_SKIP_TWO_FACTOR: 'true'}), true);
+    assert.equal(twoFactorBypassed({NEXT_PUBLIC_APP_URL: 'http://localhost:3000'}), false);
+    assert.equal(twoFactorBypassed({DEV_SKIP_TWO_FACTOR: '1', NEXT_PUBLIC_APP_URL: 'http://localhost:3000'}), false);
+    assert.equal(twoFactorBypassed({DEV_SKIP_TWO_FACTOR: 'true', NODE_ENV: 'production', NEXT_PUBLIC_APP_URL: 'http://localhost:3000'}), false);
+    assert.equal(twoFactorBypassed({DEV_SKIP_TWO_FACTOR: 'true', BETTER_AUTH_URL: 'https://solar.example.org'}), false);
+    assert.equal(twoFactorBypassed({DEV_SKIP_TWO_FACTOR: 'true', NEXT_PUBLIC_APP_URL: 'https://solar.example.org'}), false);
 });

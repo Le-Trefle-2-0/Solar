@@ -138,6 +138,7 @@ Toutes facultatives.
 | `NEXT_PUBLIC_TENOR_KEY` | web (au build) | GIF dans le chat |
 | `NEXT_PUBLIC_SEO_ENABLED` | web (au build) | Indexation par les moteurs de recherche |
 | `DISCORD_SYNC_INTERVAL_HOURS` | API | Synchronisation des profils Discord de l'équipe (défaut : 6) |
+| `DEV_SKIP_TWO_FACTOR` | API, web | `true` : un compte administrateur fonctionne sans double authentification. Développement seulement : ignoré si `NODE_ENV=production` ou si le site est servi en `https` |
 
 Fonctions désactivées par défaut, que rien dans Solar n'utilise : ne les activez (`true`) que pour un client qui en a
 besoin.
