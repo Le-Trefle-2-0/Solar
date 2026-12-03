@@ -30,7 +30,8 @@ export interface WsDeps {
     /** API key of a bot account; resolves to its user id. */
     checkApiKey: (key: string) => Promise<{userId: string} | null>;
     /** Null when the account may not connect, or its Better Auth session `sid` was closed (#276). */
-    getSession: (userId: string, sid: unknown) => Promise<WsSession | null>;
+    /** null: the session is over; undefined: the API could not be asked (nothing is decided then) */
+    getSession: (userId: string, sid: unknown) => Promise<WsSession | null | undefined>;
     getChannelAccess: (userId: string, channelId: string) => Promise<{read: boolean; write: boolean}>;
     /**
      * The message `id` this user saved in the channel a moment ago, while its écoute is open:
@@ -404,6 +405,8 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
     async function refreshVolunteer(socket: Socket) {
         const d = data(socket);
         const session = await deps.getSession(d.userId!, d.sid);
+        // The API restarting or slow (a deploy): the socket keeps what it had, checked next time
+        if (session === undefined) return;
         if (!session) {
             socket.disconnect(true);
             return;

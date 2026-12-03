@@ -340,6 +340,39 @@ test('signing out closes the volunteer sockets of that session (#276)', async ()
     }
 });
 
+test('an API that cannot be asked (a restart) closes no volunteer socket; an ended session does', async () => {
+    let api: 'up' | 'down' | 'ended' = 'up';
+    const {httpServer, io} = createWsServer({
+        verifyJwt: async (t) => ({sub: 'vol', sid: t}),
+        checkApiKey: async () => null,
+        getSession: async (id) => (api === 'up' ? sessions[id] ?? null : api === 'down' ? undefined : null),
+        getChannelAccess: async (u, c) => access(u, c),
+        getStoredMessage,
+        secrets: SECRETS,
+        sessionCheckMs: 50,
+        log: quiet,
+    });
+    await new Promise<void>(r => httpServer.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
+    try {
+        const c = connect(url, {auth: {jwt: 's1'}, transports: ['websocket'], forceNew: true, reconnection: false});
+        await new Promise(r => c.once('connect', r));
+        let dropped = false;
+        c.once('disconnect', () => { dropped = true; });
+        api = 'down';
+        await new Promise(r => setTimeout(r, 300));
+        assert.equal(dropped, false);
+        assert.equal(c.connected, true);
+        const closed = new Promise(r => c.once('disconnect', r));
+        api = 'ended';
+        await closed;
+        c.disconnect();
+    } finally {
+        io.close();
+        await new Promise(r => httpServer.close(() => r(undefined)));
+    }
+});
+
 test('ws: visitors get the room\'s events without the volunteers\' identity (#255)', async () => {
     const exp = Date.now() + 60_000;
     const [vol, guest] = await Promise.all([

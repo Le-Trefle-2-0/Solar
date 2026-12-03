@@ -41,6 +41,32 @@ export async function getJwt(): Promise<string | null> {
     }
 }
 
+/** When a JWT expires (its "exp"), in milliseconds; null when it cannot be read. */
+export function jwtExpiresAt(jwt: string): number | null {
+    try {
+        const part = jwt.split(".")[1];
+        if (!part) return null;
+        const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+        const exp = (JSON.parse(json) as {exp?: unknown}).exp;
+        return typeof exp === "number" ? exp * 1000 : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * A JWT still valid for at least `minValidityMs` (15 minutes is their life): the cached one, or a
+ * new one. The realtime connection asks for one at every (re)connection: an expired token is
+ * refused there, and the client would not try again.
+ */
+export async function getFreshJwt(minValidityMs = 60_000): Promise<string | null> {
+    if (cachedJwt) {
+        const exp = jwtExpiresAt(cachedJwt);
+        if (!exp || exp - Date.now() < minValidityMs) cachedJwt = null;
+    }
+    return getJwt();
+}
+
 export function clearJwtCache() {
     cachedJwt = null;
 }
