@@ -1,6 +1,6 @@
 {
   "name": "solar-mobile",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "main": "index.ts",
   "dependencies": {
     "@better-auth/expo": "^1.7.29",
