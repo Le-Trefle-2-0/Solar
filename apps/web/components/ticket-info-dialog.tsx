@@ -23,14 +23,18 @@ import {apiFetch} from "@/lib/api";
  * "Informations" of an écoute: vigilances noted about the person in earlier écoutes,
  * volunteers who may not take them in charge (once every 30 days), their anonymity number for
  * reports, and, for managers in an emergency, their Discord id (written in the transcript).
+ * For the active managers, a side bar of the écoute (#331); for its volunteer, a button that
+ * opens it, so the écoute itself shows only the conversation.
  */
 
-type TicketInfo = {
+export type TicketInfo = {
     source: string;
     anonymityNumber: string;
     vigilances: { id: string; category: string; note: string | null; createdAt: string }[];
     ineligible: { id: string; name: string; until: string }[] | null;
     reveal: { available: boolean; allowed: boolean };
+    /** Who is reading: an active manager of the permanence, or the écoute's volunteer (#333) */
+    viewer?: { manager: boolean };
 };
 
 const day = (iso: string) => format(new Date(iso), "d MMMM yyyy", {locale: fr});
@@ -61,13 +65,10 @@ function Section({icon: Icon, title, children}: { icon: typeof Info; title: stri
     );
 }
 
-export function TicketInfoDialog({channelId}: { channelId: string }) {
+/** Loads the écoute's information; null until loaded (or when `enabled` is false: not an écoute). */
+export function useTicketInfo(channelId: string, enabled = true) {
     const [info, setInfo] = useState<TicketInfo | null>(null);
     const [failed, setFailed] = useState(false);
-    const [revealing, setRevealing] = useState(false);
-    const [reason, setReason] = useState("");
-    const [sending, setSending] = useState(false);
-    const [discordId, setDiscordId] = useState<string | null>(null);
 
     const load = useCallback(() => apiFetch(`/v1/tickets/${channelId}/info`).then(
         (data: TicketInfo) => {
@@ -79,9 +80,19 @@ export function TicketInfoDialog({channelId}: { channelId: string }) {
 
     // Loaded with the écoute, so the button can flag vigilances right away
     useEffect(() => {
+        if (!enabled) return;
         const first = setTimeout(load, 0);
         return () => clearTimeout(first);
-    }, [load]);
+    }, [load, enabled]);
+
+    return {info: enabled ? info : null, failed, load};
+}
+
+function TicketInfoContent({channelId, info, failed}: { channelId: string; info: TicketInfo | null; failed: boolean }) {
+    const [revealing, setRevealing] = useState(false);
+    const [reason, setReason] = useState("");
+    const [sending, setSending] = useState(false);
+    const [discordId, setDiscordId] = useState<string | null>(null);
 
     const reveal = async () => {
         setSending(true);
@@ -97,6 +108,109 @@ export function TicketInfoDialog({channelId}: { channelId: string }) {
         }
     };
 
+    if (!info) {
+        return failed
+            ? <p className="text-sm text-destructive">Les informations n&apos;ont pas pu être chargées.</p>
+            : <div className="flex justify-center py-6" role="status"><Loader2 className="size-5 animate-spin text-muted-foreground"/><span className="sr-only">Chargement…</span></div>;
+    }
+    return (
+        <div className="space-y-6">
+            <Section icon={CircleAlert} title="Vigilances">
+                {info.vigilances.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">Aucune vigilance pour cette personne.</p>
+                ) : (
+                    <ul className="space-y-2">
+                        {info.vigilances.map(v => (
+                            <li key={v.id} className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Badge variant="outline" className="border-amber-600/50 text-amber-800 dark:text-amber-300">{v.category}</Badge>
+                                    <span className="text-xs text-muted-foreground">le {day(v.createdAt)}</span>
+                                </div>
+                                {v.note && <p className="mt-1.5 whitespace-pre-line break-words">{v.note}</p>}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </Section>
+
+            {info.ineligible && (
+                <Section icon={UserRoundX} title="Bénévoles inéligibles">
+                    <p className="text-xs text-muted-foreground">
+                        Un bénévole ne prend en charge la même personne qu&apos;une fois tous les 30 jours, à l&apos;écrit comme en vocal.
+                    </p>
+                    {info.ineligible.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">Tous les bénévoles peuvent prendre cette écoute.</p>
+                    ) : (
+                        <ul className="divide-y rounded-md border text-sm">
+                            {info.ineligible.map(u => (
+                                <li key={u.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-3 py-2">
+                                    <span className="font-medium">{u.name}</span>
+                                    <span className="text-xs text-muted-foreground">de nouveau possible le {day(u.until)}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </Section>
+            )}
+
+            <Section icon={IdCardLanyard} title="Identifiant">
+                <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-sm">Numéro d&apos;anonymat</span>
+                    <code className="rounded bg-muted px-2 py-1 font-mono text-sm tracking-wider">{info.anonymityNumber}</code>
+                    <CopyButton value={info.anonymityNumber} label="Copier le numéro d'anonymat"/>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                    Le même pour toutes les écoutes de cette personne : à reporter dans les transmissions pour la désigner sans l&apos;identifier.
+                </p>
+
+                <div className="space-y-2 pt-2">
+                    <p className="text-sm">Identifiant Discord</p>
+                    {discordId ? (
+                        <div className="flex flex-wrap items-center gap-3">
+                            <code className="rounded bg-muted px-2 py-1 font-mono text-sm">{discordId}</code>
+                            <CopyButton value={discordId} label="Copier l'identifiant Discord"/>
+                            <span className="text-xs text-muted-foreground">Révélation notée dans la transcription.</span>
+                        </div>
+                    ) : !info.reveal.available ? (
+                        <p className="text-xs text-muted-foreground">
+                            {info.source !== "discord"
+                                ? "Écoute ouverte depuis le site : pas d'identifiant Discord."
+                                : "Plus disponible : l'identifiant est effacé à la fermeture de l'écoute."}
+                        </p>
+                    ) : !info.reveal.allowed ? (
+                        <p className="text-xs text-muted-foreground">Réservé aux responsables, en cas d&apos;urgence.</p>
+                    ) : !revealing ? (
+                        <Button variant="outline" size="sm" onClick={() => setRevealing(true)}>
+                            <ScanFace/> Révéler
+                        </Button>
+                    ) : (
+                        <div className="space-y-2 rounded-md border border-destructive/40 p-3">
+                            <Label htmlFor="reveal-reason">Motif de l&apos;urgence</Label>
+                            <Textarea id="reveal-reason" value={reason} maxLength={500} rows={3}
+                                      onChange={(e) => setReason(e.target.value)}
+                                      aria-describedby="reveal-reason-help"/>
+                            <p id="reveal-reason-help" className="text-xs text-muted-foreground">
+                                Votre nom et ce motif sont notés dans la transcription de l&apos;écoute, visibles par l&apos;équipe
+                                mais jamais par la personne. 10 caractères au moins.
+                            </p>
+                            <div className="flex justify-end gap-2">
+                                <Button variant="ghost" size="sm" onClick={() => setRevealing(false)} disabled={sending}>Annuler</Button>
+                                <Button variant="destructive" size="sm" onClick={reveal}
+                                        disabled={sending || reason.trim().length < 10}>
+                                    {sending && <Loader2 className="animate-spin"/>} Révéler l&apos;identifiant
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </Section>
+        </div>
+    );
+}
+
+/** The volunteer's button: the information in a dialog, out of the conversation's way. */
+export function TicketInfoDialog({channelId}: { channelId: string }) {
+    const {info, failed, load} = useTicketInfo(channelId);
     const vigilanceCount = info?.vigilances.length ?? 0;
 
     return (
@@ -115,105 +229,28 @@ export function TicketInfoDialog({channelId}: { channelId: string }) {
                     <DialogTitle>Informations de l&apos;écoute</DialogTitle>
                     <DialogDescription>Ce que l&apos;équipe sait de la personne, sans l&apos;identifier.</DialogDescription>
                 </DialogHeader>
-
-                {!info ? (
-                    failed
-                        ? <p className="text-sm text-destructive">Les informations n&apos;ont pas pu être chargées.</p>
-                        : <div className="flex justify-center py-6" role="status"><Loader2 className="size-5 animate-spin text-muted-foreground"/><span className="sr-only">Chargement…</span></div>
-                ) : (
-                    <div className="space-y-6">
-                        <Section icon={CircleAlert} title="Vigilances">
-                            {info.vigilances.length === 0 ? (
-                                <p className="text-sm text-muted-foreground">Aucune vigilance pour cette personne.</p>
-                            ) : (
-                                <ul className="space-y-2">
-                                    {info.vigilances.map(v => (
-                                        <li key={v.id} className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <Badge variant="outline" className="border-amber-600/50 text-amber-800 dark:text-amber-300">{v.category}</Badge>
-                                                <span className="text-xs text-muted-foreground">le {day(v.createdAt)}</span>
-                                            </div>
-                                            {v.note && <p className="mt-1.5 whitespace-pre-line break-words">{v.note}</p>}
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </Section>
-
-                        {info.ineligible && (
-                            <Section icon={UserRoundX} title="Bénévoles inéligibles">
-                                <p className="text-xs text-muted-foreground">
-                                    Un bénévole ne prend en charge la même personne qu&apos;une fois tous les 30 jours, à l&apos;écrit comme en vocal.
-                                </p>
-                                {info.ineligible.length === 0 ? (
-                                    <p className="text-sm text-muted-foreground">Tous les bénévoles peuvent prendre cette écoute.</p>
-                                ) : (
-                                    <ul className="divide-y rounded-md border text-sm">
-                                        {info.ineligible.map(u => (
-                                            <li key={u.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-3 py-2">
-                                                <span className="font-medium">{u.name}</span>
-                                                <span className="text-xs text-muted-foreground">de nouveau possible le {day(u.until)}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </Section>
-                        )}
-
-                        <Section icon={IdCardLanyard} title="Identifiant">
-                            <div className="flex flex-wrap items-center gap-3">
-                                <span className="text-sm">Numéro d&apos;anonymat</span>
-                                <code className="rounded bg-muted px-2 py-1 font-mono text-sm tracking-wider">{info.anonymityNumber}</code>
-                                <CopyButton value={info.anonymityNumber} label="Copier le numéro d'anonymat"/>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                                Le même pour toutes les écoutes de cette personne : à reporter dans les transmissions pour la désigner sans l&apos;identifier.
-                            </p>
-
-                            <div className="space-y-2 pt-2">
-                                <p className="text-sm">Identifiant Discord</p>
-                                {discordId ? (
-                                    <div className="flex flex-wrap items-center gap-3">
-                                        <code className="rounded bg-muted px-2 py-1 font-mono text-sm">{discordId}</code>
-                                        <CopyButton value={discordId} label="Copier l'identifiant Discord"/>
-                                        <span className="text-xs text-muted-foreground">Révélation notée dans la transcription.</span>
-                                    </div>
-                                ) : !info.reveal.available ? (
-                                    <p className="text-xs text-muted-foreground">
-                                        {info.source !== "discord"
-                                            ? "Écoute ouverte depuis le site : pas d'identifiant Discord."
-                                            : "Plus disponible : l'identifiant est effacé à la fermeture de l'écoute."}
-                                    </p>
-                                ) : !info.reveal.allowed ? (
-                                    <p className="text-xs text-muted-foreground">Réservé aux responsables, en cas d&apos;urgence.</p>
-                                ) : !revealing ? (
-                                    <Button variant="outline" size="sm" onClick={() => setRevealing(true)}>
-                                        <ScanFace/> Révéler
-                                    </Button>
-                                ) : (
-                                    <div className="space-y-2 rounded-md border border-destructive/40 p-3">
-                                        <Label htmlFor="reveal-reason">Motif de l&apos;urgence</Label>
-                                        <Textarea id="reveal-reason" value={reason} maxLength={500} rows={3}
-                                                  onChange={(e) => setReason(e.target.value)}
-                                                  aria-describedby="reveal-reason-help"/>
-                                        <p id="reveal-reason-help" className="text-xs text-muted-foreground">
-                                            Votre nom et ce motif sont notés dans la transcription de l&apos;écoute, visibles par l&apos;équipe
-                                            mais jamais par la personne. 10 caractères au moins.
-                                        </p>
-                                        <div className="flex justify-end gap-2">
-                                            <Button variant="ghost" size="sm" onClick={() => setRevealing(false)} disabled={sending}>Annuler</Button>
-                                            <Button variant="destructive" size="sm" onClick={reveal}
-                                                    disabled={sending || reason.trim().length < 10}>
-                                                {sending && <Loader2 className="animate-spin"/>} Révéler l&apos;identifiant
-                                            </Button>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        </Section>
-                    </div>
-                )}
+                <TicketInfoContent channelId={channelId} info={info} failed={failed}/>
             </DialogContent>
         </Dialog>
+    );
+}
+
+/** The active managers' side bar of an écoute (#331): the same information, always in view. */
+export function TicketInfoPanel({channelId, info, failed, header}: {
+    channelId: string;
+    info: TicketInfo | null;
+    failed: boolean;
+    header?: React.ReactNode;
+}) {
+    return (
+        <aside aria-label="Informations de l'écoute"
+               className="hidden lg:flex flex-col h-svh w-80 shrink-0 gap-4 overflow-y-auto border-l border-l-main p-6">
+            <div>
+                <h2 className="text-xl font-semibold tracking-tight">Informations de l&apos;écoute</h2>
+                <p className="text-sm text-muted-foreground">Ce que l&apos;équipe sait de la personne, sans l&apos;identifier.</p>
+            </div>
+            {header}
+            <TicketInfoContent channelId={channelId} info={info} failed={failed}/>
+        </aside>
     );
 }

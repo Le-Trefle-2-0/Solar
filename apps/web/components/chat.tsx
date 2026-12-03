@@ -21,7 +21,8 @@ import React, {FormEvent, useEffect, useRef, useState} from "react";
 import {EventData, formVolunteer, Msg, MsgWithID} from "@/lib/interface";
 import {format} from "date-fns";
 import {slotHours} from "@/lib/planning";
-import {TicketInfoDialog} from "@/components/ticket-info-dialog";
+import {TicketInfoDialog, TicketInfoPanel, useTicketInfo} from "@/components/ticket-info-dialog";
+import {TicketTimers} from "@/components/ticket-timers";
 import {PermanencePresence} from "@/components/permanence-presence";
 import {ObservationBar, SpectatePanel, useSpectate} from "@/components/spectate-panel";
 import {z, ZodError} from "zod";
@@ -139,12 +140,15 @@ export function Chat(props: { channelID: string, statusID: number }) {
     const [transmissionOpen, setTransmissionOpen] = useState(false);
     const [assigning, setAssigning] = useState(false);
     const [closeReason, setCloseReason] = useState("");
-    // Managers (tickets.attribute) may close an écoute nobody was assigned to without a transmission
-    const [canAttribute, setCanAttribute] = useState(false);
-    // Volunteers in training observing this écoute: read-only, no écoute toolbar
+    // The écoute's information, and whether the reader is an active manager of the permanence
+    // (#331, #334): they get it as a side bar, assign the écoute, and may close one nobody was
+    // assigned to without a transmission. Its volunteer sees the conversation only.
+    const ticketInfo = useTicketInfo(channelID, status !== 0 && !isDirect && !isVolunteers && channelID !== "1");
+    const canAttribute = !!ticketInfo.info?.viewer?.manager;
+    // Volunteers in training observing (watch mode, #335): read-only, no écoute toolbar
     const {state: spectate, reload: reloadSpectate} = useSpectate();
     const observation = status !== 0 && spectate?.me.request?.status === "approved"
-    && spectate.me.request.ticket?.channelId === channelID ? spectate.me.request : null;
+    && (!spectate.me.request.ticket || spectate.me.request.ticket.channelId === channelID) ? spectate.me.request : null;
     const {data: session} = useSession();
     const {socket, setChannelID} = useSocket();
     const router = useRouter();
@@ -872,14 +876,36 @@ export function Chat(props: { channelID: string, statusID: number }) {
         }
     }, [channelID, setChannelID]);
 
+    // Becoming (or no longer being) the active manager changes the écoute's page
+    const reloadTicketInfo = ticketInfo.load;
     useEffect(() => {
-        apiFetch('/v1/auth/permissions')
-            .then((d: { permissions?: string[] }) => {
-                const perms = d.permissions ?? [];
-                setCanAttribute(perms.includes('admin.sudo') || perms.includes('tickets.attribute'));
-            })
-            .catch(() => setCanAttribute(false));
-    }, []);
+        if (!socket) return;
+        const reload = () => void reloadTicketInfo();
+        socket.on('permissionsUpdate', reload);
+        return () => {
+            socket.off('permissionsUpdate', reload);
+        };
+    }, [socket, reloadTicketInfo]);
+
+    // The call's start, for its duration (#336): the écoute's, unless the call started or ended since
+    // (`first`: the first event seen; when the écoute was already a call, it is the same call)
+    const [voiceEvent, setVoiceEvent] = useState<{ voice: boolean; at: string; first: boolean } | null>(null);
+    const loadedCall = ticket?.voice && ticket.voiceStartedAt ? String(ticket.voiceStartedAt) : null;
+    const callStartedAt = !voiceEvent ? loadedCall
+        : !voiceEvent.voice ? null
+            : voiceEvent.first && loadedCall ? loadedCall : voiceEvent.at;
+    useEffect(() => {
+        if (!socket) return;
+        const onVoice = (d: { channelId?: string; voice?: boolean }) => {
+            if (d?.channelId !== channelID) return;
+            const voice = d.voice !== false;
+            setVoiceEvent(prev => prev?.voice === voice ? prev : {voice, at: new Date().toISOString(), first: !prev});
+        };
+        socket.on('ticketVoice', onVoice);
+        return () => {
+            socket.off('ticketVoice', onVoice);
+        };
+    }, [socket, channelID]);
 
     useEffect(() => {
         apiFetch('/v1/permissions/messages/manage')
@@ -1163,6 +1189,11 @@ export function Chat(props: { channelID: string, statusID: number }) {
         return name ? (LucideIcons as any)[name] as React.ComponentType<{ className?: string }> | undefined : undefined;
     };
 
+    // How long the écoute has been open, and its call (#336), under the écoute's toolbar
+    const timers = ticket && (
+        <TicketTimers className="basis-full justify-end" openedAt={ticket.createdAt} callStartedAt={callStartedAt}/>
+    );
+
     // min-w-0: the conversation shrinks to the room left by the members list. Without it, its
     // content set its width and the centred row spilled under the app's sidebar on 13" screens
     return (
@@ -1322,17 +1353,19 @@ export function Chat(props: { channelID: string, statusID: number }) {
                             <PermanenceVoiceControls channelId={channelID} label="Vocal du chat bénévoles"/>
                         </div>
                     ) : channelID !== "1" && !isDirect && (
-                        <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
+                        <div className="absolute top-6 left-14 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
                             <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
                             <PermanencePresence/>
                             <PermanenceVoiceControls channelId={channelID}/>
                         </div>
                     )) : observation ? (
-                        <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
+                        <div className="absolute top-6 left-14 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
                             <ObservationBar request={observation} onEnded={reloadSpectate}/>
+                            {timers}
                         </div>
                     ) :
-                        <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
+                        // Wraps on narrow screens rather than running under the menu button
+                        <div className="absolute top-6 left-14 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
                             <AlertDialog open={assignOpen} onOpenChange={(open) => {
                                 setAssignOpen(open);
                                 // Who joined or finished an écoute since the page was opened
@@ -1340,7 +1373,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                             }}>
                                 <AlertDialogTrigger asChild>
                                     <Button
-                                        className={channelID == "1" || status == 3 || status == 4 ? "hidden" : "flex"}
+                                        className={channelID == "1" || status == 3 || status == 4 || !canAttribute ? "hidden" : "flex"}
                                         variant="outline" disabled={status == 3 || status == 4}>
                                         <UserRoundPlus/> Attribuer
                                     </Button>
@@ -1442,6 +1475,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                     assignedUserId={ticket.assignedUserId}
                                     currentUserId={session?.user?.id}
                                     label={`Écoute ${String(ticket.id).padStart(5, "0")}`}
+                                    manager={canAttribute}
                                 />
                             )}
 
@@ -1655,7 +1689,9 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                 </AlertDialogContent>
                             </AlertDialog>
 
-                            <TicketInfoDialog channelId={channelID}/>
+                            {/* The active managers have it as a side bar */}
+                            {!canAttribute && <TicketInfoDialog channelId={channelID}/>}
+                            {timers}
                         </div>
                 }
 
@@ -1986,7 +2022,12 @@ export function Chat(props: { channelID: string, statusID: number }) {
                 </div>
             </div>
 
-            {/* Not in a private conversation: always the same two people */}
+            {/* An écoute (#331): the conversation alone for its volunteer and the trainees; the
+                écoute's information as a side bar for the active managers */}
+            {status !== 0 && !isDirect && !isVolunteers && channelID !== "1" ? (
+                canAttribute ? <TicketInfoPanel channelId={channelID} info={ticketInfo.info} failed={ticketInfo.failed}/> : null
+            ) : (
+            /* Not in a private conversation: always the same two people */
             <div className={cn("hidden flex-col justify-start h-svh w-80 shrink-0 p-6 gap-3 border-l-main border-l", !isDirect && "lg:flex")}>
                 <div>
                     <div className="flex items-center justify-between gap-2">
@@ -2177,6 +2218,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                     })}
                 </div>
             </div>
+            )}
         </div>
         </ChannelMentionContext.Provider>
         </MentionContext.Provider>
