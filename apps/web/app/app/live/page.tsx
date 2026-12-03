@@ -11,7 +11,10 @@ export const metadata = constructMetadata({
     noIndex: true,
 });
 
-/** The permanence in progress, live, for those who assign écoutes (as the mobile app's dashboard). */
+/**
+ * The permanence in progress, live: the active manager's board (#338). Those who may assign
+ * écoutes reach it; the écoutes themselves are shown to the active manager only (#333, #334).
+ */
 export default async function LivePage() {
     const session = await auth.api.getSession({
         headers: await headers()
@@ -22,7 +25,7 @@ export default async function LivePage() {
     if (!access || !can(access.permissions, 'tickets.attribute')) redirect("/app");
 
     return (
-        <Page title="Suivi de permanence" description="La permanence en cours : qui attend, depuis combien de temps, et qui peut répondre.">
+        <Page title="Suivi de permanence" description="La permanence en cours : les écoutes ouvertes, depuis combien de temps, et qui peut répondre.">
             <LiveView mayStats={can(access.permissions, 'management.view_stats')}/>
         </Page>
     );
