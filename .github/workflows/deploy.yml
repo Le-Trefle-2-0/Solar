@@ -1,6 +1,6 @@
 name: Deploy
 
-# Puts stable in service on the pre-production server (letrefle.org), at each merge. The server
+# Puts stable in service on the production server (letrefle.org), at each merge. The server
 # does the work (scripts/deploy/solar-deploy.sh): a new release folder built next to the one in
 # service, then the switch, then a check, and back to the previous version if the site does not
 # answer. GitHub's key may only ask for "deploy <commit>", "rollback" or "status"
@@ -33,7 +33,7 @@ on:
         required: false
 
 concurrency:
-  group: deploy-preprod
+  group: deploy-production
   cancel-in-progress: false
 
 permissions:
@@ -41,11 +41,11 @@ permissions:
 
 jobs:
   deploy:
-    name: Pré-production
+    name: Production
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
-      name: preprod
+      name: Production
       url: https://letrefle.org
     steps:
       - name: Connexion au serveur

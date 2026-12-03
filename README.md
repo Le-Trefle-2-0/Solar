@@ -308,7 +308,7 @@ En local, la même chose : `npm run version:bump -- minor`.
 | *Release* | à la main, puis à chaque fusion dans `stable` | version, release GitHub et installateurs (ci-dessus) |
 | *Desktop installers* | appelé par *Release*, ou à la main | installateurs Windows et macOS (voir `apps/desktop/README.md`) |
 | *Apps mobiles* | chaque fusion dans `stable` qui touche `apps/mobile` | mise à jour à distance, ou build TestFlight et APK Android sur la release (voir `apps/mobile/README.md`) |
-| *Deploy* | chaque fusion dans `stable` (hors apps mobile et bureau) | met `stable` en service sur le serveur de pré-production, avec retour automatique à la version précédente en cas d'échec (voir [`scripts/deploy/README.md`](scripts/deploy/README.md)) |
+| *Deploy* | chaque fusion dans `stable` (hors apps mobile et bureau) | met `stable` en service sur le serveur de production, avec retour automatique à la version précédente en cas d'échec (voir [`scripts/deploy/README.md`](scripts/deploy/README.md)) |
 
 Les secrets dans le code sont surveillés par **GitGuardian** (application installée sur le dépôt). **Dependabot**
 propose chaque semaine les mises à jour npm, et chaque mois celles des actions GitHub et de l'app de bureau (Rust).
