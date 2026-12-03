@@ -125,6 +125,17 @@ test('voice rooms: every member joins the permanence room, not a ticket room', a
     assert.equal((await authorizeVoice(deps, {room: {type: 'permanence', channelId: 'perm'}, token: issueVoiceToken(SECRET, 'perm', NOW)})).allowed, false);
 });
 
+test('voice rooms: every member joins the volunteers\' chat voice channel, never a visitor', async () => {
+    const deps = voiceDeps();
+    const room = {type: 'permanence', channelId: 'benevoles'};
+    assert.deepEqual(await authorizeVoice(deps, {room, userId: 'anyone'}), {allowed: true, role: 'volunteer', userId: 'anyone', name: 'anyone'});
+    assert.equal((await authorizeVoice(deps, {room, userId: 'banned'})).allowed, false);
+    assert.equal((await authorizeVoice(deps, {room, userId: 'vol', sid: 'signed-out'})).allowed, false);
+    assert.equal((await authorizeVoice(deps, {room, token: issueVoiceToken(SECRET, 'benevoles', NOW)})).allowed, false);
+    // Only as a group room: no one-to-one call there
+    assert.equal((await authorizeVoice(deps, {room: {type: 'ticket', channelId: 'benevoles'}, userId: 'vol'})).allowed, false);
+});
+
 test('voice rooms: a volunteer who signed out since connecting joins nothing (#276)', async () => {
     const grant = await authorizeVoice(voiceDeps(), {room: {type: 'permanence', channelId: 'perm'}, userId: 'vol', sid: 'signed-out'});
     assert.deepEqual(grant, {allowed: false, reason: 'session_ended'});

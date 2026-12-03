@@ -12,8 +12,11 @@ import {usePermissions} from "@/hooks/use-permissions";
 import {useVoiceStatus} from "@/hooks/use-voice-status";
 import {cn} from "@/lib/utils";
 
-/** Permanence voice channel: open to every volunteer, like a Discord voice channel. */
-export function PermanenceVoiceControls({channelId}: {channelId: string}) {
+/**
+ * An open voice channel, like a Discord one, for every volunteer: a permanence's, or the
+ * volunteers' chat's (`label` then names it in the voice panel).
+ */
+export function PermanenceVoiceControls({channelId, label = "Vocal de la permanence"}: {channelId: string; label?: string}) {
     const {room, status, join, leave} = useVoice();
     const {rooms, available} = useVoiceStatus();
     const state = rooms[channelId];
@@ -36,8 +39,8 @@ export function PermanenceVoiceControls({channelId}: {channelId: string}) {
                 <Button
                     variant="outline"
                     disabled={!available || status === "connecting"}
-                    title={available ? "Rejoindre le salon vocal de la permanence" : "Service vocal indisponible"}
-                    onClick={() => join({type: "permanence", channelId, label: "Vocal de la permanence"})}
+                    title={available ? `Rejoindre le salon vocal (${label})` : "Service vocal indisponible"}
+                    onClick={() => join({type: "permanence", channelId, label})}
                 >
                     {status === "connecting" ? <Loader2 className="animate-spin"/> : <Headphones/>} Rejoindre le vocal
                 </Button>
