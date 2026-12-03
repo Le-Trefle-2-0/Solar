@@ -3,6 +3,7 @@ import {DEFAULT_PREFERENCES, type NotificationPreferences} from '../routes/v1/no
 import {getUserPermissions, hasPermission} from './permissions.js';
 import {canHandleTickets} from './presence.js';
 import {gapsOf, gapStage, planningGapNotice, reinforcementNotice, reinforcementWanted, transmissionNotice, transmissionStage} from './pushReminders.js';
+import {activeManagerIds} from './activeManagers.js';
 import {unreadEcoutes} from './unread.js';
 
 /**
@@ -290,8 +291,14 @@ export function pushTicketAssigned(ticketId: number, channelId: string, assignee
     background(() => pushTo([assigneeId], ticketAssignedNotice(ticketId, channelId), 'ticketAssigned', {throttle: false, badge: true}));
 }
 
-/** Those who may assign écoutes, registered (and accepted) for a permanence in progress, with a phone. */
+/**
+ * The active managers of the permanence (#334). With none yet, those who may assign écoutes,
+ * registered (and accepted) for a permanence in progress: told that an écoute waits (its number
+ * only), so one of them takes the role; the écoute itself stays closed to them until then.
+ */
 async function managersOnDuty(): Promise<string[]> {
+    const active = await activeManagerIds();
+    if (active.length) return active;
     const now = new Date();
     const registrations = await prisma.eventRegistration.findMany({
         where: {
@@ -325,16 +332,16 @@ export function spectateRequestedNotice(name: string): PushNotice {
     };
 }
 
-export function spectateApprovedNotice(reference: string, channelId: string): PushNotice {
+export function spectateApprovedNotice(permanenceChannelId: string): PushNotice {
     return {
         title: 'Observation acceptée',
-        body: `Vous pouvez observer l'écoute n°${reference}, en lecture seule.`,
-        data: {kind: 'ticket', channelId},
-        key: `spectate:${channelId}`,
+        body: 'Vous pouvez observer les écoutes de la permanence, en lecture seule.',
+        data: {kind: 'spectate'},
+        key: `spectate:${permanenceChannelId}`,
     };
 }
 
-/** A trainee asks to observe: the managers on duty, who choose the écoute. */
+/** A trainee asks to observe: the active managers, who approve. */
 export function pushSpectateRequested(name: string) {
     background(async () => pushTo(await managersOnDuty(), spectateRequestedNotice(name), 'ticketOpened'));
 }
@@ -344,9 +351,9 @@ export async function pushPlanningChange(userId: string, notice: PushNotice) {
     await pushTo([userId], notice, 'permanenceStart', {throttle: false}).catch(e => console.warn('[push]', e));
 }
 
-/** Approved: the trainee opens the écoute from the notice. */
-export function pushSpectateApproved(userId: string, reference: string, channelId: string) {
-    background(() => pushTo([userId], spectateApprovedNotice(reference, channelId), 'ticketAssigned', {throttle: false}));
+/** Approved: the trainee follows every open écoute of the permanence (#335). */
+export function pushSpectateApproved(userId: string, permanenceChannelId: string) {
+    background(() => pushTo([userId], spectateApprovedNotice(permanenceChannelId), 'ticketAssigned', {throttle: false}));
 }
 
 

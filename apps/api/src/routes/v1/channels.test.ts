@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import {registerChannelsRoutes} from './channels.js';
 
-async function get(id: string, authedAs: string | null, perms: string[] = [], assignedUserId: string | null = null) {
+async function get(id: string, authedAs: string | null, perms: string[] = [], assignedUserId: string | null = null, managerIds: string[] = []) {
     const app = Fastify();
     await registerChannelsRoutes(app, {
         authenticate: async () => authedAs,
         getPermissions: async () => perms,
         findChannel: async (channelId) => channelId === 'missing' ? null : {id: channelId, name: 'n'},
-        findTicketByChannelId: async (channelId) => channelId === 'c' ? {assignedUserId} : null,
+        findTicketByChannelId: async (channelId) => channelId === 'c' ? {assignedUserId, managerIds} : null,
         isPermanenceChannel: async (channelId) => channelId === 'perm',
     });
     return (await app.inject(`/v1/channel/${id}`)).statusCode;
@@ -24,7 +24,7 @@ test('403 for a ticket channel assigned to someone else', async () => {
     assert.equal(await get('c', 'user1', [], 'someone-else'), 403);
 });
 
-test('403 for an unknown channel without tickets.read_all', async () => {
+test('403 for an unknown channel, whatever the permissions', async () => {
     assert.equal(await get('missing', 'user1'), 403);
 });
 
@@ -33,16 +33,19 @@ test('200 for the assigned user who may still listen, 403 once the role no longe
     assert.equal(await get('c', 'user1', [], 'user1'), 403);
 });
 
-test('200 with tickets.read_all', async () => {
-    assert.equal(await get('c', 'user1', ['tickets.read_all']), 200);
+test('#333: an écoute is not opened by tickets.read_all or admin.sudo, only to its active managers', async () => {
+    assert.equal(await get('c', 'user1', ['tickets.read_all']), 403);
+    assert.equal(await get('c', 'user1', ['admin.sudo']), 403);
+    assert.equal(await get('c', 'user1', ['tickets.attribute', 'tickets.read_all'], null, ['other-manager']), 403);
+    assert.equal(await get('c', 'user1', ['tickets.attribute', 'tickets.read_all'], null, ['user1']), 200);
 });
 
 test('200 on the public channel for any signed-in user', async () => {
     assert.equal(await get('1', 'user1'), 200);
 });
 
-test('404 for an unknown channel with tickets.read_all', async () => {
-    assert.equal(await get('missing', 'user1', ['tickets.read_all']), 404);
+test('403 for an unknown channel even with admin.sudo: existence is not disclosed', async () => {
+    assert.equal(await get('missing', 'user1', ['admin.sudo']), 403);
 });
 
 test('read markers (#228): refused for a channel the caller cannot read', async () => {

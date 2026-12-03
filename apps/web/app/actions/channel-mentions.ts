@@ -6,6 +6,7 @@ import {can, getAccess} from "@/lib/userPermissions";
 import {PUBLIC_CHANNEL_ID, VOLUNTEERS_CHANNEL_ID} from "@/lib/security/channelAccess";
 import {type ChannelRef, MAX_RESOLVE} from "@/lib/channel-mentions";
 import {chatPermanenceId, resolveChannels} from "@/lib/channel-resolve";
+import {isActiveManager, ticketPeople} from "@/lib/security/ticketPeople";
 
 /**
  * Channel mentions ("<#id>", lib/channel-mentions.ts): what the reader may see of each channel,
@@ -26,13 +27,16 @@ export async function resolveChannelsAction(ids: string[]): Promise<ChannelRef[]
 
 /**
  * The channels the member may mention after "#": the shared chats, the current permanence, and the
- * écoutes they may open (theirs in progress or ending; every open one for those who read them all).
+ * écoutes they may open (theirs in progress or ending; every open one for the active managers
+ * and the trainees in watch mode, #333).
  */
 export async function channelDirectoryAction(): Promise<Extract<ChannelRef, {locked: false}>[]> {
     const access = await getAccess();
     if (!access) return [];
     const now = new Date();
-    const readAll = can(access.permissions, "tickets.read_all");
+    const people = await ticketPeople(now);
+    const readAll = isActiveManager(access.userId, access.permissions, people)
+        || (can(access.permissions, "tickets.spectate") && people.watcherIds.includes(access.userId));
     const [chatPermanence, tickets] = await Promise.all([
         chatPermanenceId(now),
         prisma.ticket.findMany({
@@ -42,7 +46,7 @@ export async function channelDirectoryAction(): Promise<Extract<ChannelRef, {loc
                     channelId: {not: null},
                     OR: [
                         {assignedUserId: access.userId, statusName: {in: ["started", "closed"]}, updatedAt: {gte: new Date(now.getTime() - 3 * 86_400_000)}},
-                        {statusName: "started", spectators: {some: {userId: access.userId, status: "approved"}}},
+                        {statusName: {in: ["waiting", "started"]}, spectators: {some: {userId: access.userId, status: "approved"}}},
                     ],
                 },
             orderBy: {updatedAt: "desc"},

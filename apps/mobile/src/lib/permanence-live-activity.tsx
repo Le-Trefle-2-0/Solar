@@ -6,25 +6,22 @@ import { Platform } from 'react-native';
 import { api } from '@/lib/api';
 import { useEcoutes } from '@/lib/ecoutes';
 import { formatTime } from '@/lib/format';
-import { useSession } from '@/lib/session';
 import PermanenceActivity, { type PermanenceActivityProps } from '@/widgets/permanence-activity';
 
 /** After this, iOS shows the figures as old. The server refreshes them sooner, even with the app closed. */
 const STALE_MS = 30 * 60 * 1000;
 
 /**
- * Keeps the permanence's Live Activity in step: shown to those who assign écoutes while they are
+ * Keeps the permanence's Live Activity in step: shown to the active manager (#334) while they are
  * present in a permanence in progress, updated whenever the app learns something new, ended when
  * they leave or the permanence ends. Its push token goes to the server, which keeps it current and
  * ends it while the app is closed. Renders nothing.
  */
 export function PermanenceLiveActivity() {
-  const { can } = useSession();
-  const { presence, waiting } = useEcoutes();
+  const { presence, waiting, manager } = useEcoutes();
   const current = useRef<LiveActivity<PermanenceActivityProps> | null>(null);
   const tokenSub = useRef<EventSubscription | null>(null);
   const sentToken = useRef<string | null>(null);
-  const manager = can('tickets.attribute');
 
   const permanence = presence?.permanence ?? null;
   const present = !!presence?.me.present;

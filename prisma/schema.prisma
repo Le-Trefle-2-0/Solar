@@ -103,6 +103,7 @@ model User {
   channelReads           UserChannelRead[]
   vigilances             Vigilance[]
   permanencePresences    PermanencePresence[]
+  permanenceManagers     PermanenceManager[]
   spectateRequests       SpectateRequest[]
   notificationPreference NotificationPreference?
   pushDevices            PushDevice[]
@@ -381,6 +382,7 @@ model Event {
   registrations EventRegistration[]
   roleSlots     RoleSlot[]
   presences     PermanencePresence[]
+  managers      PermanenceManager[]
   spectateRequests SpectateRequest[]
   liveActivities   LiveActivityToken[]
 
@@ -405,9 +407,29 @@ model PermanencePresence {
   @@map("permanence_presence")
 }
 
-/// A volunteer in training asking, from a permanence's channel, to observe an écoute. A manager
-/// approves it by choosing an ongoing écoute, read-only for the trainee until it ends, or refuses it.
-/// status: pending | approved | refused | ended (cancelled, stopped, or the écoute ended).
+/// The active manager of a permanence (#334): the one who runs it, usually one person, two while
+/// a new manager trains. Other managers present are listeners like the rest of the team. Only the
+/// active managers hold a manager's rights on the écoutes; once the permanence ended, its last
+/// active managers (until null) keep them on the écoutes still open, until the next permanence.
+model PermanenceManager {
+  id      String    @id @default(cuid())
+  eventId String
+  userId  String
+  since   DateTime  @default(now())
+  /// Handed over, stepped down, or left the permanence
+  until   DateTime?
+  event   Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, until])
+  @@index([userId])
+  @@map("permanence_manager")
+}
+
+/// A volunteer in training asking, from a permanence's channel, to observe the écoutes. The active
+/// manager approves it once: the trainee then reads, never writes, every open écoute of that
+/// permanence until they stop or it ends (#335); or refuses it. ticketId: older approvals, made
+/// for one écoute. status: pending | approved | refused | ended (cancelled, stopped, or over).
 model SpectateRequest {
   id          String    @id @default(cuid())
   eventId     String
@@ -478,6 +500,8 @@ model Ticket {
   observations   String?
   problematic    String?
   voice          Boolean      @default(false)
+  /// When the écoute last switched to a voice call: how long it has lasted (#336)
+  voiceStartedAt DateTime?
   metadata       Json?
   source         String       @default("discord")
   categories     Json?

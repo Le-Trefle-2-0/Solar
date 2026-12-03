@@ -10,7 +10,6 @@ import { useEcoutes } from '@/lib/ecoutes';
 import { useKeyCommand } from '@/lib/key-commands';
 import { useListColumn, useWide } from '@/lib/layout';
 import { ecouteTitle, formatAgo } from '@/lib/format';
-import { useSession } from '@/lib/session';
 import type { Ticket } from '@/lib/types';
 import { PresenceCard } from '@/screens/ecoutes/presence-card';
 import { Ecoute } from '@/screens/ecoute';
@@ -20,10 +19,10 @@ const sourceLabel = (t: Ticket) => (t.source === 'discord' ? 'Discord' : 'Site')
 
 export function Ecoutes() {
   const router = useRouter();
-  const { can } = useSession();
-  const { mine, waiting, others, reports, unread, loading, error, refresh } = useEcoutes();
+  const { mine, waiting, others, reports, unread, loading, error, refresh, manager } = useEcoutes();
   const [refreshing, setRefreshing] = useState(false);
-  const mayAssign = can('tickets.attribute');
+  // The active manager of the permanence assigns (#334)
+  const mayAssign = manager;
   // Large screen: the list on the left, the chosen écoute beside it
   const wide = useWide();
   const listColumn = useListColumn();

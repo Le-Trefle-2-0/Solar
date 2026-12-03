@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import {registerPresenceRoutes, type OpenTicket, type PresenceDeps} from './presence.js';
 import {assignRefusal, pickCurrentPermanence} from '../../lib/presence.js';
+import {managerRefusal} from '../../lib/activeManagers.js';
 
 const at = (h: number, m = 0) => new Date(Date.UTC(2026, 10, 27, h, m));
 const evening = {id: 'ev1', title: 'Permanence du soir', start: at(20), end: at(23), channelID: 'perm1'};
@@ -28,11 +29,14 @@ const PERMS: Record<string, string[]> = {
     vol: ['tickets.send_message'],
     renfort: ['tickets.send_message'],
     ref: ['tickets.read_all', 'tickets.attribute', 'tickets.send_message_all'],
+    ref2: ['tickets.read_all', 'tickets.attribute', 'tickets.send_message_all', 'tickets.send_message'],
+    board: ['admin.sudo'],
     redac: ['newsletters.manage'],
 };
 
-function build(opts: {as?: string; permanence?: typeof evening | null; tickets?: OpenTicket[]} = {}) {
-    const present = new Map<string, Date>([['vol', at(19, 55)]]);
+function build(opts: {as?: string; permanence?: typeof evening | null; tickets?: OpenTicket[]; managers?: string[]; presentToo?: string[]; registeredAsManager?: string[]} = {}) {
+    const present = new Map<string, Date>([['vol', at(19, 55)], ...(opts.presentToo ?? []).map(id => [id, at(20)] as [string, Date])]);
+    const managers = [...(opts.managers ?? ['ref'])];
     const notified: string[] = [];
     const deps: PresenceDeps = {
         authenticate: async () => opts.as ?? 'vol',
@@ -46,10 +50,17 @@ function build(opts: {as?: string; permanence?: typeof evening | null; tickets?:
         openTicketsOf: async (ids) => (opts.tickets ?? []).filter(t => ids.includes(t.assignedUserId)),
         notify: async (event) => void notified.push(event),
         reinforcementCalls: async () => ({count: 2, lastAt: at(21, 15)}),
+        managers: async () => [...managers],
+        setManager: async (_e, userId, active) => {
+            const i = managers.indexOf(userId);
+            if (active && i < 0) managers.push(userId);
+            if (!active && i >= 0) managers.splice(i, 1);
+        },
+        registeredAsManager: async (_e, userId) => (opts.registeredAsManager ?? []).includes(userId),
     };
     const app = Fastify();
     registerPresenceRoutes(app, deps);
-    return {app, present, notified};
+    return {app, present, notified, managers};
 }
 
 test('join: registered or reinforcement, only volunteers who can take Ã©coutes, only during a permanence', async () => {
@@ -67,7 +78,9 @@ test('join: registered or reinforcement, only volunteers who can take Ã©coutes
 
 test('presence: volunteers see their own state, managers the whole team', async () => {
     const vol = (await build().app.inject('/v1/permanence/presence')).json();
-    assert.deepEqual(vol.me, {present: true, canJoin: true, registered: true});
+    assert.deepEqual(vol.me, {present: true, canJoin: true, registered: true, manager: false, canManage: false});
+    // Everyone sees who runs the permanence (#334)
+    assert.deepEqual(vol.managers, [{id: 'ref', name: 'REF', image: null}]);
     assert.equal(vol.team, null);
     assert.equal(vol.reinforcement, null);
 
@@ -100,9 +113,86 @@ test('leave: oneself or, for managers, someone else; never in the middle of an �
 
     const other = build({as: 'renfort'});
     assert.equal((await other.app.inject({method: 'POST', url: '/v1/permanence/leave', payload: {userId: 'vol'}})).statusCode, 403);
+    // A manager who is not the active one is a listener: only themselves
+    const listener = build({as: 'ref2'});
+    assert.equal((await listener.app.inject({method: 'POST', url: '/v1/permanence/leave', payload: {userId: 'vol'}})).statusCode, 403);
     const manager = build({as: 'ref'});
     assert.equal((await manager.app.inject({method: 'POST', url: '/v1/permanence/leave', payload: {userId: 'vol'}})).statusCode, 200);
     assert.equal(manager.present.has('vol'), false);
+});
+
+test('#334: a manager who is not the active one sees the presence as a listener does', async () => {
+    const body = (await build({as: 'ref2', presentToo: ['ref2']}).app.inject('/v1/permanence/presence')).json();
+    assert.deepEqual(body.me, {present: true, canJoin: true, registered: false, manager: false, canManage: true});
+    assert.equal(body.team, null);
+    assert.equal(body.reinforcement, null);
+});
+
+test('#334: registered on a manager slot, active on joining; a manager registered as a listener is not', async () => {
+    const asManager = build({as: 'ref2', managers: [], registeredAsManager: ['ref2']});
+    const res = await asManager.app.inject({method: 'POST', url: '/v1/permanence/join'});
+    assert.deepEqual(res.json(), {success: true, manager: true});
+    assert.deepEqual(asManager.managers, ['ref2']);
+    // Sockets re-check who follows every écoute
+    assert.ok(asManager.notified.includes('permissionsUpdate'));
+
+    const asListener = build({as: 'ref2', managers: []});
+    assert.deepEqual((await asListener.app.inject({method: 'POST', url: '/v1/permanence/join'})).json(), {success: true, manager: false});
+    assert.deepEqual(asListener.managers, []);
+});
+
+test('#334: taking the role, adding a second one, handing over, stepping down; leaving ends it', async () => {
+    const act = (app: ReturnType<typeof Fastify>, payload: object) => app.inject({method: 'POST', url: '/v1/permanence/managers', payload});
+
+    // Nobody yet: a present manager takes it; one who is not present cannot
+    const empty = build({as: 'ref2', managers: [], presentToo: ['ref2']});
+    assert.equal((await act(empty.app, {action: 'take'})).statusCode, 200);
+    assert.deepEqual(empty.managers, ['ref2']);
+    assert.equal((await act(build({as: 'ref2', managers: []}).app, {action: 'take'})).json().error, 'not_present');
+    // A volunteer cannot; admin.sudo can (it holds every permission), when present
+    assert.equal((await act(build({as: 'vol', managers: []}).app, {action: 'take'})).statusCode, 403);
+    assert.equal((await act(build({as: 'board', managers: [], presentToo: ['board']}).app, {action: 'take'})).statusCode, 200);
+
+    // The active manager adds a second one (a new manager in training), present and allowed
+    const training = build({as: 'ref', presentToo: ['ref', 'ref2']});
+    assert.equal((await act(training.app, {action: 'add', userId: 'vol'})).json().error, 'target_cannot_manage');
+    assert.equal((await act(training.app, {action: 'add', userId: 'board'})).json().error, 'target_not_present');
+    assert.equal((await act(training.app, {action: 'add', userId: 'ref2'})).statusCode, 200);
+    assert.deepEqual(training.managers, ['ref', 'ref2']);
+    assert.equal((await act(training.app, {action: 'remove', userId: 'ref2'})).statusCode, 200);
+    assert.deepEqual(training.managers, ['ref']);
+
+    // Only an active manager adds, removes or hands over
+    const listener = build({as: 'ref2', presentToo: ['ref2']});
+    assert.equal((await act(listener.app, {action: 'remove', userId: 'ref'})).json().error, 'not_active_manager');
+
+    // Handing over
+    const handover = build({as: 'ref', presentToo: ['ref', 'ref2']});
+    assert.equal((await act(handover.app, {action: 'handover', userId: 'ref2'})).statusCode, 200);
+    assert.deepEqual(handover.managers, ['ref2']);
+
+    // Stepping down, and leaving
+    const down = build({as: 'ref', presentToo: ['ref']});
+    assert.equal((await act(down.app, {action: 'release'})).statusCode, 200);
+    assert.deepEqual(down.managers, []);
+    const leaving = build({as: 'ref', presentToo: ['ref']});
+    assert.equal((await leaving.app.inject({method: 'POST', url: '/v1/permanence/leave'})).statusCode, 200);
+    assert.deepEqual(leaving.managers, []);
+
+    assert.equal((await act(build({as: 'ref', permanence: null}).app, {action: 'take'})).statusCode, 409);
+    assert.equal((await act(empty.app, {action: 'nope'})).statusCode, 400);
+});
+
+test('#334: manager rules', () => {
+    const base = {actorCanManage: true, actorPresent: true, actorActive: false};
+    assert.equal(managerRefusal({...base, action: 'take'}), null);
+    assert.equal(managerRefusal({...base, action: 'take', actorActive: true}), 'already_manager');
+    assert.equal(managerRefusal({...base, action: 'take', actorCanManage: false}), 'forbidden');
+    assert.equal(managerRefusal({...base, action: 'release'}), 'not_active_manager');
+    const target = {canManage: true, present: true, active: false};
+    assert.equal(managerRefusal({...base, actorActive: true, action: 'add', target}), null);
+    assert.equal(managerRefusal({...base, actorActive: true, action: 'add', target: {...target, active: true}}), 'already_manager');
+    assert.equal(managerRefusal({...base, actorActive: true, action: 'remove', target}), 'not_manager');
 });
 
 test('permanence chat: the permanence the app shows, with whether it is running, over or coming', async () => {
@@ -132,7 +222,7 @@ test('permanence chat: signed-in members only', async () => {
     assert.equal((await app.inject({url: '/v1/permanence/chat'})).statusCode, 401);
 });
 
-test('reinforcement: managers only, during a permanence, once every ten minutes', async () => {
+test('reinforcement: the active managers only, during a permanence, once every ten minutes', async () => {
     const calls: string[] = [];
     const make = (as: string, permanence?: typeof evening | null, retry = false) => {
         const app = Fastify();
@@ -141,6 +231,7 @@ test('reinforcement: managers only, during a permanence, once every ten minutes'
             getPermissions: async (id) => PERMS[id] ?? [],
             currentPermanence: async () => (permanence === undefined ? evening : permanence),
             notify: async () => undefined,
+            managers: async () => ['ref'],
             callReinforcement: async (e) => {
                 calls.push(e.id);
                 return retry ? {retryAt: new Date('2026-12-02T20:10:00Z')} : {sent: 4};
@@ -149,6 +240,8 @@ test('reinforcement: managers only, during a permanence, once every ten minutes'
         return app;
     };
     assert.equal((await make('vol').inject({method: 'POST', url: '/v1/permanence/reinforcement'})).statusCode, 403);
+    // The active manager's call (#334)
+    assert.equal((await make('ref2').inject({method: 'POST', url: '/v1/permanence/reinforcement'})).statusCode, 403);
     assert.equal((await make('ref', null).inject({method: 'POST', url: '/v1/permanence/reinforcement'})).statusCode, 409);
     const ok = await make('ref').inject({method: 'POST', url: '/v1/permanence/reinforcement'});
     assert.deepEqual(ok.json(), {success: true, sent: 4});

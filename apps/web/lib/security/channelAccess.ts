@@ -23,6 +23,9 @@ function has(permissions: string[], permission: string) {
     return permissions.includes("admin.sudo") || permissions.includes(permission);
 }
 
+/** The bot account (ids "bot_…"): carries the Discord écoutes, never a person. */
+const isBot = (userId: string, permissions: string[]) => userId.startsWith("bot_") && has(permissions, "tickets.read_all");
+
 export interface ChannelAccess {
     channelId: string;
     userId: string;
@@ -33,21 +36,41 @@ export interface ChannelAccess {
     isPermanence?: boolean;
     /** A direct conversation ("dm-…"): its two members, and no one else whatever their permissions. */
     participantIds?: string[];
+    /** An écoute: the active managers of the permanence (#334), see ticketPeople.ts. */
+    managerIds?: string[];
+    /** An écoute: the trainees observing it, read-only, while it is open (#335). */
+    spectatorIds?: string[];
 }
 
-/** Read rule shared with GET /v1/messages/:channelId. */
-export function canReadChannel({channelId, userId, permissions, assignedUserId, isPermanence, participantIds}: ChannelAccess): boolean {
-    if (participantIds) return participantIds.includes(userId);
-    if (channelId === PUBLIC_CHANNEL_ID || channelId === VOLUNTEERS_CHANNEL_ID || isPermanence) return true;
-    if (has(permissions, "tickets.read_all")) return true;
+/**
+ * An écoute is for (#333): its volunteer, the active managers of the permanence, and, read-only,
+ * the trainees observing it. No permission opens it to anyone else, not even admin.sudo; only the
+ * bot account keeps tickets.read_all. Same rules as apps/api/src/lib/channelAccess.ts.
+ */
+export function canReadTicket({userId, permissions, assignedUserId, managerIds, spectatorIds}: Omit<ChannelAccess, "channelId">): boolean {
+    if (isBot(userId, permissions)) return true;
+    if (managerIds?.includes(userId) && has(permissions, "tickets.attribute")) return true;
+    if (spectatorIds?.includes(userId) && has(permissions, "tickets.spectate")) return true;
     // Being assigned is not enough on its own: the role must still allow listening (#249)
     return assignedUserId !== null && assignedUserId === userId && has(permissions, "tickets.send_message");
 }
 
-/** Write rule: open channels, tickets.send_message_all, or the assigned volunteer with tickets.send_message. */
-export function canWriteChannel({channelId, userId, permissions, assignedUserId, isPermanence, participantIds}: ChannelAccess): boolean {
+/** Read rule shared with GET /v1/messages/:channelId. */
+export function canReadChannel(input: ChannelAccess): boolean {
+    const {channelId, userId, isPermanence, participantIds} = input;
     if (participantIds) return participantIds.includes(userId);
     if (channelId === PUBLIC_CHANNEL_ID || channelId === VOLUNTEERS_CHANNEL_ID || isPermanence) return true;
-    if (has(permissions, "tickets.send_message_all")) return true;
+    return canReadTicket(input);
+}
+
+/**
+ * Write rule: open channels; in an écoute, its volunteer (tickets.send_message), or an active
+ * manager whose role writes in every écoute (tickets.send_message_all). Trainees never write.
+ */
+export function canWriteChannel({channelId, userId, permissions, assignedUserId, isPermanence, participantIds, managerIds}: ChannelAccess): boolean {
+    if (participantIds) return participantIds.includes(userId);
+    if (channelId === PUBLIC_CHANNEL_ID || channelId === VOLUNTEERS_CHANNEL_ID || isPermanence) return true;
+    if (has(permissions, "tickets.send_message_all")
+        && (isBot(userId, permissions) || (!!managerIds?.includes(userId) && has(permissions, "tickets.attribute")))) return true;
     return assignedUserId !== null && assignedUserId === userId && has(permissions, "tickets.send_message");
 }

@@ -18,6 +18,8 @@ interface CallOpts {
     since?: Date[];
     present?: string[] | null;
     busy?: string[];
+    /** Active managers of the permanence (#334); the caller by default */
+    managers?: string[];
 }
 
 async function call(url: string, opts: CallOpts = {}) {
@@ -25,6 +27,8 @@ async function call(url: string, opts: CallOpts = {}) {
     const deps: AvailableUsersDeps = {
         authenticate: async () => (opts.as === undefined ? 'caller' : opts.as),
         getPermissions: async () => opts.perms ?? ['tickets.attribute'],
+        isActiveManager: async (userId, perms) =>
+            (opts.managers ?? ['caller']).includes(userId) && (perms.includes('tickets.attribute') || perms.includes('admin.sudo')),
         findTicketByChannelId: async (id) => (id === 'c' ? {discordUserID: 'd1'} : null),
         findUsers: async () => leaky as any,
         findAssignments: async (_ids, since) => {
@@ -79,6 +83,11 @@ test('getAvailable: during a permanence, only volunteers who joined it and are n
     assert.deepEqual((await call('/v1/events/getAvailable?channelID=c', {present: []})).body, []);
     // Outside permanences: anyone free
     assert.deepEqual((await call('/v1/events/getAvailable?channelID=c', {busy: ['u2']})).body, [{id: 'u1', name: 'Alice'}]);
+});
+
+test('getAvailable: for the active managers only (#334), not a manager who is a listener today', async () => {
+    assert.equal((await call('/v1/events/getAvailable?channelID=c', {managers: ['someone-else']})).status, 403);
+    assert.equal((await call('/v1/events/getAvailable?channelID=c', {managers: []})).status, 403);
 });
 
 test('getAvailable: admin.sudo is accepted', async () => {

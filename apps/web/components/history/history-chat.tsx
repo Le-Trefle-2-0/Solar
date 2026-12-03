@@ -33,10 +33,16 @@ interface HistoryChatProps {
     channelId: string;
 }
 
+/**
+ * An ended écoute in the history: its transmission (notes, categories, duration). Its
+ * conversation stays with the people of the écoute (#333): shown, and exported, only to them.
+ */
 export function HistoryChat({channelId}: HistoryChatProps) {
     const {data: session} = useSession();
     const [ticket, setTicket] = useState<any>(null);
     const [messages, setMessages] = useState<any[]>([]);
+    /** The conversation is not for this reader */
+    const [conversationClosed, setConversationClosed] = useState(false);
     const [loading, setLoading] = useState(true);
     const [showTransmission, setShowTransmission] = useState(false);
     const [availableCategories, setAvailableCategories] = useState<string[]>([]);
@@ -46,11 +52,9 @@ export function HistoryChat({channelId}: HistoryChatProps) {
         const fetchData = async () => {
             try {
                 const [ticketRes, messagesRes, settingsRes] = await Promise.all([
-                    apiFetch(`/v1/tickets/findBy/channelID`, {
-                        method: 'POST',
-                        body: JSON.stringify({channelID: channelId})
-                    }),
-                    apiFetch(`/v1/messages/${channelId}?limit=1000`),
+                    apiFetch(`/v1/tickets/history/${channelId}`),
+                    // Refused unless the reader was one of the écoute's people
+                    apiFetch(`/v1/messages/${channelId}?limit=1000`).catch(() => null),
                     // Categories only; a failure must not prevent the history from showing
                     apiFetch('/v1/settings/ticket-categories').catch(() => ({categories: []}))
                 ]);
@@ -58,7 +62,8 @@ export function HistoryChat({channelId}: HistoryChatProps) {
                 if (ticketRes.success) {
                     setTicket(ticketRes.ticket);
                 }
-                setMessages(messagesRes);
+                setConversationClosed(!Array.isArray(messagesRes));
+                setMessages(Array.isArray(messagesRes) ? messagesRes : []);
                 if (Array.isArray(settingsRes.categories)) {
                     setAvailableCategories(settingsRes.categories);
                 }
@@ -246,7 +251,12 @@ export function HistoryChat({channelId}: HistoryChatProps) {
                                 />
                             );
                         })}
-                        {messages.length === 0 && (
+                        {conversationClosed ? (
+                            <div className="mx-auto mt-24 max-w-md rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                                La conversation n&apos;est lisible que par les personnes de l&apos;écoute.
+                                Sa transmission est dans « Voir la transmission ».
+                            </div>
+                        ) : messages.length === 0 && (
                             <div className="flex items-center justify-center h-full text-muted-foreground">
                                 Aucun message dans cette conversation.
                             </div>
@@ -339,12 +349,12 @@ export function HistoryChat({channelId}: HistoryChatProps) {
                                         <p className="text-muted-foreground">
                                             Durée de l'échange
                                             : {(() => {
-                                            let durationSeconds = 0;
+                                            let durationSeconds = ticket.duration ?? 0;
                                             if (messages.length >= 2) {
                                                 const first = new Date(messages[0].timestamp || messages[0].createdAt);
                                                 const last = new Date(messages[messages.length - 1].timestamp || messages[messages.length - 1].createdAt);
                                                 durationSeconds = Math.floor((last.getTime() - first.getTime()) / 1000);
-                                            } else {
+                                            } else if (!ticket.duration) {
                                                 durationSeconds = Math.floor((new Date(ticket.updatedAt).getTime() - new Date(ticket.createdAt).getTime()) / 1000);
                                             }
                                             return formatDuration(durationSeconds);
@@ -387,9 +397,11 @@ export function HistoryChat({channelId}: HistoryChatProps) {
                             </div>
                         </DialogContent>
                     </Dialog>
-                    <Button variant="outline" onClick={downloadPDF}>
-                        <FileText className="mr-2 h-4 w-4"/> Télécharger PDF
-                    </Button>
+                    {!conversationClosed && (
+                        <Button variant="outline" onClick={downloadPDF}>
+                            <FileText className="mr-2 h-4 w-4"/> Télécharger PDF
+                        </Button>
+                    )}
                 </div>
             </div>
         </div>

@@ -5,6 +5,7 @@ import {neutralizeHtml} from "@/lib/security/sanitize";
 import {getAccess} from "@/lib/userPermissions";
 import {directParticipants, isDirectChannel} from "@/lib/direct-messages";
 import {recordMentions} from "@/lib/mention-store";
+import {ticketPeople} from "@/lib/security/ticketPeople";
 
 /**
  * Server action: anyone can call it with any argument, so nothing from the
@@ -31,7 +32,9 @@ export const saveMessage = async (input: unknown) => {
     const isPermanence = !ticket && !!(await prisma.event.findFirst({where: {channelID: channelId}, select: {id: true}}));
     // A direct conversation: its two members only
     const participantIds = isDirectChannel(channelId) ? await directParticipants(channelId) : undefined;
-    if (!canWriteChannel({channelId, userId, permissions, assignedUserId: ticket?.assignedUserId ?? null, isPermanence, participantIds})) {
+    // An écoute: its volunteer, or an active manager of the permanence (#333, #334)
+    const managerIds = ticket ? (await ticketPeople()).managerIds : undefined;
+    if (!canWriteChannel({channelId, userId, permissions, assignedUserId: ticket?.assignedUserId ?? null, isPermanence, participantIds, managerIds})) {
         throw new Error("Forbidden");
     }
 

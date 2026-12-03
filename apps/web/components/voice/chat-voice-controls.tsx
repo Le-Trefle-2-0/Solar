@@ -58,14 +58,16 @@ interface TicketVoiceProps {
     currentUserId: string | undefined;
     /** e.g. "Écoute 00042" */
     label: string;
+    /** An active manager of the permanence (#334): may step into the call */
+    manager?: boolean;
 }
 
 /**
  * Voice écoute: the volunteer switches the écoute to voice (the person is then offered to join,
  * on the website or through the Discord bot), joins the one-to-one call, and can end it.
- * Supervisors see whether a call is going on.
+ * The active managers see whether a call is going on.
  */
-export function TicketVoiceControls({channelId, status, voice, assignedUserId, currentUserId, label}: TicketVoiceProps) {
+export function TicketVoiceControls({channelId, status, voice, assignedUserId, currentUserId, label, manager = false}: TicketVoiceProps) {
     const [confirm, confirmDialog] = useConfirm();
     const {room, status: voiceStatus, join, leave} = useVoice();
     const {rooms, available} = useVoiceStatus();
@@ -89,7 +91,7 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
         };
     }, [socket, channelId]);
 
-    const handles = currentUserId !== undefined && (assignedUserId === currentUserId || can("tickets.send_message_all"));
+    const handles = currentUserId !== undefined && (assignedUserId === currentUserId || (manager && can("tickets.send_message_all")));
     const canCall = can("tickets.launch_voice") && handles;
     const call = rooms[channelId];
     const ticketCall = call?.type === "ticket" ? call : null;

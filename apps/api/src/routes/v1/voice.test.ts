@@ -44,6 +44,8 @@ async function setup(opts: {as?: string | null; perms?: string[]; write?: boolea
             {type: 'ticket', channelId: 'other', volunteer: true, visitor: false},
         ],
         findAssignedChannelIds: async (u) => (u === 'vol' ? ['live'] : []),
+        // The active manager of the permanence (#334)
+        isActiveManager: async (u, perms) => u === 'rbe' && (perms.includes('tickets.attribute') || perms.includes('admin.sudo')),
     };
     const app = Fastify();
     await registerVoiceRoutes(app, deps);
@@ -158,10 +160,13 @@ test('voice rooms: a ticket call is the handling volunteer and the token holder 
     assert.equal((await authorizeVoice(deps, {room})).allowed, false);
 });
 
-test('voice status: permanence rooms for all, ticket calls for supervisors and the assigned volunteer', async () => {
+test('voice status: permanence rooms for all, ticket calls for the active manager and the assigned volunteer', async () => {
     const rooms = async (as: string, perms: string[]) =>
         ((await (await setup({as, perms})).app.inject('/v1/voice/status')).json().rooms as {channelId: string}[]).map(r => r.channelId);
-    assert.deepEqual(await rooms('rbe', ['tickets.read_all']), ['perm', 'live', 'other']);
+    assert.deepEqual(await rooms('rbe', ['tickets.attribute', 'tickets.read_all']), ['perm', 'live', 'other']);
+    // #333: reading every écoute through a role alone shows no call
+    assert.deepEqual(await rooms('board', ['admin.sudo']), ['perm']);
+    assert.deepEqual(await rooms('ref', ['tickets.attribute', 'tickets.read_all']), ['perm']);
     assert.deepEqual(await rooms('vol', ['tickets.send_message']), ['perm', 'live']);
     assert.deepEqual(await rooms('someone', []), ['perm']);
     assert.equal((await (await setup({as: null})).app.inject('/v1/voice/status')).statusCode, 401);
