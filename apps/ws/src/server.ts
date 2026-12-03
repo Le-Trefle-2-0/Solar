@@ -351,9 +351,12 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
             if (!stored) return ack(false);
             const {content, replyID} = stored;
             if (!content.length || content.length > MAX_MESSAGE_LENGTH) return ack(false);
+            // As the API gives messages (author.name), so a live message shows its author's name
+            // like one loaded later; username kept for older clients
+            const author = d.user ? {...d.user, name: d.user.username} : null;
             await emitToRoom(room, 'message', {
                 id,
-                author: d.user,
+                author,
                 content: neutralizeHtml(content),
                 timestamp: Date.now(),
                 channel: {id: room},

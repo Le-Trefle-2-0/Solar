@@ -232,6 +232,11 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
             const user = message.mentions.users.get(id);
             return `@${member?.displayName || user?.globalName || user?.username || 'membre'}`;
         });
+        // Discord channels mentioned: their name (Solar has no link to them)
+        text = text.replace(/<#(\d{15,22})>/g, (_, id: string) => {
+            const channel = message.guild?.channels.cache.get(id);
+            return `#${channel && 'name' in channel ? channel.name : 'salon'}`;
+        });
         const files = [...message.attachments.values()].map(a => a.url);
         if (files.length) text = [text, ...files].filter(Boolean).join('\n');
         return text.slice(0, 2000).trim();

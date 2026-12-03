@@ -57,12 +57,21 @@ export async function writeBridge(bridge: VolunteersBridge) {
 /** Working only with both ends set. */
 export const bridgeActive = (b: VolunteersBridge) => b.enabled && !!b.channelId && !!b.webhookUrl;
 
-/** "<@solarId>" mentions: the member's Discord mention when linked, "@pseudo" otherwise. */
+/** Solar's channels everyone knows by name; any other one (an écoute, a permanence) stays unnamed on Discord. */
+const SHARED_CHANNELS: Record<string, string> = {'1': 'Discussion BE libre', benevoles: 'Chat bénévoles'};
+
+/**
+ * "<@solarId>" mentions: the member's Discord mention when linked, "@pseudo" otherwise. "<#solarId>"
+ * channel mentions: "#Discussion BE libre" or "#Chat bénévoles", and "#salon Solar" for any other
+ * (an écoute's number never reaches Discord).
+ */
 export function toDiscordText(content: string, discordIdOf: Map<string, string>, nameOf: Map<string, string>): string {
-    return content.replace(/<@([A-Za-z0-9_-]{1,128})>/g, (_, id: string) => {
-        const discordId = discordIdOf.get(id);
-        return discordId ? `<@${discordId}>` : `@${nameOf.get(id) ?? 'membre'}`;
-    });
+    return content
+        .replace(/<@([A-Za-z0-9_-]{1,128})>/g, (_, id: string) => {
+            const discordId = discordIdOf.get(id);
+            return discordId ? `<@${discordId}>` : `@${nameOf.get(id) ?? 'membre'}`;
+        })
+        .replace(/<#([A-Za-z0-9_-]{1,128})>/g, (_, id: string) => `#${SHARED_CHANNELS[id] ?? 'salon Solar'}`);
 }
 
 /** Sends a Solar message to the Discord channel; returns the Discord message's id. */

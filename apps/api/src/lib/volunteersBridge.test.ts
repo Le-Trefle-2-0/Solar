@@ -9,6 +9,11 @@ test('mentions: the Discord mention of a linked member, the pseudo otherwise', (
     assert.equal(text, 'Salut <@111111111111111111> et @Marie !');
 });
 
+test('channel mentions: the shared chats by name, any other unnamed (never an écoute on Discord)', () => {
+    const text = toDiscordText('Voir <#1>, <#benevoles> et <#ticket-chan-42>', new Map(), new Map());
+    assert.equal(text, 'Voir #Discussion BE libre, #Chat bénévoles et #salon Solar');
+});
+
 test('settings: a channel id from the page, a Discord webhook address only; active with both', () => {
     // The page picks a channel; the webhook is the bot's, never sent by the page
     assert.equal(bridgeSchema.safeParse({enabled: true, channelId: '123456789012345678'}).success, true);

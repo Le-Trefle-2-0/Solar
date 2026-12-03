@@ -3,6 +3,7 @@ import {can, type Access} from "@/lib/userPermissions";
 import {mentionCounts} from "@/lib/mention-store";
 import {DIRECT_PREFIX} from "@/lib/direct-channel";
 import {MENTION_RE} from "@/lib/mentions";
+import {channelMentionsToText} from "@/lib/channel-mentions";
 
 /**
  * What a volunteer sees first when they open Solar (app/app/page.tsx): the permanence going on, what
@@ -52,7 +53,7 @@ export type HomeNeed = {
     title: string;
     start: Date;
     end: Date;
-    /** Slots of the member's own roles still open, with how many places are left */
+    /** Slots of the member's own roles still below their target (a target, not a limit), with how many are missing */
     slots: {role: string; left: number; goal: number}[];
 };
 
@@ -196,7 +197,7 @@ export async function loadHome(access: Access): Promise<HomeData> {
     }
     const shifts = [...shiftsById.values()].sort((a, b) => a.start.getTime() - b.start.getTime());
 
-    // ---- Where help is needed: open places in slots of their own roles, where they are not yet
+    // ---- Where help is needed: slots of their own roles below their target, where they are not yet
     const mine = new Set(myRegistrations.map(r => r.roleSlot.event.id));
     const roles = new Set(access.roles);
     const needs: HomeNeed[] = upcoming
@@ -299,10 +300,10 @@ export async function loadHome(access: Access): Promise<HomeData> {
     const latest: HomeMessage[] = raw.map((m, i) => {
         const author = m.userId ? people.get(m.userId) : null;
         const external = !author ? (m.externalAuthor as {name?: string; avatarUrl?: string | null} | null) : null;
-        const text = texts[i].replace(MENTION_RE, (_, id: string) => {
+        const text = channelMentionsToText(texts[i].replace(MENTION_RE, (_, id: string) => {
             const u = people.get(id);
             return `@${u?.displayUsername || u?.name || "membre"}`;
-        }).trim();
+        })).trim();
         return {
             id: m.id, at: m.createdAt,
             author: author?.displayUsername || author?.name || external?.name || "Membre",

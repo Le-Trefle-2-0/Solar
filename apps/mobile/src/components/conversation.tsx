@@ -163,8 +163,11 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
     if (!socket) return;
     const listen = () => socket.emit('listen', { id: channelId }, () => undefined);
     listen();
-    const onMessage = (m: Message) => {
-      if (m?.channel?.id !== channelId) return;
+    const onMessage = (incoming: Message) => {
+      if (incoming?.channel?.id !== channelId) return;
+      // Older relays named a live message's author as username only (the API says name)
+      const raw = incoming.author as (Message['author'] & { username?: string }) | null;
+      const m: Message = raw && !raw.name && raw.username ? { ...incoming, author: { ...raw, name: raw.username } } : incoming;
       setMessages(prev => (prev.some(p => p.id === m.id) ? prev : [...prev, m]));
       if (m.author?.id !== me?.id) setTyping(null);
     };
