@@ -1315,8 +1315,13 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
 
                 {
-                    // Permanence chat (status 0): only its voice channel. Other channels: the écoute toolbar.
-                    status === 0 ? (channelID !== "1" && !isDirect && !isVolunteers && (
+                    // Permanence chat (status 0): only its voice channel; the volunteers' chat has
+                    // one too. Other channels: the écoute toolbar.
+                    status === 0 ? (isVolunteers ? (
+                        <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
+                            <PermanenceVoiceControls channelId={channelID} label="Vocal du chat bénévoles"/>
+                        </div>
+                    ) : channelID !== "1" && !isDirect && (
                         <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
                             <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
                             <PermanencePresence/>

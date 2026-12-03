@@ -3,13 +3,14 @@ import {prisma} from '../../prisma.js';
 import {isInternal} from '../../lib/internalAuth.js';
 import {getActor} from '../../lib/permissions.js';
 import {hasPermission} from '../../lib/roleAssignment.js';
-import {getChannelAccess, isPermanenceChannel} from '../../lib/channelAccess.js';
+import {getChannelAccess, isPermanenceChannel, VOLUNTEERS_CHANNEL_ID} from '../../lib/channelAccess.js';
 import {verifyVoiceToken} from '../../lib/voiceToken.js';
 import {isSessionActive} from '../../lib/sessions.js';
 
 /**
  * Who may join a voice room (asked by the voice service, Bearer INTERNAL_API_SECRET):
- * - permanence room: every signed-in member, like the permanence's text channel;
+ * - permanence room: every signed-in member, like the permanence's text channel; the
+ *   volunteers' chat ("Chat bénévoles") has one too, open the same way;
  * - ticket room (one to one): the volunteer handling the ticket (tickets.launch_voice and
  *   write access) and the visitor holding a voice token for it, only while the ticket is a
  *   voice ticket in progress. Supervisors see the call's state, they do not join it.
@@ -67,7 +68,10 @@ export async function authorizeVoice(deps: InternalVoiceDeps, body: unknown): Pr
         const name = user.displayUsername || user.name;
 
         if (type === 'permanence') {
-            if (!(await deps.isPermanenceChannel(channelId))) return {allowed: false, reason: 'not_a_permanence'};
+            // The volunteers' chat has the same open voice channel as a permanence
+            if (channelId !== VOLUNTEERS_CHANNEL_ID && !(await deps.isPermanenceChannel(channelId))) {
+                return {allowed: false, reason: 'not_a_permanence'};
+            }
             return {allowed: true, role: 'volunteer', userId: user.id, name};
         }
 
