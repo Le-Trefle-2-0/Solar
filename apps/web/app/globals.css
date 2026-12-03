@@ -54,6 +54,11 @@ html, body {
     --foreground: #202020;
 }
 
+/* Very wide screens (21:9, 4K): after 2xl, so its classes win over 2xl ones */
+@theme {
+    --breakpoint-3xl: 150rem;
+}
+
 @theme inline {
     --color-background: var(--background);
     --color-foreground: var(--foreground);

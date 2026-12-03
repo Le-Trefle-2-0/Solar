@@ -1,6 +1,7 @@
 'use client';
 
 import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useSearchParams} from 'next/navigation';
 import {
     addDays,
     addMonths,
@@ -76,7 +77,13 @@ export function PlanningView() {
     const {data: session} = useSession();
     const {can} = usePermissions();
     const [view, setView] = useState<View>('week');
-    const [anchor, setAnchor] = useState(() => new Date());
+    // ?date=YYYY-MM-DD (links from the home page): opens that day's week
+    const searchParams = useSearchParams();
+    const [anchor, setAnchor] = useState(() => {
+        const asked = searchParams.get("date");
+        const date = asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? new Date(`${asked}T12:00:00`) : null;
+        return date && !Number.isNaN(date.getTime()) ? date : new Date();
+    });
     /** The events of a period, with the query they answer: another period shows "loading" until it arrives. */
     const [loaded, setLoaded] = useState<{ query: string; events: EventData[] } | null>(null);
     const [requests, setRequests] = useState<PlanningRequest[]>([]);

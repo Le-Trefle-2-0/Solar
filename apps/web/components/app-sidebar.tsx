@@ -217,7 +217,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             icon: CalendarDays,
         },
         {
-            name: "En direct",
+            name: "Suivi de permanence",
             url: "/app/live",
             icon: Gauge,
             permission: "tickets.attribute",

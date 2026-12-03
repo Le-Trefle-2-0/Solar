@@ -102,7 +102,7 @@ export function Dashboard() {
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[styles.content, twoColumns ? styles.wide : readable]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}>
-      <Stack.Screen options={{ title: 'En direct' }} />
+      <Stack.Screen options={{ title: 'Suivi de permanence' }} />
 
       {!permanence ? (
         <EmptyState title="Aucune permanence en cours" message="Le tableau de bord se remplit pendant les permanences." />

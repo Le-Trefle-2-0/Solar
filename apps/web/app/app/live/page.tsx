@@ -7,7 +7,7 @@ import {constructMetadata} from "@/lib/metadata";
 import {LiveView} from "./view";
 
 export const metadata = constructMetadata({
-    title: "En direct",
+    title: "Suivi de permanence",
     noIndex: true,
 });
 
@@ -22,7 +22,7 @@ export default async function LivePage() {
     if (!access || !can(access.permissions, 'tickets.attribute')) redirect("/app");
 
     return (
-        <Page title="En direct" description="La permanence en cours : qui attend, depuis combien de temps, et qui peut répondre.">
+        <Page title="Suivi de permanence" description="La permanence en cours : qui attend, depuis combien de temps, et qui peut répondre.">
             <LiveView mayStats={can(access.permissions, 'management.view_stats')}/>
         </Page>
     );
