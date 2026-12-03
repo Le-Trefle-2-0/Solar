@@ -23,6 +23,7 @@ import {format} from "date-fns";
 import {slotHours} from "@/lib/planning";
 import {TicketInfoDialog} from "@/components/ticket-info-dialog";
 import {PermanencePresence} from "@/components/permanence-presence";
+import {PurgeChannelButton} from "@/components/purge-channel-button";
 import {ObservationBar, SpectatePanel, useSpectate} from "@/components/spectate-panel";
 import {z, ZodError} from "zod";
 import {toast} from "sonner";
@@ -724,6 +725,13 @@ export function Chat(props: { channelID: string, statusID: number }) {
             setChat(prev => prev.filter(m => m.id !== data.messageID));
         };
 
+        // Every message deleted at once by a manager (#330): what was written since stays
+        const onChannelPurged = (data: { channelId: string; upTo: number }) => {
+            if (data.channelId !== channelID) return;
+            setChat(prev => prev.filter(m => m.id === undefined || m.id > data.upTo));
+            toast.info("Les messages de ce salon ont été supprimés par un·e responsable.");
+        };
+
         // Discord écoutes: the bot could not deliver a message to the user (#298)
         const onMessageUndelivered = (data: { id: number }) => {
             setChat(prev => prev.map(m => m.id === data.id ? {...m, undelivered: true} : m));
@@ -743,6 +751,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
         socket.on('ticketStatusUpdate', onStatusUpdate);
         socket.on('reactionRemove', onReactionRemove);
         socket.on('messageDelete', onMessageDelete);
+        socket.on('channelPurged', onChannelPurged);
         socket.on('messageUndelivered', onMessageUndelivered);
 
         return () => {
@@ -760,6 +769,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
             socket.off('reactionRemove', onReactionRemove);
             socket.off('typingIndicator', onTyping);
             socket.off('messageDelete', onMessageDelete);
+            socket.off('channelPurged', onChannelPurged);
             socket.off('messageUndelivered', onMessageUndelivered);
             socket.off('messageEdit', onMessageEdit);
             socket.off('ticketStatusUpdate', onStatusUpdate);
@@ -1316,16 +1326,23 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
                 {
                     // Permanence chat (status 0): only its voice channel; the volunteers' chat has
-                    // one too. Other channels: the écoute toolbar.
+                    // one too. Other channels: the écoute toolbar. Every open channel: emptying it,
+                    // for those allowed (#330)
                     status === 0 ? (isVolunteers ? (
                         <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
                             <PermanenceVoiceControls channelId={channelID} label="Vocal du chat bénévoles"/>
+                            <PurgeChannelButton channelId={channelID}/>
                         </div>
-                    ) : channelID !== "1" && !isDirect && (
+                    ) : channelID === "1" ? (
+                        <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
+                            <PurgeChannelButton channelId={channelID}/>
+                        </div>
+                    ) : !isDirect && (
                         <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
                             <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
                             <PermanencePresence/>
                             <PermanenceVoiceControls channelId={channelID}/>
+                            <PurgeChannelButton channelId={channelID}/>
                         </div>
                     )) : observation ? (
                         <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">

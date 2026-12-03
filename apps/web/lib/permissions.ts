@@ -175,6 +175,12 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
         description: 'Configuration des messages automatiques et d\'accueil',
         category: 'Communication'
     },
+    'messages.purge_channel': {
+        id: 'messages.purge_channel',
+        label: 'Vider un salon de discussion',
+        description: "Supprimer d'un coup tous les messages d'un salon ouvert à tous (chat bénévoles, salon d'une permanence). Jamais une écoute ni un message privé.",
+        category: 'Communication'
+    },
     'newsletters.manage': {
         id: 'newsletters.manage',
         label: 'Gérer les newsletters',
