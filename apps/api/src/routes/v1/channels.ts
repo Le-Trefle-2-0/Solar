@@ -10,11 +10,6 @@ import {canReadChannel, describeChannel, findTicketAccess, isPermanenceChannel, 
 import {channelMembers} from '../../lib/channelMembers.js';
 import {findDirectParticipants, isDirectChannel, otherParticipant} from '../../lib/directMessages.js';
 
-async function canReadTicketsAll(userId: string): Promise<boolean> {
-    const perms = await getUserPermissions(userId);
-    return hasPermission(perms, 'tickets.read_all');
-}
-
 export interface ChannelsRouteDeps {
     authenticate: (req: any) => Promise<string | null | undefined>;
     getPermissions: (userId: string) => Promise<string[]>;
@@ -32,7 +27,7 @@ const defaultDeps: ChannelsRouteDeps = {
 };
 
 export async function registerChannelsRoutes(app: FastifyInstance, deps: ChannelsRouteDeps = defaultDeps) {
-    // Shared channel rule (info, read markers): open channels, tickets.read_all, or assigned
+    // Shared channel rule (info, read markers): open channels, or the people of the écoute (#333)
     const canRead = async (userId: string, channelId: string) => canReadChannel({
         channelId,
         userId,
@@ -51,7 +46,6 @@ export async function registerChannelsRoutes(app: FastifyInstance, deps: Channel
             if (!userId) return reply.status(401).send('unauthorized');
 
             const channels = await prisma.channel.findMany();
-            const canReadAll = await canReadTicketsAll(userId);
 
             const accessed: any[] = [];
             for (const channel of channels) {
@@ -66,9 +60,8 @@ export async function registerChannelsRoutes(app: FastifyInstance, deps: Channel
                 if (!ticket) continue;
                 // In original code: if status.id !== 4 (magic constant). We keep same behavior.
                 if (ticket.status && (ticket.status as any).id !== 4) {
-                    if (canReadAll) accessed.push(channel);
-                    // Assigned, or observing it read-only (volunteers in training)
-                    else if (await canRead(userId, channel.id)) accessed.push(channel);
+                    // Its volunteer, the active managers, or observing it read-only (#333)
+                    if (await canRead(userId, channel.id)) accessed.push(channel);
                 }
             }
             return reply.send({success: true, accessedChannels: accessed});
@@ -81,8 +74,7 @@ export async function registerChannelsRoutes(app: FastifyInstance, deps: Channel
     });
 
     // GET /v1/channel/:id – channel info
-    // Public channel '1' is open to any signed-in user; others require tickets.read_all
-    // or being assigned to the channel's ticket.
+    // Open channels for any signed-in member; an écoute for its people only (#333).
     app.get('/v1/channel/:id', async (req, reply) => {
         const userId = await deps.authenticate(req);
         if (!userId) return reply.status(401).send('unauthorized');

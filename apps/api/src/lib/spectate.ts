@@ -1,10 +1,11 @@
 import {hasPermission} from './roleAssignment.js';
 
 /**
- * Observing an écoute: a volunteer in training (tickets.spectate) asks from the permanence's
- * channel; a manager (tickets.attribute) approves by choosing an écoute in progress, which the
- * trainee then reads, never writes, until it ends; or refuses. Both are written in the écoute's
- * transcript as team notes.
+ * Watch mode (#335): a volunteer in training (tickets.spectate) asks from the permanence's
+ * channel; the active manager approves once, and the trainee then reads, never writes, every
+ * open écoute of the permanence, until they stop or the permanence ends; or refuses. The
+ * permanence's chat says so, not the écoutes, so as not to disturb the volunteers listening.
+ * (Older approvals were made for one écoute: they last until it ends.)
  */
 
 export type SpectateStatus = 'pending' | 'approved' | 'refused' | 'ended';
@@ -17,10 +18,14 @@ export type SpectateRow = {
     ticket: {id: number; channelId: string | null; statusName: string} | null;
 };
 
-/** Still going on: waiting for a manager, or approved on an écoute still in progress. */
-export function isOpenRequest(r: Pick<SpectateRow, 'status' | 'ticket'>): boolean {
-    if (r.status === 'pending') return true;
-    return r.status === 'approved' && r.ticket?.statusName === 'started';
+/**
+ * Still going on: waiting for a manager, or approved, during the permanence it was made in
+ * (`currentEventId`, the permanence on now). An older approval for one écoute lasts while it is open.
+ */
+export function isOpenRequest(r: Pick<SpectateRow, 'status' | 'ticket' | 'eventId'>, currentEventId: string | null): boolean {
+    if (r.status !== 'pending' && r.status !== 'approved') return false;
+    if (r.status === 'approved' && r.ticket) return r.ticket.statusName === 'started' || r.ticket.statusName === 'waiting';
+    return r.eventId === currentEventId;
 }
 
 export type RequestRefusal = 'forbidden' | 'no_permanence' | 'wrong_channel' | 'already_requested';

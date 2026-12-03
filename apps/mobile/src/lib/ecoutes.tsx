@@ -24,6 +24,11 @@ interface EcoutesContextValue {
   reports: Ticket[];
   /** My écoutes in progress with a message I have not read (also counted on the app's icon). */
   unread: Set<string>;
+  /**
+   * The active manager of the permanence (#334): assigns, reads and steps into every écoute.
+   * A manager who came as a listener is a listener. (An older server: whoever may assign.)
+   */
+  manager: boolean;
 }
 
 const EcoutesContext = createContext<EcoutesContextValue | null>(null);
@@ -44,7 +49,7 @@ async function fetchSnapshot(): Promise<Snapshot> {
 
 /** The écoutes and the permanence in progress, kept current by the realtime service. */
 export function EcoutesProvider({ children }: { children: ReactNode }) {
-  const { me } = useSession();
+  const { me, can } = useSession();
   const { socket } = useSocket();
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [presence, setPresence] = useState<Presence | null>(null);
@@ -105,7 +110,8 @@ export function EcoutesProvider({ children }: { children: ReactNode }) {
       void refresh();
       refreshUnread();
     };
-    const events = ['connect', 'updateRequest', 'ticketStatusUpdate', 'ticketClosed', 'presenceUpdate', 'ticketVoice'];
+    // permissionsUpdate: someone took or handed over the manager's role
+    const events = ['connect', 'updateRequest', 'ticketStatusUpdate', 'ticketClosed', 'presenceUpdate', 'ticketVoice', 'permissionsUpdate'];
     for (const e of events) socket.on(e, onChange);
     // A message, or a conversation read (here or on the website): only the unread ones change
     socket.on('message', refreshUnread);
@@ -133,8 +139,9 @@ export function EcoutesProvider({ children }: { children: ReactNode }) {
       others: tickets.filter(t => t.statusName === 'started' && t.assignedUserId !== myId).sort(newestFirst),
       reports: tickets.filter(t => t.statusName === 'closed' && t.assignedUserId === myId).sort(newestFirst),
       unread,
+      manager: can('tickets.attribute') && (presence?.me.manager ?? !!presence?.team),
     };
-  }, [tickets, presence, loading, error, refresh, me?.id, unread]);
+  }, [tickets, presence, loading, error, refresh, me?.id, unread, can]);
 
   return <EcoutesContext.Provider value={value}>{children}</EcoutesContext.Provider>;
 }

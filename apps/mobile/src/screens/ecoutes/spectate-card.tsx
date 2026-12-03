@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActionSheetIOS, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton, TextButton } from '@/components/button';
 import { colors, SOLAR_GREEN } from '@/constants/colors';
@@ -20,26 +20,26 @@ interface SpectateRequest {
 interface SpectateState {
   permanence: { id: string; channelId: string } | null;
   me: { canRequest: boolean; request: SpectateRequest | null };
+  /** For the active managers: the requests, and how many écoutes are open */
   manage: {
     requests: SpectateRequest[];
-    tickets: { id: number; reference: string; channelId: string; volunteer: string; observers: number }[];
+    openTickets?: number;
   } | null;
 }
 
 const ERRORS: Record<string, string> = {
   no_permanence: "Aucune permanence n'est en cours.",
   already_requested: 'Vous avez déjà une demande en cours.',
-  ticket_not_ongoing: "Cette écoute n'est plus en cours.",
-  own_ticket: 'Cette personne suit déjà cette écoute.',
   not_allowed: "Cette personne n'a plus le droit d'observer.",
   not_pending: 'Cette demande a déjà été traitée.',
 };
 const why = (e: unknown) => (e instanceof ApiError && e.code && ERRORS[e.code]) || 'Réessayez dans un instant.';
 
 /**
- * Observing an écoute, for volunteers in training: they ask during a permanence, a manager picks
- * the écoute (its volunteer and the person are not asked), and they follow it read-only. Managers
- * see the requests and the observations in progress here.
+ * Watch mode, for volunteers in training (#335): they ask during a permanence, the active manager
+ * approves once, and they follow every open écoute of the permanence read-only (in the list of
+ * écoutes) until they stop or it ends. The permanence's chat says so, not the écoutes. The active
+ * managers see the requests and the trainees observing here.
  */
 export function SpectateCard() {
   const router = useRouter();
@@ -70,28 +70,10 @@ export function SpectateCard() {
   if (!me.canRequest && !manage) return null;
   if (!me.canRequest && pending.length === 0 && observing.length === 0) return null;
 
-  const approve = (r: SpectateRequest) => {
-    const tickets = manage?.tickets ?? [];
-    if (!tickets.length) {
-      Alert.alert('Aucune écoute en cours', 'Une écoute doit être en cours avec un·e bénévole pour être observée.');
-      return;
-    }
-    const decide = (i: number) => void run(
-      () => api(`/v1/permanence/spectate/${encodeURIComponent(r.id)}/approve`, { body: { ticketId: tickets[i].id } }),
-      'Demande non acceptée',
-    );
-    const labels = tickets.map(t => `Écoute n°${t.reference} · ${t.volunteer}${t.observers ? ` (${t.observers} observe)` : ''}`);
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-        { title: `Quelle écoute ${r.user.name} observe ?`, options: [...labels, 'Annuler'], cancelButtonIndex: labels.length },
-        i => {
-          if (i < labels.length) decide(i);
-        },
-      );
-    } else {
-      Alert.alert('Quelle écoute ?', undefined, [...labels.slice(0, 3).map((l, i) => ({ text: l, onPress: () => decide(i) })), { text: 'Annuler', style: 'cancel' as const }]);
-    }
-  };
+  const approve = (r: SpectateRequest) => void run(
+    () => api(`/v1/permanence/spectate/${encodeURIComponent(r.id)}/approve`, { body: {} }),
+    'Demande non acceptée',
+  );
 
   const end = (r: SpectateRequest, failure: string) =>
     run(() => api(`/v1/permanence/spectate/${encodeURIComponent(r.id)}/end`, { body: {} }), failure);
@@ -101,7 +83,13 @@ export function SpectateCard() {
       <Text style={styles.eyebrow}>Observation d’écoutes</Text>
 
       {me.canRequest && (
-        mine?.status === 'approved' && mine.ticket ? (
+        mine?.status === 'approved' && !mine.ticket ? (
+          <View style={styles.block}>
+            <Text style={styles.observeText}>Vous observez les écoutes</Text>
+            <Text style={styles.text}>Les écoutes ouvertes de la permanence sont dans la liste, en lecture seule.</Text>
+            <TextButton title="Arrêter d’observer" onPress={() => void end(mine, 'Impossible d’arrêter')} destructive />
+          </View>
+        ) : mine?.status === 'approved' && mine.ticket ? (
           <View style={styles.block}>
             <Pressable
               onPress={() => router.push({ pathname: '/ecoute/[channelId]', params: { channelId: mine.ticket!.channelId } })}
@@ -114,12 +102,12 @@ export function SpectateCard() {
           </View>
         ) : mine?.status === 'pending' ? (
           <View style={styles.block}>
-            <Text style={styles.text}>Demande envoyée : un·e responsable choisit l’écoute que vous observerez.</Text>
+            <Text style={styles.text}>Demande envoyée au responsable de la permanence.</Text>
             <TextButton title="Annuler ma demande" onPress={() => void end(mine, 'Impossible d’annuler')} destructive />
           </View>
         ) : (
           <View style={styles.block}>
-            <Text style={styles.text}>En formation, vous pouvez suivre une écoute en cours, en lecture seule.</Text>
+            <Text style={styles.text}>En formation, vous pouvez suivre les écoutes ouvertes de la permanence, en lecture seule.</Text>
             <PrimaryButton
               title="Demander à observer"
               onPress={() => void run(
@@ -136,14 +124,16 @@ export function SpectateCard() {
           <Text style={styles.name} numberOfLines={1}>{r.user.name} demande à observer</Text>
           <TextButton title="Refuser" onPress={() => void run(() => api(`/v1/permanence/spectate/${encodeURIComponent(r.id)}/refuse`, { body: {} }), 'Demande non refusée')} destructive />
           <Pressable onPress={() => approve(r)} accessibilityRole="button" hitSlop={8}>
-            <Text style={styles.accept}>Choisir l’écoute</Text>
+            <Text style={styles.accept}>Accepter</Text>
           </Pressable>
         </View>
       ))}
 
       {observing.map(r => (
         <View key={r.id} style={styles.row}>
-          <Text style={styles.name} numberOfLines={1}>{r.user.name} observe l’écoute n°{r.ticket?.reference ?? '?'}</Text>
+          <Text style={styles.name} numberOfLines={1}>
+            {r.ticket ? `${r.user.name} observe l’écoute n°${r.ticket.reference}` : `${r.user.name} observe les écoutes`}
+          </Text>
           <TextButton title="Arrêter" onPress={() => void end(r, 'Impossible d’arrêter')} destructive />
         </View>
       ))}

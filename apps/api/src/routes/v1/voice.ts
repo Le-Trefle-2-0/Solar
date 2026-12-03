@@ -9,6 +9,7 @@ import {limitPerMinute} from '../../lib/rateLimit.js';
 import {issueVoiceToken, verifyVoiceToken, type VoiceToken, voiceLink} from '../../lib/voiceToken.js';
 import {APP_URL} from '../../env.js';
 import {endVoiceCall} from '../../lib/voiceControl.js';
+import {isActiveManager} from '../../lib/activeManagers.js';
 
 /**
  * Voice tickets. A ticket is text by default; the volunteer handling it can switch it to voice.
@@ -35,6 +36,8 @@ export interface VoiceRouteDeps {
     /** State of every room, from the voice service. */
     fetchRooms: () => Promise<VoiceRoomState[]>;
     findAssignedChannelIds: (userId: string) => Promise<string[]>;
+    /** lib/activeManagers.ts */
+    isActiveManager?: (userId: string, permissions: string[]) => Promise<boolean>;
 }
 
 export type VoiceRoomState =
@@ -50,7 +53,8 @@ const defaultDeps: VoiceRouteDeps = {
         select: {id: true, channelId: true, statusName: true, voice: true, source: true, discordUserID: true, assignedUserId: true},
     }),
     setVoice: async (ticketId) => {
-        await prisma.ticket.update({where: {id: ticketId}, data: {voice: true, updatedAt: new Date()}});
+        // When the call starts: shown as its duration (#336)
+        await prisma.ticket.update({where: {id: ticketId}, data: {voice: true, voiceStartedAt: new Date(), updatedAt: new Date()}});
     },
     endVoice: endVoiceCall,
     readWidgetSession: (cookies) => verifyWidgetSession(cookies),
@@ -138,7 +142,7 @@ export async function registerVoiceRoutes(app: FastifyInstance, deps: VoiceRoute
     });
 
     // Who is in which voice room: permanence rooms for every member; the state of ticket calls
-    // for supervisors (tickets.read_all) and for the volunteer assigned to the ticket.
+    // for the active managers (#333) and for the volunteer assigned to the ticket.
     app.get('/v1/voice/status', async (req, reply) => {
         const userId = await deps.authenticate(req);
         if (!userId) return reply.status(401).send('unauthorized');
@@ -149,7 +153,7 @@ export async function registerVoiceRoutes(app: FastifyInstance, deps: VoiceRoute
             return reply.send({available: false, rooms: []});
         }
         const perms = await deps.getPermissions(userId);
-        const readAll = hasPermission(perms, 'tickets.read_all');
+        const readAll = await (deps.isActiveManager ?? isActiveManager)(userId, perms);
         // Assigned écoutes need the listening permission too (#249)
         const assigned = readAll ? null : new Set(hasPermission(perms, 'tickets.send_message') ? await deps.findAssignedChannelIds(userId) : []);
         return reply.send({

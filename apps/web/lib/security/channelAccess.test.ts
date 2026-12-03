@@ -19,14 +19,26 @@ test('write: not assigned and no send_message_all is refused', () => {
     assert.equal(canWriteChannel({...base, permissions: ['tickets.send_message', 'tickets.read_all']}), false);
 });
 
-test('write: tickets.send_message_all and admin.sudo write anywhere', () => {
-    assert.equal(canWriteChannel({...base, permissions: ['tickets.send_message_all']}), true);
-    assert.equal(canWriteChannel({...base, permissions: ['admin.sudo']}), true);
+test('write (#333): an active manager writing in every écoute; a role alone, admin.sudo included, does not', () => {
+    const manager = ['tickets.attribute', 'tickets.send_message_all'];
+    assert.equal(canWriteChannel({...base, permissions: ['tickets.send_message_all']}), false);
+    assert.equal(canWriteChannel({...base, permissions: ['admin.sudo']}), false);
+    assert.equal(canWriteChannel({...base, permissions: manager, managerIds: ['someone-else']}), false);
+    assert.equal(canWriteChannel({...base, permissions: manager, managerIds: ['u1']}), true);
+    // The bot account carries the Discord écoutes
+    assert.equal(canWriteChannel({...base, userId: 'bot_1', permissions: ['tickets.read_all', 'tickets.send_message_all']}), true);
 });
 
-test('read: public channel, read_all or assigned', () => {
+test('read (#333): an écoute for its volunteer, the active managers and the trainees observing', () => {
+    assert.equal(canReadChannel({...base, permissions: ['tickets.read_all']}), false);
+    assert.equal(canReadChannel({...base, permissions: ['admin.sudo']}), false);
+    assert.equal(canReadChannel({...base, permissions: ['tickets.attribute'], managerIds: ['u1']}), true);
+    assert.equal(canReadChannel({...base, permissions: ['tickets.spectate'], spectatorIds: ['u1']}), true);
+    assert.equal(canWriteChannel({...base, permissions: ['tickets.spectate'], spectatorIds: ['u1']}), false);
+});
+
+test('read: public channel or assigned', () => {
     assert.equal(canReadChannel({...base, channelId: '1'}), true);
-    assert.equal(canReadChannel({...base, permissions: ['tickets.read_all']}), true);
     assert.equal(canReadChannel({...base, assignedUserId: 'u1', permissions: ['tickets.send_message']}), true);
     // Assigned, but the role no longer allows listening (#249)
     assert.equal(canReadChannel({...base, assignedUserId: 'u1'}), false);

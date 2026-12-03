@@ -46,18 +46,23 @@ export interface Message {
 /** The permanence in progress and my presence in it (GET /v1/permanence/presence). */
 export interface Presence {
   permanence: { id: string; title: string; channelId: string; start: string; end: string } | null;
-  me: { present: boolean; canJoin: boolean; registered: boolean };
-  /** For those who may assign écoutes. */
+  /** manager: the active manager of the permanence (#334); canManage: may take the role (absent from an older server) */
+  me: { present: boolean; canJoin: boolean; registered: boolean; manager?: boolean; canManage?: boolean };
+  /** Who runs the permanence, shown to everyone (absent from an older server) */
+  managers?: { id: string; name: string; image: string | null }[];
+  /** For the active managers. */
   team: {
     present: {
       id: string;
       name: string;
       status: 'available' | 'in_ticket';
       ticket: { channelId: string; reference: string } | null;
+      manager?: boolean;
+      canManage?: boolean;
     }[];
     expected: { id: string; name: string }[];
   } | null;
-  /** For those who may assign écoutes: the reinforcement calls of this permanence (absent from an older server) */
+  /** For the active managers: the reinforcement calls of this permanence (absent from an older server) */
   reinforcement?: { count: number; lastAt: string | null } | null;
 }
 

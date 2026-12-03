@@ -26,7 +26,7 @@ export default async function HistoryPage() {
     }
 
     return (
-        <Page title="Historique des écoutes" description="Consultez les échanges passés et les statistiques">
+        <Page title="Historique des écoutes" description="Les écoutes passées et leurs transmissions">
             <HistoryTable/>
         </Page>
     )

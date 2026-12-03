@@ -345,8 +345,11 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
     useEffect(() => {
         if (!socket) return;
         socket.on('updateRequest', loadTickets);
+        // Taking or handing over the manager's role, watch mode: the écoutes one sees change (#334, #335)
+        socket.on('permissionsUpdate', loadTickets);
         return () => {
             socket.off('updateRequest', loadTickets);
+            socket.off('permissionsUpdate', loadTickets);
         };
     }, [socket, loadTickets]);
 

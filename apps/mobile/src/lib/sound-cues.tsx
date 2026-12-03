@@ -35,7 +35,7 @@ type TicketOpenedEvent = { ticketId?: number; channelId?: string };
 export function SoundCues() {
   const { me, can } = useSession();
   const { socket } = useSocket();
-  const { mine, waiting, presence } = useEcoutes();
+  const { mine, waiting, presence, manager } = useEcoutes();
   // An écoute assigned to me: one that was not mine in the previous list (the first is the start)
   const assigned = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -49,7 +49,8 @@ export function SoundCues() {
     mineIds.current = new Set(mine.map(t => t.channelId).filter((id): id is string => !!id));
   }, [mine]);
 
-  const mayAttribute = can('tickets.attribute');
+  // The active manager (#334); with none yet, those who may take the role, so one of them does
+  const mayAttribute = manager || (can('tickets.attribute') && !presence?.managers?.length);
   const onDuty = !!presence?.permanence && (presence.me.registered || presence.me.present);
   const onDutyRef = useRef(onDuty);
   useEffect(() => {

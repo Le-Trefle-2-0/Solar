@@ -1,7 +1,8 @@
 import {redirect} from "next/navigation";
 import {Chat} from "@/components/chat";
 import prisma from "@/lib/prisma";
-import {can, getAccess} from "@/lib/userPermissions";
+import {getAccess} from "@/lib/userPermissions";
+import {mayReadTicket, ticketPeople} from "@/lib/security/ticketPeople";
 
 import {constructMetadata} from "@/lib/metadata";
 import {Page} from "@/components/ui";
@@ -12,9 +13,9 @@ export const metadata = constructMetadata({
 });
 
 /**
- * Only for those who may read the écoute (same rule as the API's channel access, #270): those
- * who read every écoute, its volunteer, and a trainee a manager allowed to observe it. Anyone
- * else learns nothing, not even that it exists.
+ * Only for those who may read the écoute (same rule as the API's channel access, #270, #333): its
+ * volunteer, the active managers of the permanence, and the trainees in watch mode. Anyone else
+ * learns nothing, not even that it exists.
  */
 export default async function TicketChat({
                                              params
@@ -35,11 +36,8 @@ export default async function TicketChat({
             spectators: {where: {userId: access.userId, status: "approved"}, select: {id: true}},
         },
     });
-    const allowed = !!ticket && (
-        can(access.permissions, "tickets.read_all")
-        || (ticket.assignedUserId === access.userId && can(access.permissions, "tickets.send_message"))
-        || (ticket.statusName === "started" && ticket.spectators.length > 0 && can(access.permissions, "tickets.spectate"))
-    );
+    const allowed = !!ticket
+        && mayReadTicket(access, {...ticket, approvedSpectator: ticket.spectators.length > 0}, await ticketPeople());
     if (!ticket || !allowed) redirect("/app");
 
     return (

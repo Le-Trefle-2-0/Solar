@@ -12,7 +12,7 @@ const openTicket = {
     id: 42, channelId: 'chan42', source: 'discord', statusName: 'started', discordUserID: DISCORD_USER, assignedUserId: 'vol',
 };
 
-function build(opts: {as?: string; perms?: string[]; ticket?: typeof openTicket} = {}) {
+function build(opts: {as?: string; perms?: string[]; ticket?: typeof openTicket; managers?: string[]} = {}) {
     const notes: {content: string; userId: string}[] = [];
     const notified: {room: string; event: string; data: any}[] = [];
     const hashes: string[] = [];
@@ -32,6 +32,8 @@ function build(opts: {as?: string; perms?: string[]; ticket?: typeof openTicket}
             return {id: 99, createdAt: new Date(5)};
         },
         notify: async (room, event, data) => void notified.push({room, event, data}),
+        // The active managers of the permanence (#334)
+        managerIds: async () => opts.managers ?? ['ref', 'resp'],
     };
     const app = Fastify();
     registerTicketInfoRoutes(app, deps);
@@ -66,6 +68,9 @@ test('info: ineligible volunteers for those who assign écoutes; other écoutes 
 
     // Assigned to someone else, or unknown: same refusal
     assert.equal((await build({as: 'other'}).app.inject('/v1/tickets/chan42/info')).statusCode, 403);
+    // #333: a manager who is not active today, or a board member, is refused
+    assert.equal((await build({as: 'ref', perms: ['tickets.read_all', 'tickets.attribute'], managers: ['resp']}).app.inject('/v1/tickets/chan42/info')).statusCode, 403);
+    assert.equal((await build({as: 'board', perms: ['admin.sudo']}).app.inject('/v1/tickets/chan42/info')).statusCode, 403);
     assert.equal((await build().app.inject('/v1/tickets/nope/info')).statusCode, 403);
 });
 
@@ -75,7 +80,7 @@ test('reveal: managers only, with a reason written as a team note in the transcr
 
     assert.equal((await reveal(build(), 'Mise en danger imminente')).statusCode, 403);
 
-    const manager = build({as: 'resp', perms: ['tickets.read_all', 'tickets.reveal_identity']});
+    const manager = build({as: 'resp', perms: ['tickets.attribute', 'tickets.reveal_identity']});
     assert.equal((await reveal(manager, 'urgent')).statusCode, 400);
     const res = await reveal(manager, 'Mise en danger imminente, appel du 15');
     assert.equal(res.statusCode, 200);
@@ -88,7 +93,7 @@ test('reveal: managers only, with a reason written as a team note in the transcr
 });
 
 test('reveal: impossible once closed (the id is hashed) or for a website écoute', async () => {
-    const perms = ['tickets.read_all', 'tickets.reveal_identity'];
+    const perms = ['tickets.attribute', 'tickets.reveal_identity'];
     const closed = build({as: 'resp', perms, ticket: {...openTicket, statusName: 'closed', discordUserID: pseudonymize(DISCORD_USER)}});
     const web = build({as: 'resp', perms, ticket: {...openTicket, source: 'web', discordUserID: 'web:1b2c'}});
     for (const b of [closed, web]) {

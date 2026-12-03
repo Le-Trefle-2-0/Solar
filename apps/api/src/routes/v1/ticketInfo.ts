@@ -4,6 +4,7 @@ import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
 import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {canAccessTicket} from '../../lib/channelAccess.js';
+import {activeManagerIds} from '../../lib/activeManagers.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {anonymityNumber, requesterHash, revealableDiscordId} from '../../lib/requester.js';
@@ -33,6 +34,8 @@ export interface TicketInfoDeps extends Pick<AvailableUsersDeps, 'findUsers' | '
     userName: (userId: string) => Promise<string | null>;
     saveInternalNote: (ticket: InfoTicket, userId: string, content: string) => Promise<{id: number; createdAt: Date}>;
     notify: (room: string, event: string, data: unknown) => Promise<void>;
+    /** Active managers of the permanence (lib/activeManagers.ts) */
+    managerIds?: () => Promise<string[]>;
 }
 
 const defaultDeps: TicketInfoDeps = {
@@ -77,29 +80,32 @@ export async function registerTicketInfoRoutes(app: FastifyInstance, deps: Ticke
         const ticket = typeof channelId === 'string' && channelId.length <= 64 ? await deps.findTicket(channelId) : null;
         const permissions = await deps.getPermissions(userId);
         // Same answer for "missing" and "not yours"
-        if (!ticket || !ticket.channelId || !canAccessTicket(permissions, ticket.assignedUserId, userId)) {
+        const managers = await (deps.managerIds ?? activeManagerIds)();
+        if (!ticket || !ticket.channelId || !canAccessTicket(permissions, ticket.assignedUserId, userId, managers)) {
             reply.status(403).send('forbidden');
             return null;
         }
-        return {userId, ticket, permissions};
+        return {userId, ticket, permissions, manager: managers.includes(userId) && hasPermission(permissions, 'tickets.attribute')};
     }
 
     app.get('/v1/tickets/:channelId/info', async (req, reply) => {
         const ctx = await load(req, reply);
         if (!ctx) return;
-        const {ticket, permissions} = ctx;
+        const {ticket, permissions, manager} = ctx;
         const hash = requesterHash(ticket.discordUserID);
         const vigilances = await deps.vigilancesOf(hash);
         return reply.send({
             source: ticket.source,
             anonymityNumber: anonymityNumber(hash),
             vigilances: vigilances.map(v => ({id: v.id, category: v.category, note: v.note, createdAt: v.createdAt.toISOString()})),
-            // Who may take this person in charge: for those who assign écoutes
-            ineligible: hasPermission(permissions, 'tickets.attribute') ? await ineligibleVolunteers(deps, ticket.discordUserID) : null,
+            // Who may take this person in charge: for the active managers, who assign écoutes
+            ineligible: manager ? await ineligibleVolunteers(deps, ticket.discordUserID) : null,
             reveal: {
                 available: revealableDiscordId(ticket) !== null,
                 allowed: hasPermission(permissions, 'tickets.reveal_identity'),
             },
+            // The écoute's page: a side bar for the active managers, the conversation alone for its volunteer (#331)
+            viewer: {manager},
         });
     });
 

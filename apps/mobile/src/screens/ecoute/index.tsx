@@ -35,30 +35,30 @@ export function Ecoute({ channelId, onClose }: { channelId: string; onClose?: ()
   useViewingChannel(channelId);
   const headerHeight = useHeaderHeight();
   const { me, can } = useSession();
-  const { byChannel, refresh } = useEcoutes();
+  const { byChannel, refresh, manager } = useEcoutes();
   const ticket = byChannel(channelId);
 
   const mineTicket = !!ticket && ticket.assignedUserId === me?.id;
-  // The server's rule: an open écoute (waiting or in progress), for those who may write in every
-  // écoute (a manager announcing the wait before it is assigned), or its volunteer
+  // The server's rule (#333): an open écoute (waiting or in progress), for the active manager whose
+  // role writes in every écoute (announcing the wait before it is assigned), or its volunteer
   const open = !!ticket && (ticket.statusName === 'waiting' || ticket.statusName === 'started');
-  const writable = open && (can('tickets.send_message_all') || (mineTicket && can('tickets.send_message')));
-  const mayAssign = can('tickets.attribute') && open;
+  const writable = open && ((manager && can('tickets.send_message_all')) || (mineTicket && can('tickets.send_message')));
+  const mayAssign = manager && open;
   const mayClose = mineTicket && ticket?.statusName === 'started' && can('tickets.close');
-  // Managers: an écoute nobody took in charge (the person left) is archived without a transmission
-  const mayArchive = ticket?.statusName === 'waiting' && !ticket.assignedUserId && can('tickets.attribute') && can('tickets.close');
-  // The transmission of an ended écoute: its volunteer, or those who may read every écoute
-  const mayReport = ticket?.statusName === 'closed' && can('tickets.transmission') && (mineTicket || can('tickets.read_all'));
+  // The active manager: an écoute nobody took in charge (the person left) is archived without a transmission
+  const mayArchive = ticket?.statusName === 'waiting' && !ticket.assignedUserId && manager && can('tickets.close');
+  // The transmission of an ended écoute: its volunteer, or the active manager
+  const mayReport = ticket?.statusName === 'closed' && can('tickets.transmission') && (mineTicket || manager);
   // The écoute's information (vigilances, anonymity number…): the server's canAccessTicket
-  const mayInfo = !!ticket && (can('tickets.read_all') || (mineTicket && can('tickets.send_message')));
+  const mayInfo = !!ticket && (manager || (mineTicket && can('tickets.send_message')));
 
   const openTransmission = () => router.push({ pathname: '/transmission/[channelId]', params: { channelId } });
 
-  // ---- Voice: the écoute's volunteer (or those who may write in every écoute) calls the person ----
+  // ---- Voice: the écoute's volunteer (or the active manager writing in every écoute) calls the person ----
   const voice = useCall();
   const room = { type: 'ticket' as const, channelId };
   const inCall = voice.isIn(room);
-  const mayCall = ticket?.statusName === 'started' && can('tickets.launch_voice') && (mineTicket || can('tickets.send_message_all'));
+  const mayCall = ticket?.statusName === 'started' && can('tickets.launch_voice') && (mineTicket || (manager && can('tickets.send_message_all')));
 
   const startCall = async () => {
     if (!ticket) return;
