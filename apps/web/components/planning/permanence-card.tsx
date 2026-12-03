@@ -2,7 +2,7 @@
 
 import {useState} from 'react';
 import {format} from 'date-fns';
-import {Check, LogOut, Trash2, X} from 'lucide-react';
+import {Ban, Check, LogOut, RotateCcw, Trash2, X} from 'lucide-react';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -13,6 +13,8 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
     Button,
+    Label,
+    Textarea,
 } from '@/components/ui';
 import {cn} from '@/lib/utils';
 import type {EventData, EventRoleSlot} from '@/lib/interface';
@@ -39,9 +41,11 @@ export type PlanningViewer = {
 type Confirm = {
     title: string;
     description: string;
+    /** Asks for an optional reason, passed to `run` (cancelling a permanence). */
+    reason?: boolean;
     action: string;
     destructive?: boolean;
-    run: () => void;
+    run: (reason: string) => void;
 };
 
 /** A small round icon button beside a name. */
@@ -81,10 +85,17 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
     onChanged: () => void;
 }) {
     const [confirm, setConfirm] = useState<Confirm | null>(null);
+    const [reason, setReason] = useState('');
     const {id: me, can} = viewer;
     const start = new Date(event.start);
     const end = new Date(event.end);
     const over = end.getTime() < now;
+    const cancelled = !!event.cancelledAt;
+    const registered = new Set(event.roleSlots.flatMap(s => (s.registrations ?? []).map(r => r.userId))).size;
+    /** Who hears of cancelling, restoring or deleting it. */
+    const told = registered === 0 ? '' : registered === 1
+        ? ' 1 bénévole inscrit·e sera prévenu·e.'
+        : ` ${registered} bénévoles inscrit·e·s seront prévenu·e·s.`;
     const afterDeadline = now > eventDeadline(event).getTime();
     const state = staffing(event);
     const busy = actions.busy;
@@ -95,7 +106,8 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
         const managesJoin = canActOnOthers(can, viewer.roles, slot.role, 'register');
         const loading = busy === slot.id;
 
-        if (over) return null;
+        // Cancelled: nobody joins it, managers may still remove people (#329)
+        if (over || cancelled) return null;
 
         let own: React.ReactNode = null;
         if (mine?.status === 'pending') {
@@ -212,16 +224,21 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
 
     return (
         // A container: its slots lay out from the card's own width (a narrow column of the week too)
-        <article className={cn("@container rounded-2xl border bg-card", over && "opacity-70")}
-                 aria-label={`${event.title}, ${format(start, 'HH:mm')} à ${format(end, 'HH:mm')}`}>
+        <article className={cn("@container rounded-2xl border bg-card", (over || cancelled) && "opacity-70",
+            cancelled && "border-dashed")}
+                 aria-label={`${event.title}, ${format(start, 'HH:mm')} à ${format(end, 'HH:mm')}${cancelled ? ', annulée' : ''}`}>
             <header className="flex items-center justify-between gap-2 border-b px-3 py-3 @xs:px-4">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                     <p className="font-semibold tabular-nums">
-                        <span className="whitespace-nowrap">{format(start, "HH'h'mm")} – {format(end, "HH'h'mm")}</span>
+                        <span className={cn("whitespace-nowrap", cancelled && "line-through decoration-2")}>{format(start, "HH'h'mm")} – {format(end, "HH'h'mm")}</span>
                         {/* Beside the hours, or under them in a narrow column */}
                         <span className="ml-2 inline-block font-normal text-muted-foreground">{event.title}</span>
                     </p>
-                    {over ? (
+                    {cancelled ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-950/60 dark:text-red-300">
+                            <Ban aria-hidden className="size-3"/> Annulée
+                        </span>
+                    ) : over ? (
                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Terminée</span>
                     ) : (
                         <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium", STAFFING_PILL[state.tone])}>
@@ -232,14 +249,41 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
                 </div>
                 {!over && (can('permanence.open') || can('permanence.close')) && (
                     <div className="flex shrink-0 items-center">
-                        {can('permanence.open') && <EditEventDialog event={event} roles={roles} onSaved={onChanged}/>}
+                        {can('permanence.open') && !cancelled && <EditEventDialog event={event} roles={roles} onSaved={onChanged}/>}
+                        {can('permanence.close') && (cancelled ? (
+                            <Button variant="ghost" size="sm" disabled={busy === event.id}
+                                    title="Rétablir la permanence, avec ses inscriptions"
+                                    onClick={() => setConfirm({
+                                        title: "Rétablir cette permanence ?",
+                                        description: `Elle reprend avec ses inscriptions et s'ouvrira comme prévu.${told}`,
+                                        action: "Rétablir",
+                                        run: () => actions.restoreEvent(event.id),
+                                    })}>
+                                <RotateCcw aria-hidden/> Rétablir
+                            </Button>
+                        ) : (
+                            <Button variant="ghost" size="icon" aria-label="Annuler la permanence" title="Annuler la permanence sans la supprimer"
+                                    className="text-muted-foreground hover:bg-orange-50 hover:text-orange-700 dark:hover:bg-orange-950"
+                                    disabled={busy === event.id}
+                                    onClick={() => setConfirm({
+                                        title: "Annuler cette permanence ?",
+                                        description: `Elle reste au planning, marquée annulée : plus d'inscription, elle ne s'ouvrira pas. ` +
+                                            `Vous pourrez la rétablir.${told}`,
+                                        action: "Annuler la permanence",
+                                        destructive: true,
+                                        reason: true,
+                                        run: motive => actions.cancelEvent(event.id, motive),
+                                    })}>
+                                <Ban className="h-4 w-4"/>
+                            </Button>
+                        ))}
                         {can('permanence.close') && (
                             <Button variant="ghost" size="icon" aria-label="Supprimer la permanence" title="Supprimer la permanence"
                                     className="text-muted-foreground hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950"
                                     disabled={busy === event.id}
                                     onClick={() => setConfirm({
                                         title: "Supprimer cette permanence ?",
-                                        description: "La permanence et toutes ses inscriptions seront supprimées. C'est irréversible.",
+                                        description: `La permanence et toutes ses inscriptions seront supprimées. C'est irréversible.${told}`,
                                         action: "Supprimer",
                                         destructive: true,
                                         run: () => actions.deleteEvent(event.id),
@@ -250,6 +294,11 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
                     </div>
                 )}
             </header>
+            {cancelled && event.cancelReason && (
+                <p className="border-b px-3 py-2 text-sm text-muted-foreground @xs:px-4">
+                    <span className="font-medium text-foreground">Motif :</span> {event.cancelReason}
+                </p>
+            )}
 
             <ul className="divide-y">
                 {event.roleSlots.map(slot => {
@@ -285,16 +334,25 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
                 })}
             </ul>
 
-            <AlertDialog open={!!confirm} onOpenChange={open => { if (!open) setConfirm(null); }}>
+            <AlertDialog open={!!confirm} onOpenChange={open => { if (!open) { setConfirm(null); setReason(''); } }}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>{confirm?.title}</AlertDialogTitle>
                         <AlertDialogDescription>{confirm?.description}</AlertDialogDescription>
                     </AlertDialogHeader>
+                    {confirm?.reason && (
+                        <div className="space-y-1">
+                            <Label htmlFor={`cancel-reason-${event.id}`}>Motif (facultatif)</Label>
+                            <Textarea id={`cancel-reason-${event.id}`} value={reason} maxLength={500} rows={2}
+                                      placeholder="Par exemple : pas assez de bénévoles disponibles"
+                                      onChange={e => setReason(e.target.value)}/>
+                            <p className="text-xs text-muted-foreground">Envoyé aux bénévoles inscrit·e·s et affiché au planning.</p>
+                        </div>
+                    )}
                     <AlertDialogFooter>
-                        <AlertDialogCancel>Annuler</AlertDialogCancel>
+                        <AlertDialogCancel>{confirm?.reason ? 'Retour' : 'Annuler'}</AlertDialogCancel>
                         <AlertDialogAction className={cn(confirm?.destructive && "bg-red-600 hover:bg-red-700")}
-                                           onClick={() => { confirm?.run(); setConfirm(null); }}>
+                                           onClick={() => { confirm?.run(reason); setConfirm(null); setReason(''); }}>
                             {confirm?.action}
                         </AlertDialogAction>
                     </AlertDialogFooter>

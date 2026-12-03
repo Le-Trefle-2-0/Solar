@@ -143,6 +143,9 @@ export type EventData = {
     end: string;
     /** Monday 12:00 (Paris time) of the event week: later registrations need approval. */
     registrationDeadline?: string;
+    /** Cancelled without being deleted (#329): shown, takes no registration, never opens. */
+    cancelledAt?: string | null;
+    cancelReason?: string | null;
     roleSlots: EventRoleSlot[];
 };
 

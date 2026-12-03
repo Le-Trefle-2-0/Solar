@@ -120,13 +120,13 @@ export async function loadHome(access: Access): Promise<HomeData> {
         prisma.user.findUnique({where: {id: userId}, select: {name: true, displayUsername: true}}),
         // The permanence going on (or about to start), as the API picks it
         prisma.event.findMany({
-            where: {end: {gt: now}, start: {lte: new Date(now.getTime() + JOIN_EARLY_MINUTES * 60_000)}},
+            where: {end: {gt: now}, start: {lte: new Date(now.getTime() + JOIN_EARLY_MINUTES * 60_000)}, cancelledAt: null},
             select: {id: true, title: true, start: true, end: true, channelID: true},
             orderBy: {start: "asc"},
         }),
         // Their registrations from now on (by slot: some older ones have no event of their own)
         prisma.eventRegistration.findMany({
-            where: {userId, roleSlot: {event: {end: {gt: now}, start: {lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}}}},
+            where: {userId, roleSlot: {event: {end: {gt: now}, start: {lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}, cancelledAt: null}}},
             select: {
                 status: true, withdrawalRequestedAt: true,
                 roleSlot: {select: {role: true, startsAt: true, endsAt: true, event: {select: {id: true, title: true, start: true, end: true}}}},
@@ -147,7 +147,7 @@ export async function loadHome(access: Access): Promise<HomeData> {
         prisma.userChannelRead.findMany({where: {userId}, select: {channelId: true, lastRead: true}}),
         // Upcoming permanences with their slots, for the open places
         prisma.event.findMany({
-            where: {start: {gt: now, lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}},
+            where: {start: {gt: now, lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}, cancelledAt: null},
             select: {
                 id: true, title: true, start: true, end: true,
                 roleSlots: {select: {role: true, goalCount: true, registrations: {where: {status: "confirmed"}, select: {userId: true}}}},
@@ -269,7 +269,7 @@ export async function loadHome(access: Access): Promise<HomeData> {
     const parisNow = new Date(now.toLocaleString("en-US", {timeZone: "Europe/Paris"}));
     const midnight = new Date(now.getTime() - (parisNow.getHours() * 3600 + parisNow.getMinutes() * 60 + parisNow.getSeconds()) * 1000 - now.getMilliseconds());
     const weekEvents = await prisma.event.findMany({
-        where: {end: {gt: midnight}, start: {lt: new Date(midnight.getTime() + 7 * 86_400_000)}},
+        where: {end: {gt: midnight}, start: {lt: new Date(midnight.getTime() + 7 * 86_400_000)}, cancelledAt: null},
         select: {
             id: true, title: true, start: true, end: true,
             roleSlots: {select: {goalCount: true, registrations: {where: {status: "confirmed"}, select: {userId: true}}}},

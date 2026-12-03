@@ -57,6 +57,17 @@ export function usePlanningActions(onChanged: () => void | Promise<void>) {
             decision === 'approve' ? "Désinscription acceptée"
                 : decision === 'refuse' ? "Demande refusée : la personne reste inscrite" : "Demande retirée",
         ),
+        /** Cancelled without being deleted, its volunteers told (#329). */
+        cancelEvent: (eventId: string, reason: string) => run(
+            eventId,
+            () => post(`/v1/events/${eventId}/cancel`, {reason: reason.trim() || null}),
+            "Permanence annulée : ses bénévoles sont prévenu·e·s",
+        ),
+        restoreEvent: (eventId: string) => run(
+            eventId,
+            () => post(`/v1/events/${eventId}/restore`, {}),
+            "Permanence rétablie : ses bénévoles sont prévenu·e·s",
+        ),
         deleteEvent: (eventId: string) => run(
             eventId,
             () => apiFetch(`/v1/events/${eventId}`, {method: 'DELETE'}),

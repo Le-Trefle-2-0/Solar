@@ -367,6 +367,11 @@ model Event {
   description   String?
   start         DateTime
   end           DateTime
+  /// Cancelled without being deleted (#329): still shown on the planning, never opens, takes no
+  /// new registration. Null while it takes place; setting it back to null restores it.
+  cancelledAt   DateTime?
+  /// Why it was cancelled, shown to volunteers (optional)
+  cancelReason  String?             @db.Text
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
   userId        String
