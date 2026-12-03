@@ -1,7 +1,6 @@
 "use client";
 
 import {type ReactNode, useEffect, useState} from "react";
-import type {Recruitment} from "../../../../generated/prisma";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
@@ -9,8 +8,10 @@ import {Textarea} from "@/components/ui/textarea";
 import {Button} from "@/components/ui/button";
 import {useForm, useWatch} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
-import {createRecruitment, updateRecruitment} from "@/app/actions/recruitments";
-import {RecruitmentField, recruitmentSchema, RecruitmentValues} from "@/lib/recruitments";
+import {createRecruitment, getWaitingCount, updateRecruitment} from "@/app/actions/recruitments";
+import {openingWarning, RecruitmentField, recruitmentSchema, RecruitmentValues, waitingLabel} from "@/lib/recruitments";
+import type {ConfirmOptions} from "@/components/ui/confirm-dialog";
+import type {RecruitmentRow} from "./recruitment-client";
 import {toast} from "sonner";
 import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs";
 import ReactMarkdown from "react-markdown";
@@ -42,8 +43,10 @@ const EMPTY: RecruitmentValues = {
 interface RecruitmentDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    recruitment: Recruitment | null;
-    onSave: (recruitment: Recruitment) => void;
+    recruitment: RecruitmentRow | null;
+    onSave: (recruitment: RecruitmentRow) => void;
+    /** Asks before opening a closed recruitment, which e-mails everyone waiting (#327). */
+    confirm: (options: ConfirmOptions) => Promise<boolean>;
 }
 
 /** One step of the editor: its number, title and what it is for, then its fields. */
@@ -68,7 +71,7 @@ function Step({n, title, hint, children}: {n: number; title: string; hint: strin
  * Publishing or editing a recruitment, in three steps (the announcement, the application form,
  * where applications go), with the publication and a live preview beside them on a wide screen.
  */
-export function RecruitmentDialog({open, onOpenChange, recruitment, onSave}: RecruitmentDialogProps) {
+export function RecruitmentDialog({open, onOpenChange, recruitment, onSave, confirm}: RecruitmentDialogProps) {
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const form = useForm<RecruitmentValues>({
@@ -92,9 +95,17 @@ export function RecruitmentDialog({open, onOpenChange, recruitment, onSave}: Rec
     async function onSubmit(values: RecruitmentValues) {
         setIsSubmitting(true);
         try {
+            if (recruitment && !recruitment.enabled && values.enabled) {
+                const count = await getWaitingCount(recruitment.id);
+                if (!await confirm({
+                    title: `Ouvrir le recrutement « ${values.title} » ?`,
+                    description: openingWarning(count),
+                    action: "Enregistrer et ouvrir",
+                })) return;
+            }
             const result = recruitment ? await updateRecruitment(recruitment.id, values) : await createRecruitment(values);
             toast.success(recruitment ? "Recrutement mis à jour" : "Recrutement publié");
-            onSave(result as Recruitment);
+            onSave(result as RecruitmentRow);
             onOpenChange(false);
         } catch (error) {
             console.error(error);
@@ -246,6 +257,12 @@ export function RecruitmentDialog({open, onOpenChange, recruitment, onSave}: Rec
                                                         ? "Visible sur la page Devenir bénévole, et ouvert aux candidatures."
                                                         : "Caché du site : personne ne peut candidater. Vous pouvez le rouvrir à tout moment."}
                                                 </FormDescription>
+                                                {recruitment && !recruitment.enabled && (
+                                                    <p className="mt-2 text-sm">
+                                                        {waitingLabel(recruitment.waitingCount)}
+                                                        {recruitment.waitingCount > 0 && " : chacune recevra un e-mail de rappel à l'ouverture."}
+                                                    </p>
+                                                )}
                                             </FormItem>
                                         )}/>
 
