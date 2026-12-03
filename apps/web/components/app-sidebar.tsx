@@ -47,7 +47,7 @@ import {VoiceDock} from "@/components/voice/voice-dock";
 import {isTicketCallLive, useVoiceStatus} from "@/hooks/use-voice-status";
 import {UserButton} from "@/components/user-button";
 import {DirectMessagesNav} from "@/components/direct-messages-nav";
-import {isDirectChannel} from "@/lib/direct-channel";
+import {chatPermanenceChannelAction} from "@/app/actions/permanence-chat";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 
 /**
@@ -74,7 +74,7 @@ const TICKET_STATES: Record<TicketState, { label: string; icon: LucideIcon; clas
 
 const NO_MENTIONS: Record<string, number> = {};
 
-export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], mentionCounts = NO_MENTIONS, ...props}: React.ComponentProps<typeof Sidebar> & { pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[], mentionCounts?: Record<string, number> }) {
+export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], mentionCounts = NO_MENTIONS, permanenceChannelId = null, ...props}: React.ComponentProps<typeof Sidebar> & { pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[], mentionCounts?: Record<string, number>, permanenceChannelId?: string | null }) {
     const {rooms: voiceRooms} = useVoiceStatus();
     const {socket} = useSocket();
     const [session, setSession] = useState<any>(null);
@@ -98,6 +98,21 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
     }, [pathname]);
 
     const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set(unreadChannelIds));
+    /**
+     * The channel "Chat permanence" shows now: its unread mark is the only one of a permanence
+     * (older permanences' unread messages can no longer be read from there). It moves on to the
+     * next permanence while the page stays open: asked again every 2 minutes.
+     */
+    const [permanenceChannel, setPermanenceChannel] = useState<string | null>(permanenceChannelId);
+    useEffect(() => {
+        setPermanenceChannel(permanenceChannelId);
+    }, [permanenceChannelId]);
+    useEffect(() => {
+        const timer = setInterval(() => {
+            void chatPermanenceChannelAction().then(setPermanenceChannel, () => undefined);
+        }, 120_000);
+        return () => clearInterval(timer);
+    }, []);
     const [pendingIds, setPendingIds] = useState<Set<string>>(new Set(pendingDocsIds));
     /** Unread mentions of me, per channel */
     const [mentions, setMentions] = useState<Record<string, number>>(mentionCounts);
@@ -106,9 +121,8 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         setMentions(mentionCounts);
     }, [mentionCounts]);
 
-    // My écoutes (fetched below): their channels are not permanence channels
+    // My écoutes (fetched below)
     const [rawTickets, setRawTickets] = useState<any[]>([]);
-    const ticketChannelIds = React.useMemo(() => new Set<string>(rawTickets.map((t: any) => t.channelId).filter(Boolean)), [rawTickets]);
 
     useEffect(() => {
         setUnreadIds(new Set(unreadChannelIds));
@@ -209,7 +223,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             name: "Chat Permanence",
             url: "/app/chat",
             icon: MessagesSquare,
-            hasNotification: Array.from(unreadIds).some(id => id !== '1' && id !== 'benevoles' && !id.startsWith('ticket-') && !isDirectChannel(id)) && activeChannelId !== 'chat'
+            hasNotification: !!permanenceChannel && unreadIds.has(permanenceChannel) && activeChannelId !== 'chat'
         },
         {
             name: "Planning",
@@ -294,18 +308,21 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                 return {...item, hasNotification: unreadIds.has('benevoles') && activeChannelId !== 'benevoles', mentionCount: activeChannelId !== 'benevoles' ? mentions['benevoles'] : 0};
             }
             if (item.name === "Chat Permanence") {
-                // Permanence channels: neither the shared ones, an écoute nor a direct conversation
-                const isPermanence = (id: string) => id !== '1' && id !== 'benevoles' && !id.startsWith('ticket-') && !isDirectChannel(id) && !ticketChannelIds.has(id);
-                const mentionCount = activeChannelId === 'chat' ? 0
-                    : Object.entries(mentions).filter(([id]) => isPermanence(id)).reduce((sum, [, n]) => sum + n, 0);
-                return {...item, hasNotification: Array.from(unreadIds).some(id => isPermanence(id)) && activeChannelId !== 'chat', mentionCount};
+                // Only the channel the page shows: older permanences (and écoutes no longer listed
+                // here) are never read from it, and kept the mark on for good
+                const here = activeChannelId === 'chat' || !permanenceChannel;
+                return {
+                    ...item,
+                    hasNotification: !here && unreadIds.has(permanenceChannel!),
+                    mentionCount: here ? 0 : mentions[permanenceChannel!] ?? 0,
+                };
             }
             if (item.name === "Bénévoles") {
                 return { ...item, hasNotification: pendingIds.size > 0 };
             }
             return item;
         });
-    }, [session, unreadIds, activeChannelId, pendingIds, mentions, ticketChannelIds]);
+    }, [session, unreadIds, activeChannelId, pendingIds, mentions, permanenceChannel]);
 
 
     const MAX_TICKETS_BEFORE_COLLAPSE = 5;

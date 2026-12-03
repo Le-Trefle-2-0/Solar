@@ -19,6 +19,7 @@ import {AgreementsGate} from "@/components/users/agreements-gate";
 import {pendingAgreements} from "@/lib/agreements";
 import {DIRECT_PREFIX} from "@/lib/direct-channel";
 import {mentionCounts as countMentions} from "@/lib/mention-store";
+import {chatPermanenceId} from "@/lib/channel-resolve";
 
 import {constructMetadata} from "@/lib/metadata";
 
@@ -149,6 +150,8 @@ export default async function RootLayout({
 
     // Mentions of me not read yet, per channel (the sidebar shows their number)
     const mentionCounts = await countMentions(user.id, channelLastReadMap);
+    // The only permanence channel read from the sidebar: the one "Chat permanence" shows
+    const permanenceChannelId = await chatPermanenceId(new Date());
 
     // Accounts waiting for document review: only for those who review them
     const pendingDocsIds = isAdmin
@@ -171,6 +174,7 @@ export default async function RootLayout({
                         pendingDocsCount={pendingDocsCount}
                         unreadChannelIds={unreadChannelIds}
                         mentionCounts={mentionCounts}
+                        permanenceChannelId={permanenceChannelId}
                         pendingDocsIds={pendingDocsIds}
                     />
                     <div className="flex flex-col h-full w-full overflow-hidden relative">

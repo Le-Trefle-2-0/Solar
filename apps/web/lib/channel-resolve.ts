@@ -11,15 +11,22 @@ import type {ChannelRef} from "@/lib/channel-mentions";
  */
 
 const TZ = "Europe/Paris";
-/** The permanence the "Chat permanence" page shows: going on, or ended within 2 hours. */
+/** How long after its end a permanence stays the one "Chat permanence" shows. */
 const CHAT_AFTER_END_MS = 2 * 3600_000;
 
 const permanenceName = (start: Date) =>
     `Permanence du ${start.toLocaleDateString("fr-FR", {timeZone: TZ, weekday: "short", day: "numeric", month: "short"}).replace(/\./g, "")}`;
 
+/**
+ * The channel the "Chat permanence" page shows (app/app/chat/page.tsx), the only permanence
+ * channel anyone reads from the sidebar: the permanence going on, else one ended within 2 hours,
+ * else the next one.
+ */
 export async function chatPermanenceId(now: Date): Promise<string | null> {
-    const event = await prisma.event.findFirst({where: {start: {lte: now}, end: {gte: now}}, orderBy: {start: "asc"}, select: {channelID: true}})
-        ?? await prisma.event.findFirst({where: {end: {lte: now, gte: new Date(now.getTime() - CHAT_AFTER_END_MS)}}, orderBy: {end: "desc"}, select: {channelID: true}});
+    const select = {channelID: true} as const;
+    const event = await prisma.event.findFirst({where: {start: {lte: now}, end: {gte: now}}, orderBy: {start: "asc"}, select})
+        ?? await prisma.event.findFirst({where: {end: {lte: now, gte: new Date(now.getTime() - CHAT_AFTER_END_MS)}}, orderBy: {end: "desc"}, select})
+        ?? await prisma.event.findFirst({where: {start: {gt: now}}, orderBy: {start: "asc"}, select});
     return event?.channelID ?? null;
 }
 
