@@ -85,6 +85,7 @@ const defaultDeps: NotificationsRouteDeps = {
             // In progress, or starting soon: the app reminds before the start, and knows who is on duty
             start: {lte: to},
             end: {gte: from},
+            cancelledAt: null,
             // Registered on one of its roles (or, for older rows, on the permanence itself), and accepted
             OR: [
                 {roleSlots: {some: {registrations: {some: {userId, status: 'confirmed'}}}}},

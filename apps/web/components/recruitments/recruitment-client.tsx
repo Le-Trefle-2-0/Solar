@@ -5,30 +5,34 @@ import {useConfirm} from "@/components/ui/confirm-dialog";
 import type {Recruitment} from "../../../../generated/prisma";
 import {Button} from "@/components/ui/button";
 import * as Icons from "lucide-react";
-import {Edit, Plus, Trash2, Users} from "lucide-react";
+import {BellRing, Edit, Plus, Trash2, Users} from "lucide-react";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
 import {RecruitmentDialog} from "./recruitment-dialog";
-import {deleteRecruitment, toggleRecruitment} from "@/app/actions/recruitments";
+import {deleteRecruitment, getWaitingCount, toggleRecruitment} from "@/app/actions/recruitments";
+import {openingWarning, waitingLabel} from "@/lib/recruitments";
 import {toast} from "sonner";
 import {Badge} from "@/components/ui/badge";
 import {Switch} from "@/components/ui/switch";
 
+/** A recruitment with how many people wait for it to open (#327). */
+export type RecruitmentRow = Recruitment & { waitingCount: number };
+
 interface RecruitmentClientProps {
-    initialData: Recruitment[];
+    initialData: RecruitmentRow[];
 }
 
 export function RecruitmentClient({initialData}: RecruitmentClientProps) {
     const [confirm, confirmDialog] = useConfirm();
-    const [recruitments, setRecruitments] = useState<Recruitment[]>(initialData);
+    const [recruitments, setRecruitments] = useState<RecruitmentRow[]>(initialData);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
-    const [editingRecruitment, setEditingRecruitment] = useState<Recruitment | null>(null);
+    const [editingRecruitment, setEditingRecruitment] = useState<RecruitmentRow | null>(null);
 
     const handleAdd = () => {
         setEditingRecruitment(null);
         setIsDialogOpen(true);
     };
 
-    const handleEdit = (recruitment: Recruitment) => {
+    const handleEdit = (recruitment: RecruitmentRow) => {
         setEditingRecruitment(recruitment);
         setIsDialogOpen(true);
     };
@@ -47,7 +51,7 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
         }
     };
 
-    const handleSave = (recruitment: Recruitment) => {
+    const handleSave = (recruitment: RecruitmentRow) => {
         if (editingRecruitment) {
             setRecruitments(recruitments.map((r) => (r.id === recruitment.id ? recruitment : r)));
         } else {
@@ -56,6 +60,22 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
     };
 
     const handleToggle = async (id: string, enabled: boolean) => {
+        if (enabled) {
+            // Opening e-mails everyone waiting at once: say how many first (#327)
+            const title = recruitments.find(r => r.id === id)?.title ?? "";
+            let count: number;
+            try {
+                count = await getWaitingCount(id);
+            } catch {
+                toast.error("Impossible de savoir combien de personnes attendent l'ouverture");
+                return;
+            }
+            if (!await confirm({
+                title: `Ouvrir le recrutement « ${title} » ?`,
+                description: openingWarning(count),
+                action: "Ouvrir le recrutement",
+            })) return;
+        }
         try {
             const result = await toggleRecruitment(id, enabled);
             setRecruitments(recruitments.map((r) => (r.id === id ? result : r)));
@@ -130,6 +150,13 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
                                 <div className="text-xs text-muted-foreground">
                                     Créé le {new Date(recruitment.createdAt).toLocaleDateString()}
                                 </div>
+                                {!recruitment.enabled && (
+                                    <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"
+                                         title="Chacune recevra un e-mail de rappel à l'ouverture">
+                                        <BellRing aria-hidden className="h-3.5 w-3.5"/>
+                                        {waitingLabel(recruitment.waitingCount)}
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
                     );
@@ -152,6 +179,7 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
                 onOpenChange={setIsDialogOpen}
                 recruitment={editingRecruitment}
                 onSave={handleSave}
+                confirm={confirm}
             />
         </div>
     );

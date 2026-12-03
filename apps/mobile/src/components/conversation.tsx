@@ -172,6 +172,10 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
       if (m.author?.id !== me?.id) setTyping(null);
     };
     const onDelete = (p: { messageID: number }) => setMessages(prev => prev.filter(m => m.id !== p.messageID));
+    // Every message up to upTo deleted at once by a manager (#330)
+    const onPurged = (p: { channelId: string; upTo: number }) => {
+      if (p?.channelId === channelId) setMessages(prev => prev.filter(m => m.id > p.upTo));
+    };
     const onEdit = (p: { messageID: number; content: string }) =>
       setMessages(prev => prev.map(m => (m.id === p.messageID ? { ...m, content: p.content, edited: true } : m)));
     const onTyping = (p: { id: string; user?: { id: string; name?: string } }) => {
@@ -189,6 +193,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
     socket.on('connect', listen);
     socket.on('message', onMessage);
     socket.on('messageDelete', onDelete);
+    socket.on('channelPurged', onPurged);
     socket.on('messageEdit', onEdit);
     socket.on('typingIndicator', onTyping);
     socket.on('reactionAdd', onReactionAdd);
@@ -198,6 +203,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
       socket.off('connect', listen);
       socket.off('message', onMessage);
       socket.off('messageDelete', onDelete);
+      socket.off('channelPurged', onPurged);
       socket.off('messageEdit', onEdit);
       socket.off('typingIndicator', onTyping);
       socket.off('reactionAdd', onReactionAdd);

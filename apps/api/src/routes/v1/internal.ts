@@ -75,7 +75,7 @@ const defaultDeps: InternalWsDeps = {
     findCurrentPermanenceChannelIds: async () => {
         const now = Date.now();
         const events = await prisma.event.findMany({
-            where: {end: {gte: new Date(now - 2 * 3600_000)}, start: {lte: new Date(now + 24 * 3600_000)}},
+            where: {end: {gte: new Date(now - 2 * 3600_000)}, start: {lte: new Date(now + 24 * 3600_000)}, cancelledAt: null},
             select: {channelID: true},
         });
         return events.map(e => e.channelID);

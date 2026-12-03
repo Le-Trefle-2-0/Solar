@@ -1,7 +1,7 @@
 'use client';
 
 import {type ReactNode, useState} from 'react';
-import {addDays, differenceInCalendarDays, format} from 'date-fns';
+import {addDays, format} from 'date-fns';
 import {CalendarPlus} from 'lucide-react';
 import {toast} from 'sonner';
 import {
@@ -19,7 +19,8 @@ import {
     TimePicker,
 } from '@/components/ui';
 import {apiFetch} from '@/lib/api';
-import {middleTime, slotsPayload, timeInPermanence, type SlotDraft} from '@/lib/planning';
+import {middleTime, seriesDays, slotsPayload, timeInPermanence, WEEKDAYS, type SlotDraft} from '@/lib/planning';
+import {cn} from '@/lib/utils';
 import {followPermanence, SlotsEditor} from '@/components/planning/slots-editor';
 
 /** A series may go this far ahead of today. */
@@ -39,7 +40,10 @@ function draftsFromDefaults(defaults: DefaultSlot[], date: string, startTime: st
     }));
 }
 
-/** Creates a permanence, or one a day until a date (a year ahead at most). Needs permanence.open. */
+/**
+ * Creates a permanence, or a series until a date (a year ahead at most) on the weekdays chosen
+ * (#328). Needs permanence.open.
+ */
 export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated, trigger}: {
     defaultSlots: DefaultSlot[];
     roles: { id: string, name: string }[];
@@ -57,6 +61,8 @@ export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated, 
     const [endTime, setEndTime] = useState('23:00');
     const [repeat, setRepeat] = useState(false);
     const [until, setUntil] = useState('');
+    /** The weekdays of a series (getDay() numbers): every day by default. */
+    const [weekdays, setWeekdays] = useState<number[]>(WEEKDAYS.map(w => w.day));
     const [slots, setSlots] = useState<SlotDraft[]>([]);
     const [today, setToday] = useState(() => new Date());
 
@@ -68,6 +74,7 @@ export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated, 
         setDate(first);
         setUntil(format(addDays(day, 6), 'yyyy-MM-dd'));
         setRepeat(false);
+        setWeekdays(WEEKDAYS.map(w => w.day));
         setProgress(null);
         setSlots(draftsFromDefaults(defaultSlots, first, startTime, endTime));
     }
@@ -81,12 +88,18 @@ export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated, 
     const lastDay = format(addDays(today, SERIES_DAYS), 'yyyy-MM-dd');
     // A permanence ending at or before its start time ends the next day (e.g. 22:00-01:00)
     const endsNextDay = !!startTime && !!endTime && endTime <= startTime;
-    const count = repeat && date && until ? differenceInCalendarDays(new Date(until), new Date(date)) + 1 : 1;
+    const days = repeat ? (until ? seriesDays(date, until, weekdays) : []) : seriesDays(date, null, []);
+    const count = days.length;
+    const toggleDay = (day: number) => setWeekdays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]);
 
     async function save() {
         if (!date || !startTime || !endTime) return toast.error("Indiquez la date et les horaires.");
         if (!slots.length) return toast.error("Ajoutez au moins un créneau.");
-        if (count < 1) return toast.error("La fin de la série doit suivre le premier jour.");
+        if (repeat && !weekdays.length) return toast.error("Choisissez au moins un jour de la semaine.");
+        if (count < 1) {
+            return toast.error(until < date ? "La fin de la série doit suivre le premier jour."
+                : "Aucun des jours choisis ne tombe dans cette période.");
+        }
         if (repeat && until > lastDay) {
             return toast.error(`Une série s'arrête au plus tard le ${format(addDays(today, SERIES_DAYS), 'd MMMM yyyy')}.`);
         }
@@ -94,8 +107,7 @@ export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated, 
         setProgress(0);
         let created = 0;
         try {
-            for (let i = 0; i < count; i++) {
-                const day = format(addDays(new Date(`${date}T12:00`), i), 'yyyy-MM-dd');
+            for (const day of days) {
                 const payload = slotsPayload(slots, day, startTime, endTime);
                 if ('error' in payload) throw new Error(payload.error);
                 const start = new Date(`${day}T${startTime}`);
@@ -122,7 +134,7 @@ export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated, 
                 {description: message});
         } finally {
             setProgress(null);
-            if (created) onCreated(new Date(`${date}T${startTime}`));
+            if (created) onCreated(new Date(`${days[0]}T${startTime}`));
         }
     }
 
@@ -162,7 +174,7 @@ export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated, 
                 <div className="flex flex-wrap items-center gap-3">
                     <div className="flex items-center gap-2">
                         <Switch id="new-event-repeat" checked={repeat} onCheckedChange={setRepeat}/>
-                        <Label htmlFor="new-event-repeat">Tous les jours jusqu&apos;au</Label>
+                        <Label htmlFor="new-event-repeat">Répéter jusqu&apos;au</Label>
                     </div>
                     {repeat && (
                         <DatePicker aria-label="Dernier jour de la série" className="w-auto" value={until}
@@ -170,6 +182,31 @@ export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated, 
                     )}
                     {repeat && count > 0 && <span className="text-xs text-muted-foreground">{count} permanence{count > 1 ? 's' : ''}</span>}
                 </div>
+                {repeat && (
+                    <fieldset className="space-y-1.5">
+                        <legend className="text-sm font-medium">Les jours</legend>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {WEEKDAYS.map(w => {
+                                const on = weekdays.includes(w.day);
+                                return (
+                                    <button key={w.day} type="button" aria-pressed={on} aria-label={w.name} title={w.name}
+                                            onClick={() => toggleDay(w.day)}
+                                            className={cn(
+                                                "flex size-9 items-center justify-center rounded-full border text-sm font-semibold transition-colors",
+                                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                                on ? "border-main bg-main/20 text-[#3b7037] dark:text-main" : "text-muted-foreground hover:bg-muted",
+                                            )}>
+                                        {w.short}
+                                    </button>
+                                );
+                            })}
+                            <Button type="button" variant="ghost" size="sm" className="text-xs text-muted-foreground"
+                                    onClick={() => setWeekdays(weekdays.length === 7 ? [] : WEEKDAYS.map(w => w.day))}>
+                                {weekdays.length === 7 ? 'Aucun' : 'Tous'}
+                            </Button>
+                        </div>
+                    </fieldset>
+                )}
                 {repeat && (
                     <p className="-mt-1 text-xs text-muted-foreground">
                         Jusqu&apos;à un an : le {format(addDays(today, SERIES_DAYS), 'd/MM/yyyy')} au plus tard.

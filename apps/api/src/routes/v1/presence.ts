@@ -40,15 +40,15 @@ export const presenceDefaultDeps: PresenceDeps = {
     authenticate,
     getPermissions: getUserPermissions,
     currentPermanence: async (now) => pickCurrentPermanence(await prisma.event.findMany({
-        where: {end: {gt: now}, start: {lte: new Date(now.getTime() + JOIN_EARLY_MINUTES * 60_000)}},
+        where: {end: {gt: now}, start: {lte: new Date(now.getTime() + JOIN_EARLY_MINUTES * 60_000)}, cancelledAt: null},
         select: {id: true, title: true, start: true, end: true, channelID: true},
     }), now),
     chatPermanence: async (now) => {
         const select = {id: true, title: true, start: true, end: true, channelID: true} as const;
         // Same choice as the website's chat page
-        return await prisma.event.findFirst({where: {start: {lte: now}, end: {gte: now}}, orderBy: {start: 'asc'}, select})
-            ?? await prisma.event.findFirst({where: {end: {lte: now, gte: new Date(now.getTime() - CHAT_AFTER_END_MS)}}, orderBy: {end: 'desc'}, select})
-            ?? await prisma.event.findFirst({where: {start: {gt: now}}, orderBy: {start: 'asc'}, select});
+        return await prisma.event.findFirst({where: {start: {lte: now}, end: {gte: now}, cancelledAt: null}, orderBy: {start: 'asc'}, select})
+            ?? await prisma.event.findFirst({where: {end: {lte: now, gte: new Date(now.getTime() - CHAT_AFTER_END_MS)}, cancelledAt: null}, orderBy: {end: 'desc'}, select})
+            ?? await prisma.event.findFirst({where: {start: {gt: now}, cancelledAt: null}, orderBy: {start: 'asc'}, select});
     },
     presences: (eventId) => prisma.permanencePresence.findMany({
         where: {eventId, leftAt: null},

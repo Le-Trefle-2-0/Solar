@@ -20,10 +20,10 @@ const AHEAD_DAYS = 21;
 const TRANSMISSION_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
- * The permanences a volunteer may still be asked to join (the "on a besoin de vous" list). Every
- * permanence for now; a cancelled one (#329) is to be left out here, in this one place.
+ * The permanences a volunteer may still be asked to join (the "on a besoin de vous" list). A cancelled
+ * one (#329) is left out.
  */
-const OPEN_FOR_VOLUNTEERS = {} as const;
+const OPEN_FOR_VOLUNTEERS = {cancelledAt: null} as const;
 
 export type HomePermanence = {
     id: string;
@@ -137,13 +137,13 @@ export async function loadHome(access: Access): Promise<HomeData> {
         prisma.user.findUnique({where: {id: userId}, select: {name: true, displayUsername: true}}),
         // The permanence going on (or about to start), as the API picks it
         prisma.event.findMany({
-            where: {end: {gt: now}, start: {lte: new Date(now.getTime() + JOIN_EARLY_MINUTES * 60_000)}},
+            where: {end: {gt: now}, start: {lte: new Date(now.getTime() + JOIN_EARLY_MINUTES * 60_000)}, cancelledAt: null},
             select: {id: true, title: true, start: true, end: true, channelID: true},
             orderBy: {start: "asc"},
         }),
         // Their registrations from now on (by slot: some older ones have no event of their own)
         prisma.eventRegistration.findMany({
-            where: {userId, roleSlot: {event: {end: {gt: now}, start: {lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}}}},
+            where: {userId, roleSlot: {event: {end: {gt: now}, start: {lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}, cancelledAt: null}}},
             select: {
                 id: true, status: true, withdrawalRequestedAt: true,
                 roleSlot: {select: {id: true, role: true, startsAt: true, endsAt: true, event: {select: {id: true, title: true, start: true, end: true}}}},
@@ -289,7 +289,7 @@ export async function loadHome(access: Access): Promise<HomeData> {
     const parisNow = new Date(now.toLocaleString("en-US", {timeZone: "Europe/Paris"}));
     const midnight = new Date(now.getTime() - (parisNow.getHours() * 3600 + parisNow.getMinutes() * 60 + parisNow.getSeconds()) * 1000 - now.getMilliseconds());
     const weekEvents = await prisma.event.findMany({
-        where: {end: {gt: midnight}, start: {lt: new Date(midnight.getTime() + 7 * 86_400_000)}},
+        where: {end: {gt: midnight}, start: {lt: new Date(midnight.getTime() + 7 * 86_400_000)}, cancelledAt: null},
         select: {
             id: true, title: true, start: true, end: true,
             roleSlots: {select: {goalCount: true, registrations: {where: {status: "confirmed"}, select: {userId: true}}}},

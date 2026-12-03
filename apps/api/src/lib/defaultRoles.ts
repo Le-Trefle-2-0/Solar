@@ -29,6 +29,7 @@ export const DEFAULT_ROLES: {name: string; weight: number; icon: string; permiss
             'permanence.open', 'permanence.close', 'permanence.register', 'permanence.unregister',
             'permanence.register_other_all', 'permanence.register_other_user',
             'permanence.unregister_other_all', 'permanence.unregister_other_user',
+            'messages.purge_channel',
         ],
     },
     // Communication team

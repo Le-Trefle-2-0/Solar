@@ -4,6 +4,13 @@ import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
 import {getActor, hasPermission} from '../../lib/permissions.js';
 import {
+    cancelEvent,
+    CANCEL_REASON_MAX,
+    deleteEvent,
+    deletePeriod,
+    type PeriodPreview,
+    previewPeriod,
+    restoreEvent,
     findEvent,
     findEventByChannel,
     answerWithdrawal,
@@ -67,12 +74,40 @@ export interface MyRegistration {
     withdrawalRequested: boolean;
 }
 
+/** Cancelling, restoring and deleting permanences, each telling their volunteers (#328, #329). */
+export interface PlanningChanges {
+    /** Null when there is no such permanence. */
+    cancel: (eventId: string, reason: string | null) => Promise<unknown | null>;
+    restore: (eventId: string) => Promise<unknown | null>;
+    deleteOne: (eventId: string) => Promise<boolean>;
+    previewPeriod: (from: Date, to: Date) => Promise<PeriodPreview>;
+    /** Null when the period no longer holds `expected` permanences. */
+    deletePeriod: (from: Date, to: Date, expected: number) => Promise<{count: number} | null>;
+}
+
 export interface EventsDeps {
     authenticate: (req: FastifyRequest) => Promise<string | null | undefined>;
     getActor: (userId: string) => Promise<PlanningActor | null>;
     myRegistrations?: (userId: string, notEndedAt: Date) => Promise<MyRegistration[]>;
     planningRequests?: (actor: PlanningActor) => Promise<PlanningRequest[]>;
+    planning?: PlanningChanges;
 }
+
+const defaultPlanning: PlanningChanges = {
+    cancel: (id, reason) => cancelEvent(id, reason),
+    restore: id => restoreEvent(id),
+    deleteOne: id => deleteEvent(id),
+    previewPeriod: (from, to) => previewPeriod(from, to),
+    deletePeriod: (from, to, expected) => deletePeriod(from, to, expected),
+};
+
+/** A period of the planning to delete at once: a year at most (#328). */
+const PERIOD_MAX_MS = 366 * 24 * 3600_000;
+const PeriodSchema = z.object({from: z.coerce.date(), to: z.coerce.date()})
+    .refine(p => p.from < p.to, {message: "La fin de la période doit suivre son début."})
+    .refine(p => p.to.getTime() - p.from.getTime() <= PERIOD_MAX_MS, {message: "Une période d'un an au plus."});
+
+const CancelSchema = z.object({reason: z.string().max(CANCEL_REASON_MAX, `Un motif de ${CANCEL_REASON_MAX} caractères au plus.`).nullish()});
 
 const findMyRegistrations = async (userId: string, notEndedAt: Date): Promise<MyRegistration[]> =>
     (await prisma.eventRegistration.findMany({
@@ -91,9 +126,11 @@ const defaultDeps: EventsDeps = {
     getActor,
     myRegistrations: findMyRegistrations,
     planningRequests: actor => findPlanningRequests(actor),
+    planning: defaultPlanning,
 };
 
 export async function registerEventsRoutes(app: FastifyInstance, deps: EventsDeps = defaultDeps) {
+    const planning = deps.planning ?? defaultPlanning;
     /** The signed-in person with their roles and permissions, or null once a 401 is sent. */
     async function actorOf(req: FastifyRequest, reply: FastifyReply): Promise<PlanningActor | null> {
         const userId = await deps.authenticate(req);
@@ -242,13 +279,69 @@ export async function registerEventsRoutes(app: FastifyInstance, deps: EventsDep
         }
     });
 
+    // Deleting a permanence tells its volunteers, as deleting a period does
     app.delete('/v1/events/:id', async (req, reply) => {
         if (!await requirePermission(req, reply, 'permanence.close')) return;
         const {id} = req.params as { id: string };
         try {
-            const {count} = await prisma.event.deleteMany({where: {id}});
-            if (!count) return reply.status(404).send({success: false, message: "Event not found"});
+            if (!await planning.deleteOne(id)) return reply.status(404).send({success: false, message: "Event not found"});
             return reply.send({success: true});
+        } catch (err) {
+            return fail(req, reply, err);
+        }
+    });
+
+    // Cancelling without deleting, with an optional reason; restoring undoes it (#329)
+    app.post('/v1/events/:id/cancel', async (req, reply) => {
+        if (!await requirePermission(req, reply, 'permanence.close')) return;
+        const {id} = req.params as { id: string };
+        try {
+            const {reason} = CancelSchema.parse(req.body ?? {});
+            const event = await planning.cancel(id, reason ?? null);
+            if (!event) return reply.status(404).send({success: false, message: "Permanence introuvable."});
+            return reply.send({success: true, event});
+        } catch (err) {
+            return fail(req, reply, err);
+        }
+    });
+
+    app.post('/v1/events/:id/restore', async (req, reply) => {
+        if (!await requirePermission(req, reply, 'permanence.close')) return;
+        const {id} = req.params as { id: string };
+        try {
+            const event = await planning.restore(id);
+            if (!event) return reply.status(404).send({success: false, message: "Permanence introuvable."});
+            return reply.send({success: true, event});
+        } catch (err) {
+            return fail(req, reply, err);
+        }
+    });
+
+    // GET /v1/events/period?from&to: what deleting the permanences starting in that period would
+    // remove, and how many volunteers would be told (#328)
+    app.get('/v1/events/period', async (req, reply) => {
+        if (!await requirePermission(req, reply, 'permanence.close')) return;
+        try {
+            const {from, to} = PeriodSchema.parse(req.query ?? {});
+            return reply.send({success: true, ...await planning.previewPeriod(from, to)});
+        } catch (err) {
+            return fail(req, reply, err);
+        }
+    });
+
+    // POST /v1/events/period/delete {from, to, expected}: deletes them, only if the planning still
+    // holds the number the manager confirmed (409 otherwise, to preview again)
+    app.post('/v1/events/period/delete', async (req, reply) => {
+        if (!await requirePermission(req, reply, 'permanence.close')) return;
+        try {
+            const body = req.body ?? {};
+            const {from, to} = PeriodSchema.parse(body);
+            const {expected} = z.object({expected: z.number().int().min(1)}).parse(body);
+            const result = await planning.deletePeriod(from, to, expected);
+            if (!result) {
+                return reply.status(409).send({success: false, message: "Le planning a changé depuis l'aperçu : vérifiez à nouveau la période."});
+            }
+            return reply.send({success: true, deleted: result.count});
         } catch (err) {
             return fail(req, reply, err);
         }

@@ -33,6 +33,8 @@ export type NoticeData =
     | {kind: 'spectate'}
     | {kind: 'transmission'; channelId: string}
     | {kind: 'planning'; eventId: string}
+    /** Permanences deleted, or several changed at once: the app opens the planning (#328, #329) */
+    | {kind: 'planningChanged'}
     | {kind: 'reinforcement'; eventId: string}
     | {kind: 'direct'; channelId: string};
 
@@ -337,6 +339,11 @@ export function pushSpectateRequested(name: string) {
     background(async () => pushTo(await managersOnDuty(), spectateRequestedNotice(name), 'ticketOpened'));
 }
 
+/** A permanence of theirs cancelled, restored or deleted (planningNotices.ts); the e-mail reaches them anyway. */
+export async function pushPlanningChange(userId: string, notice: PushNotice) {
+    await pushTo([userId], notice, 'permanenceStart', {throttle: false}).catch(e => console.warn('[push]', e));
+}
+
 /** Approved: the trainee opens the écoute from the notice. */
 export function pushSpectateApproved(userId: string, reference: string, channelId: string) {
     background(() => pushTo([userId], spectateApprovedNotice(reference, channelId), 'ticketAssigned', {throttle: false}));
@@ -346,7 +353,7 @@ export function pushSpectateApproved(userId: string, reference: string, channelI
 /** Permanence reminders, at each volunteer's chosen lead, once each (even across restarts). */
 export async function sendDueReminders(now = Date.now()) {
     const events = await prisma.event.findMany({
-        where: {start: {gte: new Date(now - LATE_MS), lte: new Date(now + MAX_LEAD_MINUTES * 60_000)}},
+        where: {start: {gte: new Date(now - LATE_MS), lte: new Date(now + MAX_LEAD_MINUTES * 60_000)}, cancelledAt: null},
         select: {
             id: true, title: true, start: true,
             roleSlots: {select: {registrations: {where: {status: 'confirmed'}, select: {userId: true}}}},
@@ -437,7 +444,7 @@ async function planners(): Promise<Map<string, string[]>> {
  */
 export async function sendPlanningGapAlerts(now = Date.now()) {
     const events = await prisma.event.findMany({
-        where: {start: {gt: new Date(now), lte: new Date(now + GAPS_AHEAD_MS)}},
+        where: {start: {gt: new Date(now), lte: new Date(now + GAPS_AHEAD_MS)}, cancelledAt: null},
         select: {
             id: true, title: true, start: true,
             roleSlots: {select: {role: true, goalCount: true, registrations: {where: {status: 'confirmed'}, select: {id: true}}}},

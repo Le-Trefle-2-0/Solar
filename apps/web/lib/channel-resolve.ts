@@ -24,9 +24,9 @@ const permanenceName = (start: Date) =>
  */
 export async function chatPermanenceId(now: Date): Promise<string | null> {
     const select = {channelID: true} as const;
-    const event = await prisma.event.findFirst({where: {start: {lte: now}, end: {gte: now}}, orderBy: {start: "asc"}, select})
-        ?? await prisma.event.findFirst({where: {end: {lte: now, gte: new Date(now.getTime() - CHAT_AFTER_END_MS)}}, orderBy: {end: "desc"}, select})
-        ?? await prisma.event.findFirst({where: {start: {gt: now}}, orderBy: {start: "asc"}, select});
+    const event = await prisma.event.findFirst({where: {start: {lte: now}, end: {gte: now}, cancelledAt: null}, orderBy: {start: "asc"}, select})
+        ?? await prisma.event.findFirst({where: {end: {lte: now, gte: new Date(now.getTime() - CHAT_AFTER_END_MS)}, cancelledAt: null}, orderBy: {end: "desc"}, select})
+        ?? await prisma.event.findFirst({where: {start: {gt: now}, cancelledAt: null}, orderBy: {start: "asc"}, select});
     return event?.channelID ?? null;
 }
 

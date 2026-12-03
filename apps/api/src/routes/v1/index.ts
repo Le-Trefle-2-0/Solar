@@ -2,6 +2,7 @@ import type {FastifyInstance} from 'fastify';
 import {registerUsersRoutes} from './users.js';
 import {registerMessagesRoutes} from './messages.js';
 import {registerChannelsRoutes} from './channels.js';
+import {registerChannelPurgeRoutes} from './channelPurge.js';
 import {registerTicketsRoutes} from './tickets.js';
 import {registerKeysRoutes} from './keys.js';
 import {registerMessageRoutes} from './message.js';
@@ -33,6 +34,7 @@ export async function registerV1Routes(app: FastifyInstance) {
     if (process.env.API_USER_PROFILE_ROUTE === 'true') await registerUsersRoutes(app);
     await registerMessagesRoutes(app);
     await registerChannelsRoutes(app);
+    await registerChannelPurgeRoutes(app);
     await registerTicketsRoutes(app);
     await registerKeysRoutes(app);
     await registerMessageRoutes(app);

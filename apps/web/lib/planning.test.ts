@@ -65,3 +65,27 @@ test('Paris deadline: Monday 12:00 Paris of the permanence week, winter and summ
     // Monday itself, in summer (UTC+2): Monday 6 July 2026, 10:00 UTC
     assert.equal(parisRegistrationDeadline(new Date('2026-07-06T18:00:00Z')).toISOString(), '2026-07-06T10:00:00.000Z');
 });
+
+test('series (#328): only the weekdays chosen, both ends included', async () => {
+    const {seriesDays} = await import('./planning');
+    // Monday 7 to Sunday 20 December 2026: Mondays, Wednesdays and Fridays
+    assert.deepEqual(seriesDays('2026-12-07', '2026-12-20', [1, 3, 5]),
+        ['2026-12-07', '2026-12-09', '2026-12-11', '2026-12-14', '2026-12-16', '2026-12-18']);
+    assert.equal(seriesDays('2026-12-07', '2026-12-13', [0, 1, 2, 3, 4, 5, 6]).length, 7);
+    assert.deepEqual(seriesDays('2026-12-07', '2026-12-13', []), []);
+    assert.deepEqual(seriesDays('2026-12-07', '2026-12-06', [1]), []);
+    // Across the change to winter time
+    assert.deepEqual(seriesDays('2026-10-24', '2026-10-26', [0, 1, 6]), ['2026-10-24', '2026-10-25', '2026-10-26']);
+    assert.deepEqual(seriesDays('2026-12-09', null, [1]), ['2026-12-09']);
+});
+
+test('deleting a period: whole days, the last one included', async () => {
+    const {periodBounds, periodSummary} = await import('./planning');
+    const b = periodBounds('2026-12-21', '2027-01-03')!;
+    assert.equal(b.from.getTime(), new Date(2026, 11, 21).getTime());
+    assert.equal(b.to.getTime(), new Date(2027, 0, 4).getTime());
+    assert.equal(periodBounds('2026-12-21', '2026-12-20'), null);
+    assert.equal(periodSummary({count: 0, volunteers: 0}), 'Aucune permanence sur cette période.');
+    assert.equal(periodSummary({count: 1, volunteers: 0}), "1 permanence sera supprimée. Aucun·e bénévole n'y est inscrit·e.");
+    assert.equal(periodSummary({count: 14, volunteers: 5}), '14 permanences seront supprimées. 5 bénévoles inscrit·e·s seront prévenu·e·s.');
+});
