@@ -22,12 +22,13 @@ import {
 } from "lucide-react";
 import {constructMetadata} from "@/lib/metadata";
 import {getAccess} from "@/lib/userPermissions";
-import {type HomeData, type HomeShift, type HomeTodo, type HomeWeekEvent, loadHome} from "@/lib/home-data";
+import {type HomeData, type HomeNeed, type HomeShift, type HomeTodo, type HomeWeekEvent, loadHome} from "@/lib/home-data";
 import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
 import {PermanencePresence} from "@/components/permanence-presence";
 import {HomeLiveRefresh, PermanenceProgress} from "@/components/home/home-live";
+import {RegisterButton, ShiftActions} from "@/components/home/home-actions";
 import {cn} from "@/lib/utils";
 
 export const metadata = constructMetadata({
@@ -38,8 +39,8 @@ export const metadata = constructMetadata({
 /**
  * The volunteer's home: first what is going on (the permanence, with whether they are in it and
  * who is there), then what waits for them (their écoutes, transmissions, mentions, messages), their
- * next permanences, where help is needed, the coming week, the latest exchanges, their own figures
- * and shortcuts. One column on a phone, up to four on a wide screen (the sections flow like a
+ * next permanences (to leave one), where help is needed (to join), the coming week, the latest
+ * exchanges, their own figures and shortcuts. The planning has one way in, the header's button. One column on a phone, up to four on a wide screen (the sections flow like a
  * masonry). Read on the server, refreshed live (HomeLiveRefresh).
  */
 
@@ -62,7 +63,6 @@ function dayLabel(d: Date, now: Date): string {
 }
 
 const span = (start: Date, end: Date) => `${time(start)} – ${time(end)}`;
-const planningLink = (d: Date) => `/app/planning?date=${dayKey(d)}`;
 
 function relative(d: Date, now: Date): string {
     const minutes = Math.round((d.getTime() - now.getTime()) / 60_000);
@@ -88,12 +88,18 @@ export default async function Home() {
             <HomeLiveRefresh/>
 
             {/* Who and where; the sidebar's button takes the start of the first line */}
-            <header className="mb-5 pl-10 sm:mb-6 md:pl-8">
-                <p className="text-sm text-muted-foreground">{fullDate(now)}</p>
-                <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                    {evening ? "Bonsoir" : "Bonjour"}{data.name ? ` ${data.name}` : ""}
-                </h1>
-                {intro && <p className="mt-1 text-muted-foreground">{intro}</p>}
+            <header className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-3 pl-10 sm:mb-6 md:pl-8">
+                <div className="min-w-0 flex-1">
+                    <p className="text-sm text-muted-foreground">{fullDate(now)}</p>
+                    <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+                        {evening ? "Bonsoir" : "Bonjour"}{data.name ? ` ${data.name}` : ""}
+                    </h1>
+                    {intro && <p className="mt-1 text-muted-foreground">{intro}</p>}
+                </div>
+                {/* The one way into the planning: everything else is done from here */}
+                <Button variant="outline" asChild className="max-sm:w-full">
+                    <Link href="/app/planning"><CalendarDays aria-hidden/> Voir tout le planning</Link>
+                </Button>
             </header>
 
             <NowPanel data={data}/>
@@ -110,16 +116,15 @@ export default async function Home() {
                     )}
                 </Section>
 
-                <Section title="Mes prochaines permanences" icon={CalendarDays}
-                         action={<Link href="/app/planning" className="text-sm font-medium text-primary hover:underline">Planning</Link>}>
+                <Section title="Mes prochaines permanences" icon={CalendarDays}>
                     {data.shifts.length === 0 ? (
                         <Empty icon={CalendarPlus}>
-                            Aucune permanence prévue dans les 3 prochaines semaines.{" "}
-                            <Link href="/app/planning" className="font-medium text-primary hover:underline">S&apos;inscrire</Link>
+                            Aucune permanence prévue dans les 3 prochaines semaines.
+                            {data.needs.length > 0 && " Inscrivez-vous sur un créneau où l'on a besoin de vous."}
                         </Empty>
                     ) : (
                         <ol className="divide-y">
-                            {data.shifts.map(s => <ShiftRow key={s.eventId} shift={s} now={now}/>)}
+                            {data.shifts.map(s => <ShiftRow key={s.eventId} shift={s} now={now} canLeave={data.canUnregister}/>)}
                         </ol>
                     )}
                 </Section>
@@ -129,21 +134,7 @@ export default async function Home() {
                         <Empty icon={CircleCheck}>Les permanences des 3 prochaines semaines ont atteint leur objectif dans vos rôles.</Empty>
                     ) : (
                         <ul className="divide-y">
-                            {data.needs.map(n => (
-                                <li key={n.eventId}>
-                                    <RowLink href={planningLink(n.start)}>
-                                        <DateBlock date={n.start}/>
-                                        <span className="min-w-0 flex-1">
-                                            <span className="block text-sm font-medium">{dayLabel(n.start, now)} · {span(n.start, n.end)}</span>
-                                            <span className="block truncate text-sm text-muted-foreground">{n.title}</span>
-                                            <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
-                                                {n.slots.map(s => `il manque ${s.left} · ${s.role}`).join(" — ")}
-                                            </span>
-                                        </span>
-                                        <span className="shrink-0 text-sm font-medium text-primary">S&apos;inscrire</span>
-                                    </RowLink>
-                                </li>
-                            ))}
+                            {data.needs.map(n => <NeedRow key={n.eventId} need={n} now={now} canJoin={data.canRegister}/>)}
                         </ul>
                     )}
                 </Section>
@@ -192,7 +183,6 @@ export default async function Home() {
                         <Shortcut href="/app/chat" icon={MessagesSquare} label="Chat permanence"/>
                         <Shortcut href="/app/be" icon={MessageSquareMore} label="Discussion BE libre"/>
                         <Shortcut href="/app/benevoles" icon={Users} label="Chat bénévoles"/>
-                        <Shortcut href="/app/planning" icon={CalendarDays} label="Planning"/>
                         {data.manages && <Shortcut href="/app/live" icon={Gauge} label="Suivi de permanence"/>}
                         {data.managesAccounts && <Shortcut href="/app/admin/users" icon={UsersRound} label="Bénévoles"/>}
                     </div>
@@ -295,9 +285,6 @@ function NowPanel({data}: {data: HomeData}) {
                             <p className="text-sm text-muted-foreground">{next.title} · {relative(next.start, data.now)}</p>
                         </div>
                     </div>
-                    <Button variant="outline" asChild className="max-sm:w-full">
-                        <Link href={planningLink(next.start)}><CalendarDays aria-hidden/> Voir dans le planning</Link>
-                    </Button>
                 </div>
             ) : (
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -307,12 +294,13 @@ function NowPanel({data}: {data: HomeData}) {
                         </span>
                         <div className="min-w-0 flex-1">
                             <h2 id="now-title" className="text-lg font-semibold sm:text-xl">Pas de permanence en ce moment</h2>
-                            <p className="text-sm text-muted-foreground">Et aucune de prévue pour vous : choisissez un créneau dans le planning.</p>
+                            <p className="text-sm text-muted-foreground">
+                                {data.needs.length > 0
+                                    ? "Et aucune de prévue pour vous : inscrivez-vous ci-dessous, là où l'on a besoin de vous."
+                                    : "Et aucune de prévue pour vous : choisissez un créneau dans le planning."}
+                            </p>
                         </div>
                     </div>
-                    <Button asChild className="max-sm:w-full">
-                        <Link href="/app/planning"><CalendarPlus aria-hidden/> Ouvrir le planning</Link>
-                    </Button>
                 </div>
             )}
         </section>
@@ -329,11 +317,10 @@ function WeekList({week, now}: {week: HomeWeekEvent[]; now: Date}) {
                 const weekday = day.toLocaleDateString("fr-FR", {timeZone: TZ, weekday: "short"}).replace(".", "");
                 return (
                     <li key={dayKey(day)} className="flex gap-3 px-4 py-2.5">
-                        <Link href={planningLink(day)}
-                              className="w-14 shrink-0 rounded-sm pt-0.5 text-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <span className="w-14 shrink-0 pt-0.5 text-sm">
                             <span className="font-medium capitalize">{weekday}</span>{" "}
                             <span className="text-muted-foreground tabular-nums">{day.toLocaleDateString("fr-FR", {timeZone: TZ, day: "numeric"})}</span>
-                        </Link>
+                        </span>
                         {events.length === 0 ? (
                             <span className="pt-0.5 text-sm text-muted-foreground">—</span>
                         ) : (
@@ -342,8 +329,8 @@ function WeekList({week, now}: {week: HomeWeekEvent[]; now: Date}) {
                                     const full = e.goal > 0 && e.filled >= e.goal;
                                     return (
                                         <li key={e.id}>
-                                            <Link href={planningLink(e.start)} title={`${e.title} · ${e.filled} inscrits pour un objectif de ${e.goal}${e.mine ? " · vous y êtes inscrit·e" : ""}`}
-                                                  className={cn("flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs tabular-nums hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                            <span title={`${e.title} · ${e.filled} inscrits pour un objectif de ${e.goal}${e.mine ? " · vous y êtes inscrit·e" : ""}`}
+                                                  className={cn("flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs tabular-nums",
                                                       e.mine && "border-main/60 bg-main/15 font-medium")}>
                                                 {span(e.start, e.end)}
                                                 {e.goal > 0 && (
@@ -352,7 +339,7 @@ function WeekList({week, now}: {week: HomeWeekEvent[]; now: Date}) {
                                                     </span>
                                                 )}
                                                 <span className="sr-only">{e.title}{e.mine ? ", vous y êtes inscrit·e" : ""}</span>
-                                            </Link>
+                                            </span>
                                         </li>
                                     );
                                 })}
@@ -404,7 +391,9 @@ function Empty({icon: Icon, children}: {icon: ComponentType<{className?: string}
     );
 }
 
-function RowLink({href, children}: {href: string; children: ReactNode}) {
+/** A row opening what it shows; without `href`, the same row, only to read. */
+function RowLink({href, children}: {href?: string; children: ReactNode}) {
+    if (!href) return <div className="flex items-center gap-3 px-4 py-3">{children}</div>;
     return (
         <Link href={href}
               className="group flex items-center gap-3 px-4 py-3 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -441,7 +430,7 @@ function TodoRow({todo, now}: {todo: HomeTodo; now: Date}) {
                 return {href: todo.href, icon: Mail, tone: "blue" as const, title: "Message privé", detail: `De ${todo.label}`};
             case "pending":
                 return {
-                    href: planningLink(todo.start), icon: Hourglass, tone: "muted" as const,
+                    href: undefined, icon: Hourglass, tone: "muted" as const,
                     title: todo.withdrawal ? "Désinscription en attente" : "Inscription en attente",
                     detail: `${todo.title} · ${dayLabel(todo.start, now).toLowerCase()} · validation par un·e responsable`,
                 };
@@ -464,7 +453,7 @@ function TodoRow({todo, now}: {todo: HomeTodo; now: Date}) {
                     <span className="block text-sm font-medium">{row.title}</span>
                     <span className="block truncate text-sm text-muted-foreground">{row.detail}</span>
                 </span>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden/>
+                {row.href && <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden/>}
             </RowLink>
         </li>
     );
@@ -484,21 +473,53 @@ function DateBlock({date, large}: {date: Date; large?: boolean}) {
     );
 }
 
-function ShiftRow({shift, now}: {shift: HomeShift; now: Date}) {
+/** One of their permanences, with what they can do about it (leave, cancel a request, stay). */
+function ShiftRow({shift, now, canLeave}: {shift: HomeShift; now: Date; canLeave: boolean}) {
     return (
-        <li>
-            <RowLink href={planningLink(shift.start)}>
-                <DateBlock date={shift.start}/>
-                <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{dayLabel(shift.start, now)} · {span(shift.start, shift.end)}</span>
-                    <span className="block truncate text-sm text-muted-foreground">{shift.title} · {shift.role}</span>
+        <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+            <DateBlock date={shift.start}/>
+            <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{dayLabel(shift.start, now)} · {span(shift.start, shift.end)}</span>
+                <span className="block truncate text-sm text-muted-foreground">{shift.title} · {shift.role}</span>
+                <span className="mt-1 block">
+                    {shift.withdrawal
+                        ? <Badge variant="outline">Départ demandé</Badge>
+                        : shift.status === "pending"
+                            ? <Badge variant="outline" className="border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-300">En attente</Badge>
+                            : <span className="text-xs text-muted-foreground">{relative(shift.start, now)}</span>}
                 </span>
-                {shift.withdrawal
-                    ? <Badge variant="outline" className="shrink-0">Départ demandé</Badge>
-                    : shift.status === "pending"
-                        ? <Badge variant="outline" className="shrink-0 border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-300">En attente</Badge>
-                        : <span className="shrink-0 text-xs text-muted-foreground">{relative(shift.start, now)}</span>}
-            </RowLink>
+            </span>
+            {(canLeave || shift.withdrawal) && (
+                <span className="shrink-0 max-sm:ml-auto">
+                    <ShiftActions eventId={shift.eventId} slotId={shift.slotId} registrationId={shift.registrationId}
+                                  status={shift.status} withdrawal={shift.withdrawal} afterDeadline={shift.afterDeadline}
+                                  label={`${fullDate(shift.start).toLowerCase()}, ${span(shift.start, shift.end)}`}/>
+                </span>
+            )}
+        </li>
+    );
+}
+
+/** A permanence short of volunteers in their roles, with a button per slot to join it. */
+function NeedRow({need, now, canJoin}: {need: HomeNeed; now: Date; canJoin: boolean}) {
+    return (
+        <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+            <DateBlock date={need.start}/>
+            <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{dayLabel(need.start, now)} · {span(need.start, need.end)}</span>
+                <span className="block truncate text-sm text-muted-foreground">{need.title}</span>
+                <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
+                    {need.slots.map(s => `il manque ${s.left} · ${s.role}`).join(" — ")}
+                </span>
+            </span>
+            {canJoin && (
+                <span className="flex shrink-0 flex-wrap justify-end gap-1.5 max-sm:ml-auto">
+                    {need.slots.map(s => (
+                        <RegisterButton key={s.slotId} eventId={need.eventId} slotId={s.slotId} afterDeadline={need.afterDeadline}
+                                        role={need.slots.length > 1 ? s.role : undefined}/>
+                    ))}
+                </span>
+            )}
         </li>
     );
 }

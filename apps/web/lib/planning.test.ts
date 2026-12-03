@@ -55,3 +55,13 @@ test('slot hours: inside the permanence, across midnight, nothing sent for the w
     assert.ok('error' in slotsPayload([draft('22:00', '21:00')], '2026-12-03', '20:00', '23:00'));
     assert.ok('error' in slotsPayload([draft('22:00', '23:30')], '2026-12-03', '20:00', '23:00'));
 });
+
+test('Paris deadline: Monday 12:00 Paris of the permanence week, winter and summer', async () => {
+    const {parisRegistrationDeadline} = await import('./planning');
+    // Thursday 3 December 2026, 20:00 Paris (UTC+1): Monday 30 November, 11:00 UTC
+    assert.equal(parisRegistrationDeadline(new Date('2026-12-03T19:00:00Z')).toISOString(), '2026-11-30T11:00:00.000Z');
+    // Sunday 23:30 Paris is still the same week (Sunday 6 December 2026 → Monday 30 November)
+    assert.equal(parisRegistrationDeadline(new Date('2026-12-06T22:30:00Z')).toISOString(), '2026-11-30T11:00:00.000Z');
+    // Monday itself, in summer (UTC+2): Monday 6 July 2026, 10:00 UTC
+    assert.equal(parisRegistrationDeadline(new Date('2026-07-06T18:00:00Z')).toISOString(), '2026-07-06T10:00:00.000Z');
+});

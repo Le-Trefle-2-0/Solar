@@ -4,6 +4,7 @@ import {mentionCounts} from "@/lib/mention-store";
 import {DIRECT_PREFIX} from "@/lib/direct-channel";
 import {MENTION_RE} from "@/lib/mentions";
 import {channelMentionsToText} from "@/lib/channel-mentions";
+import {parisRegistrationDeadline, roleLabel} from "@/lib/planning";
 
 /**
  * What a volunteer sees first when they open Solar (app/app/page.tsx): the permanence going on, what
@@ -17,6 +18,12 @@ const JOIN_EARLY_MINUTES = 30;
 const AHEAD_DAYS = 21;
 /** A closed écoute still asks for its transmission this long (same as the API's reminders). */
 const TRANSMISSION_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * The permanences a volunteer may still be asked to join (the "on a besoin de vous" list). Every
+ * permanence for now; a cancelled one (#329) is to be left out here, in this one place.
+ */
+const OPEN_FOR_VOLUNTEERS = {} as const;
 
 export type HomePermanence = {
     id: string;
@@ -39,6 +46,9 @@ export type HomeTodo =
 
 export type HomeShift = {
     eventId: string;
+    /** The slot and the registration on it, for the actions (leave, cancel a request) */
+    slotId: string;
+    registrationId: string;
     title: string;
     start: Date;
     end: Date;
@@ -46,6 +56,8 @@ export type HomeShift = {
     /** "pending": asked after the deadline, waiting for a manager; withdrawal: asked to leave */
     status: "confirmed" | "pending";
     withdrawal: boolean;
+    /** Past Monday 12:00 of its week: leaving is a request a manager answers */
+    afterDeadline: boolean;
 };
 
 export type HomeNeed = {
@@ -54,7 +66,9 @@ export type HomeNeed = {
     start: Date;
     end: Date;
     /** Slots of the member's own roles still below their target (a target, not a limit), with how many are missing */
-    slots: {role: string; left: number; goal: number}[];
+    slots: {slotId: string; role: string; left: number; goal: number}[];
+    /** Past Monday 12:00 of its week: joining is a request a manager answers */
+    afterDeadline: boolean;
 };
 
 /** A permanence of the coming days, with how full it is */
@@ -84,6 +98,9 @@ export type HomeData = {
     /** Assigns écoutes, sees the live dashboard */
     manages: boolean;
     managesAccounts: boolean;
+    /** May register on, and leave, their own slots (the home's buttons) */
+    canRegister: boolean;
+    canUnregister: boolean;
     permanence: HomePermanence | null;
     /** Écoutes waiting for a volunteer (for those who handle them) */
     waiting: number;
@@ -128,8 +145,8 @@ export async function loadHome(access: Access): Promise<HomeData> {
         prisma.eventRegistration.findMany({
             where: {userId, roleSlot: {event: {end: {gt: now}, start: {lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}}}},
             select: {
-                status: true, withdrawalRequestedAt: true,
-                roleSlot: {select: {role: true, startsAt: true, endsAt: true, event: {select: {id: true, title: true, start: true, end: true}}}},
+                id: true, status: true, withdrawalRequestedAt: true,
+                roleSlot: {select: {id: true, role: true, startsAt: true, endsAt: true, event: {select: {id: true, title: true, start: true, end: true}}}},
             },
         }),
         prisma.ticket.findMany({
@@ -147,10 +164,10 @@ export async function loadHome(access: Access): Promise<HomeData> {
         prisma.userChannelRead.findMany({where: {userId}, select: {channelId: true, lastRead: true}}),
         // Upcoming permanences with their slots, for the open places
         prisma.event.findMany({
-            where: {start: {gt: now, lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}},
+            where: {...OPEN_FOR_VOLUNTEERS, start: {gt: now, lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}},
             select: {
                 id: true, title: true, start: true, end: true,
-                roleSlots: {select: {role: true, goalCount: true, registrations: {where: {status: "confirmed"}, select: {userId: true}}}},
+                roleSlots: {select: {id: true, role: true, goalCount: true, registrations: {where: {status: "confirmed"}, select: {userId: true}}}},
             },
             orderBy: {start: "asc"},
         }),
@@ -189,10 +206,12 @@ export async function loadHome(access: Access): Promise<HomeData> {
         if (shiftsById.has(e.id)) continue;
         shiftsById.set(e.id, {
             eventId: e.id, title: e.title,
+            slotId: r.roleSlot.id, registrationId: r.id,
             start: r.roleSlot.startsAt ?? e.start, end: r.roleSlot.endsAt ?? e.end,
-            role: r.roleSlot.role,
+            role: roleLabel(r.roleSlot.role),
             status: r.status === "pending" ? "pending" : "confirmed",
             withdrawal: !!r.withdrawalRequestedAt,
+            afterDeadline: now > parisRegistrationDeadline(e.start),
         });
     }
     const shifts = [...shiftsById.values()].sort((a, b) => a.start.getTime() - b.start.getTime());
@@ -206,7 +225,8 @@ export async function loadHome(access: Access): Promise<HomeData> {
             eventId: e.id, title: e.title, start: e.start, end: e.end,
             slots: e.roleSlots
                 .filter(s => roles.has(s.role) && s.registrations.length < s.goalCount)
-                .map(s => ({role: s.role, left: s.goalCount - s.registrations.length, goal: s.goalCount})),
+                .map(s => ({slotId: s.id, role: roleLabel(s.role), left: s.goalCount - s.registrations.length, goal: s.goalCount})),
+            afterDeadline: now > parisRegistrationDeadline(e.start),
         }))
         .filter(e => e.slots.length > 0)
         .slice(0, 4);
@@ -329,6 +349,8 @@ export async function loadHome(access: Access): Promise<HomeData> {
         handlesEcoutes,
         manages,
         managesAccounts: access.managesAccounts,
+        canRegister: can(access.permissions, "permanence.register"),
+        canUnregister: can(access.permissions, "permanence.unregister"),
         permanence,
         waiting,
         todos,
