@@ -1,17 +1,15 @@
 import {io, Socket} from "socket.io-client";
+import {clearJwtCache, getFreshJwt} from "@/lib/api";
 
 let socket: Socket | null = null;
 
-export async function initSocket(jwt: string): Promise<Socket | null> {
-    if (socket) {
-        if (jwt && (socket.auth as any)?.jwt !== jwt) {
-             
-            console.log('[ws] updating jwt and reconnecting');
-            (socket.auth as any).jwt = jwt;
-            socket.disconnect().connect();
-        }
-        return socket;
-    }
+/**
+ * The realtime connection, made once. Its sign-in token is asked for at every (re)connection
+ * attempt (auth as a function), never kept from the first one: a JWT lives 15 minutes, and an
+ * expired one is refused, which socket.io does not retry by itself (context/Socket.tsx does).
+ */
+export async function initSocket(): Promise<Socket | null> {
+    if (socket) return socket;
 
     // Build a robust base URL for Socket.IO origin
     // Priority:
@@ -67,7 +65,9 @@ export async function initSocket(jwt: string): Promise<Socket | null> {
     const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
     const rejectUnauthorized = rejectUnauth ? rejectUnauth === 'true' : (process.env.NODE_ENV === 'production' && !isLocal);
     socket = io(base, {
-        auth: {jwt},
+        auth: (cb) => {
+            void getFreshJwt().then(jwt => cb({jwt}), () => cb({}));
+        },
         transports: finalTransports as any,
         upgrade: true, // Allow upgrading from polling to websocket if it was downgraded
         rememberUpgrade: true,
@@ -89,10 +89,11 @@ export async function initSocket(jwt: string): Promise<Socket | null> {
     });
     // A warning, not an error: the client retries by itself (service restarting, expired token)
     const onConnectError = (err: any) => {
+        // Refused (an expired or revoked token): the next attempt asks for a new one
+        if (/auth/i.test(String(err?.message))) clearJwtCache();
         console.warn('[ws] connect_error', err?.message || err, {
             base,
             transport: socket?.io?.engine?.transport?.name,
-            auth: !!jwt
         });
     };
     socket.on('connect_error', onConnectError);

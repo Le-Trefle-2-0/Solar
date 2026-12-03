@@ -1,7 +1,7 @@
 'use client';
 
 import React, {createContext, useContext, useEffect, useRef, useState} from "react";
-import {initSocket, joinChannel, leaveChannel} from "@/lib/socket";
+import {getSocket, initSocket, joinChannel, leaveChannel} from "@/lib/socket";
 import {apiFetch, getJwt} from "@/lib/api";
 import {PERMISSION_METADATA} from "@/lib/permissions";
 import {Socket} from "socket.io-client";
@@ -69,7 +69,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
                     }
                     return;
                 }
-                const s = await initSocket(token);
+                // Signed in: the socket asks for its own fresh token at each connection
+                const s = await initSocket();
                 if (isMounted) {
                     setSocket(s);
                     setConnecting(false);
@@ -111,13 +112,14 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
             }
         };
 
-        const onConnectError = (err: any) => {
+        const onConnectError = () => {
             setConnected(false);
             setConnecting(false);
-            // Don't show overlay immediately on connect error if we were already connected
-            // This prevents blinking when switching transports or during brief interruptions
-            if (!connected && !socket.active) {
+            // Refused (not a network hiccup): socket.io stops there, the recovery below goes on;
+            // the screen says so at once
+            if (!socket.active) {
                 setShowOverlay(true);
+                if (!overlayTimerRef.current) overlayTimerRef.current = setTimeout(() => setTrouble(true), 5000);
             }
         };
 
@@ -125,8 +127,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
             setConnected(false);
             console.warn('[ws] disconnected:', reason);
 
-            // If it's a deliberate disconnect, don't show overlay
-            if (reason === 'io client disconnect' || reason === 'io server disconnect') return;
+            // Only our own disconnect (signing out) is not a loss: the server closing the
+            // connection is one, and is reconnected below
+            if (reason === 'io client disconnect') return;
 
             // Wait 2 seconds before showing overlay to handle micro-reconnections
             if (!disconnectTimerRef.current) {
@@ -173,7 +176,61 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
             socket.io.off('reconnect', onReconnect);
             if (disconnectTimerRef.current) clearTimeout(disconnectTimerRef.current);
         };
-    }, [socket, connected]);
+    }, [socket]);
+
+    // ---- Recovery: socket.io retries network losses by itself, but not a refused connection
+    // (an expired token) nor one the server closed. Those are retried here, with a growing pause;
+    // and whenever the network comes back, the window is shown again, or every 15 seconds, a
+    // socket left disconnected is reconnected. Never after signing out (closeSocket).
+    useEffect(() => {
+        if (!socket) return;
+        let retry: ReturnType<typeof setTimeout> | null = null;
+        let delay = 1000;
+        const ours = () => getSocket() === socket;
+        const reconnect = () => {
+            if (!ours() || socket.connected || socket.active) return;
+            socket.connect();
+        };
+        const reconnectSoon = () => {
+            if (retry || !ours() || socket.connected) return;
+            retry = setTimeout(() => {
+                retry = null;
+                reconnect();
+                delay = Math.min(delay * 2, 15_000);
+            }, delay);
+        };
+        const onConnect = () => {
+            delay = 1000;
+            if (retry) clearTimeout(retry);
+            retry = null;
+        };
+        const onConnectError = () => {
+            if (!socket.active) reconnectSoon();
+        };
+        const onDisconnect = (reason: string) => {
+            if (reason === 'io server disconnect') reconnectSoon();
+        };
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') reconnect();
+        };
+        socket.on('connect', onConnect);
+        socket.on('connect_error', onConnectError);
+        socket.on('disconnect', onDisconnect);
+        window.addEventListener('online', reconnect);
+        window.addEventListener('focus', reconnect);
+        document.addEventListener('visibilitychange', onVisible);
+        const watchdog = setInterval(reconnect, 15_000);
+        return () => {
+            socket.off('connect', onConnect);
+            socket.off('connect_error', onConnectError);
+            socket.off('disconnect', onDisconnect);
+            window.removeEventListener('online', reconnect);
+            window.removeEventListener('focus', reconnect);
+            document.removeEventListener('visibilitychange', onVisible);
+            clearInterval(watchdog);
+            if (retry) clearTimeout(retry);
+        };
+    }, [socket]);
 
     useEffect(() => {
         if (!socket) return;
@@ -273,8 +330,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
             {/* The desktop app's loading screen, here too: shown with the server down */}
             {showOverlay && (
                 <ConnectionLost trouble={trouble} onRetry={() => {
-                    // Without waiting for the next automatic attempt
-                    if (socket && !socket.connected) socket.connect();
+                    // Now, without waiting for the next automatic attempt (even in the middle of
+                    // socket.io's own pause between two)
+                    if (!socket || socket.connected) return;
+                    if (socket.active) socket.disconnect();
+                    socket.connect();
                 }}/>
             )}
             {children}

@@ -79,7 +79,23 @@ const {httpServer, io, enableCluster} = createWsServer({
         // API's isBotAccount)
         return data?.valid && data.user?.id?.startsWith('bot_') ? {userId: data.user.id} : null;
     },
-    getSession: (userId, sid) => internalPost<WsSession>('/v1/internal/ws/session', {userId, sid}),
+    // null: the API says the session is over (signed out, banned…); undefined: it could not be
+    // asked (restarting, timeout), which ends nothing
+    getSession: async (userId, sid) => {
+        try {
+            const res = await fetch(`${API_BASE}/v1/internal/ws/session`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', Authorization: `Bearer ${INTERNAL_SECRET}`},
+                body: JSON.stringify({userId, sid}),
+                signal: AbortSignal.timeout(5000),
+            });
+            if (res.ok) return await res.json() as WsSession;
+            return res.status === 404 || res.status === 400 ? null : undefined;
+        } catch (e) {
+            console.error('[ws] internal call /v1/internal/ws/session failed:', e);
+            return undefined;
+        }
+    },
     // Nothing is relayed when the API cannot answer
     getStoredMessage: (userId, channelId, id) =>
         internalPost<{content: string; replyID: number | null}>('/v1/internal/ws/message', {userId, channelId, id}),
