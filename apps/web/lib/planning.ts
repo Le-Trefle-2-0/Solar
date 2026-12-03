@@ -158,3 +158,38 @@ export const STAFFING_DOT: Record<Staffing['tone'], string> = {
     partial: 'bg-orange-500',
     empty: 'bg-red-600',
 };
+
+const PARIS = 'Europe/Paris';
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** Wall-clock parts of `date` in Paris. */
+function parisParts(date: Date) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: PARIS, hourCycle: 'h23', weekday: 'short',
+        year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+    }).formatToParts(date);
+    const get = (type: string) => parts.find(p => p.type === type)!.value;
+    return {
+        year: Number(get('year')), month: Number(get('month')), day: Number(get('day')),
+        hour: Number(get('hour')), minute: Number(get('minute')), second: Number(get('second')),
+        weekday: get('weekday'),
+    };
+}
+
+/**
+ * When registering for a permanence stops being free: Monday 12:00, Paris time, of its week,
+ * whatever the server's time zone. Same rule as the API's registrationDeadline (planningRules.ts),
+ * for pages read on the server that have no API response to take it from (the home).
+ */
+export function parisRegistrationDeadline(eventStart: Date): Date {
+    const p = parisParts(eventStart);
+    const monday = new Date(Date.UTC(p.year, p.month - 1, p.day - WEEKDAYS.indexOf(p.weekday), 12, 0));
+    const wanted = monday.getTime();
+    const offsetAt = (ts: number) => {
+        const q = parisParts(new Date(ts));
+        return Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute, q.second) - ts;
+    };
+    let ts = wanted - offsetAt(wanted);
+    ts = wanted - offsetAt(ts); // settles around daylight saving time changes
+    return new Date(ts);
+}
