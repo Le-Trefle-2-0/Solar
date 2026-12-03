@@ -64,7 +64,7 @@ export function Ecoutes() {
         <Stack.Screen
           options={{
             headerRight: () => (
-              <Pressable onPress={() => router.push('/tableau-de-bord')} accessibilityRole="button" accessibilityLabel="Tableau de bord en direct" hitSlop={8}>
+              <Pressable onPress={() => router.push('/tableau-de-bord')} accessibilityRole="button" accessibilityLabel="Suivi de permanence" hitSlop={8}>
                 <SymbolView name={{ ios: 'gauge.with.dots.needle.67percent', android: 'monitoring' }} size={22} tintColor={colors.label} />
               </Pressable>
             ),

@@ -35,7 +35,9 @@ test('staffing: full, some places left, or a slot with nobody', async () => {
     assert.equal(staffing(event(slot(1, 1), slot(3, 3))).tone, 'full');
     assert.equal(staffing(event(slot(1, 1), slot(3, 2))).tone, 'partial');
     assert.equal(staffing(event(slot(1, 0), slot(3, 3))).tone, 'empty');
-    assert.equal(staffing(event(slot(1, 1), slot(3, 2))).label, '1 place libre');
+    assert.equal(staffing(event(slot(1, 1), slot(3, 2))).label, 'il manque 1 personne');
+    // A target, not a limit: more than the target is still reached
+    assert.equal(staffing(event(slot(1, 2), slot(3, 5))).tone, 'full');
 });
 
 test('slot hours: inside the permanence, across midnight, nothing sent for the whole of it', async () => {

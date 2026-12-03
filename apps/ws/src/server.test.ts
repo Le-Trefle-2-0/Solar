@@ -153,6 +153,8 @@ test('ws: the author of a relayed message is the sender, whatever the client cla
     const [msg] = await got;
     assert.equal(msg.author.id, 'vol');
     assert.equal(msg.author.username, 'Vol');
+    // Named as in the API's messages, which the website and the app read
+    assert.equal(msg.author.name, 'Vol');
     // The stored content is relayed, neutralised, never the client's copy
     assert.equal(/<[a-zA-Z]/.test(msg.content), false);
     assert.match(msg.content, /onerror/);

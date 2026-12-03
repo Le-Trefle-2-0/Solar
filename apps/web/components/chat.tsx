@@ -5,6 +5,7 @@ import {EmojiPicker, EmojiPickerContent, EmojiPickerFooter, EmojiPickerSearch,} 
 import {
     Check,
     ChevronsUpDown,
+    Hash,
     Info,
     Laugh,
     MessageCircleOff,
@@ -62,7 +63,7 @@ import {Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandL
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,} from "@/components/ui/form"
 import {Popover, PopoverContent, PopoverTrigger,} from "@/components/ui/popover"
 import type {Reaction, Ticket} from "../../../generated/prisma"
-import {useRouter} from "next/navigation";
+import {useRouter, useSearchParams} from "next/navigation";
 import {Message} from "@/components/message";
 import {useSocket} from "@/context/Socket";
 import {PermanenceVoiceControls, TicketVoiceControls} from "@/components/voice/chat-voice-controls";
@@ -71,8 +72,20 @@ import {markChannelAsRead} from "@/app/actions/chat";
 import {isDirectChannel} from "@/lib/direct-channel";
 import {VOLUNTEERS_CHANNEL_ID} from "@/lib/security/channelAccess";
 import {MemberProfileCard} from "@/components/member-profile-card";
-import {MentionContext} from "@/components/mentions";
+import {ChannelMentionContext, MentionContext} from "@/components/mentions";
 import {mentionQuery, withMentionTokens} from "@/lib/mentions";
+import {channelMentionIds, channelQuery, type ChannelRef, MAX_RESOLVE, messageLinkChannelIds, withChannelTokens} from "@/lib/channel-mentions";
+import {channelDirectoryAction, resolveChannelsAction} from "@/app/actions/channel-mentions";
+import {
+    completeEmoticon,
+    completeShortcode,
+    loadShortcodes,
+    replaceEmoticons,
+    replaceShortcodes,
+    searchShortcodes,
+    shortcodeQuery,
+    type Shortcodes,
+} from "@/lib/emoji-shortcodes";
 import {roleColorOf} from "@/lib/role-colors";
 import {presenceLook, presenceUntilLabel} from "@/lib/presence";
 import {applyPresenceEvent, loadPresences, presenceOf, useNow, usePresences} from "@/lib/presence-store";
@@ -208,6 +221,8 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
     /** True once saved; on failure the user is told and nothing is lost (see sendForm). */
     const sendMessage = async (content: string): Promise<boolean> => {
+        // The next keystroke says "typing" again at once
+        lastTypingSentRef.current = 0;
         const msg: Msg = {
             author: {
                 id: session?.user.id as string,
@@ -272,17 +287,51 @@ export function Chat(props: { channelID: string, statusID: number }) {
             setCurrentMsg("");
             setReplyTo(null);
             setMention(null);
-            // The "@Name" picked from the suggestions are sent as mentions
-            const sent = await sendMessage(withMentionTokens(draft, pickedMentions));
+            setEmojiPick(null);
+            setChannelPick(null);
+            // The "@Name" and "#Salon" picked from the suggestions are sent as mentions, the
+            // ":name:" and the smileys left (";)" at the very end) as emoji
+            const tokens = withChannelTokens(withMentionTokens(draft, pickedMentions), pickedChannels);
+            const sent = await sendMessage(replaceEmoticons(replaceShortcodes(tokens, shortcodes ?? {})));
             // Not saved: the text and the reply come back, so nothing typed is lost
             if (!sent) {
                 setCurrentMsg(current => current || draft);
                 setReplyTo(current => current ?? reply);
             } else {
                 setPickedMentions(new Map());
+                setPickedChannels(new Map());
             }
         }
     }
+
+    // As on Discord: typing while the page is in front, wherever the focus is (not in another
+    // field nor a dialog), writes in the message box. Shortcuts (Ctrl, Alt, ⌘), Tab, arrows,
+    // function keys and the like are left alone; Ctrl/⌘ + V pastes into the box too.
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            const box = textRef.current;
+            if (!box || box.disabled || box.readOnly || e.defaultPrevented || e.isComposing) return;
+            if (document.activeElement === box || !document.hasFocus()) return;
+            const altGraph = e.getModifierState?.("AltGraph");
+            const paste = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "v";
+            // A character typed (AltGr counts: @, €, { on French keyboards), not a shortcut
+            const character = e.key.length === 1 && e.key !== " " && (altGraph || (!e.ctrlKey && !e.metaKey && !e.altKey));
+            if (!character && !paste) return;
+            const active = document.activeElement as HTMLElement | null;
+            if (active && active !== document.body) {
+                if (active.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return;
+                if (active.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [cmdk-root]')) return;
+            }
+            // A dialog or a menu open elsewhere keeps the keys
+            if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"]')) return;
+            box.focus();
+            // The key's character then lands in the box, at its end
+            const end = box.value.length;
+            box.setSelectionRange(end, end);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, []);
 
     const sendTyping = async () => {
         const now = Date.now();
@@ -307,6 +356,11 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
     const [onlineUsers, setOnlineUsers] = useState<UserFromList[]>([]);
     const [allMembers, setAllMembers] = useState<UserFromList[]>([]);
+    /** The members, for the socket handlers (which keep their first render's values) */
+    const allMembersRef = useRef<UserFromList[]>([]);
+    useEffect(() => {
+        allMembersRef.current = allMembers;
+    }, [allMembers]);
 
     // ---- Mentions: "@" in the box suggests the channel's members (not in écoutes, read by the visitor)
     const canMention = status === 0;
@@ -314,6 +368,8 @@ export function Chat(props: { channelID: string, statusID: number }) {
     const [mention, setMention] = useState<{query: string; index: number} | null>(null);
     /** "@Name" picked from the suggestions → member id, turned into mentions when sending */
     const [pickedMentions, setPickedMentions] = useState<Map<string, string>>(() => new Map());
+    /** "#Name" picked from the suggestions → channel id, turned into "<#id>" when sending */
+    const [pickedChannels, setPickedChannels] = useState<Map<string, string>>(() => new Map());
     const mentionCandidates = mention
         ? allMembers
             .filter(m => m.id !== session?.user.id && m.username.toLowerCase().includes(mention.query.toLowerCase()))
@@ -344,18 +400,103 @@ export function Chat(props: { channelID: string, statusID: number }) {
         return names;
     }, [allMembers]);
     const mentionLayerRef = useRef<HTMLDivElement>(null);
-    /** The box's text cut around the "@Name" picked from the suggestions (coloured behind it) */
+    /** The box's text cut around the "@Name" and "#Salon" picked from the suggestions (coloured behind it) */
     const mentionSegments = React.useMemo(() => {
-        const names = [...pickedMentions.keys()].sort((a, b) => b.length - a.length);
-        if (!names.length || !currentMsg) return [{text: currentMsg}] as {text: string; id?: string}[];
-        const escaped = names.map(n => ("@" + n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        const tokens = [
+            ...[...pickedMentions.keys()].map(n => "@" + n),
+            ...[...pickedChannels.keys()].map(n => "#" + n),
+        ].sort((a, b) => b.length - a.length);
+        if (!tokens.length || !currentMsg) return [{text: currentMsg}] as {text: string; id?: string}[];
+        const escaped = tokens.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
         const re = new RegExp("(" + escaped.join("|") + ")", "g");
         return currentMsg.split(re).filter(Boolean).map(text => ({
             text,
-            id: text.startsWith("@") ? pickedMentions.get(text.slice(1)) : undefined,
+            id: text.startsWith("@") ? pickedMentions.get(text.slice(1))
+                : text.startsWith("#") ? pickedChannels.get(text.slice(1)) : undefined,
         }));
-    }, [currentMsg, pickedMentions]);
+    }, [currentMsg, pickedMentions, pickedChannels]);
     const mentionContext = React.useMemo(() => ({names: mentionNames, me: session?.user.id}), [mentionNames, session?.user.id]);
+
+    // ---- Channel mentions, as on Discord: "#" suggests the channels the member may open; in the
+    // messages "<#id>" shows as "# Salon", or locked for a reader who may not open it. Never in an
+    // écoute (canMention): the person listened to reads its messages.
+    /** What the reader may see of each channel mentioned in this conversation */
+    const [channelRefs, setChannelRefs] = useState<Map<string, ChannelRef>>(() => new Map());
+    const requestedChannels = useRef(new Set<string>());
+    // Mentioned channels, and the channels of the message links
+    const mentionedChannels = React.useMemo(() => {
+        const text = chat.map(m => m.content).join(" ");
+        return [...new Set([...channelMentionIds(text), ...messageLinkChannelIds(text)])];
+    }, [chat]);
+    useEffect(() => {
+        const missing = mentionedChannels.filter(id => !requestedChannels.current.has(id)).slice(0, MAX_RESOLVE);
+        if (!missing.length) return;
+        for (const id of missing) requestedChannels.current.add(id);
+        void resolveChannelsAction(missing).then(refs => setChannelRefs(prev => {
+            const next = new Map(prev);
+            for (const r of refs) next.set(r.id, r);
+            // Not answered for: not to be opened
+            for (const id of missing) if (!next.has(id)) next.set(id, {id, locked: true});
+            return next;
+        }), () => undefined);
+    }, [mentionedChannels]);
+    /** The channels that may be mentioned, loaded at the first "#" */
+    const [channelDirectory, setChannelDirectory] = useState<Extract<ChannelRef, {locked: false}>[] | null>(null);
+    const [channelPick, setChannelPick] = useState<{query: string; index: number} | null>(null);
+    const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    const channelCandidates = channelPick && channelDirectory
+        ? channelDirectory.filter(c => c.id !== channelID && fold(c.name).includes(fold(channelPick.query))).slice(0, 8)
+        : [];
+    const updateChannel = (value: string, caret: number | null) => {
+        if (!canMention) return;
+        const query = channelQuery(value.slice(0, caret ?? value.length));
+        setChannelPick(query === null ? null : {query, index: 0});
+        if (query !== null && channelDirectory === null) {
+            setChannelDirectory([]);
+            void channelDirectoryAction().then(setChannelDirectory, () => setChannelDirectory(null));
+        }
+    };
+    const pickChannel = (channel: Extract<ChannelRef, {locked: false}>) => {
+        const box = textRef.current;
+        const caret = box?.selectionStart ?? currentMsg.length;
+        const before = currentMsg.slice(0, caret).replace(/#[^\s#<>]*$/, `#${channel.name} `);
+        setPickedChannels(prev => new Map(prev).set(channel.name, channel.id));
+        // Shown at once in the message once sent, without asking again
+        setChannelRefs(prev => new Map(prev).set(channel.id, channel));
+        requestedChannels.current.add(channel.id);
+        setCurrentMsg(before + currentMsg.slice(caret));
+        setChannelPick(null);
+        requestAnimationFrame(() => {
+            box?.focus();
+            box?.setSelectionRange(before.length, before.length);
+        });
+    };
+    const showChannelList = !!channelPick && channelCandidates.length > 0;
+
+    // ---- Emoji shortcodes, as on Discord: ":wink:" becomes 😉, ":wi" suggests (lib/emoji-shortcodes.ts)
+    const [shortcodes, setShortcodes] = useState<Shortcodes | null>(null);
+    useEffect(() => {
+        void loadShortcodes().then(setShortcodes, () => undefined);
+    }, []);
+    /** The ":query" being typed, and the highlighted suggestion */
+    const [emojiPick, setEmojiPick] = useState<{query: string; index: number} | null>(null);
+    const emojiCandidates = emojiPick && shortcodes ? searchShortcodes(emojiPick.query, shortcodes) : [];
+    const updateEmoji = (value: string, caret: number | null) => {
+        const query = shortcodeQuery(value.slice(0, caret ?? value.length));
+        setEmojiPick(query === null ? null : {query, index: 0});
+    };
+    const pickEmoji = (emoji: string) => {
+        const box = textRef.current;
+        const caret = box?.selectionStart ?? currentMsg.length;
+        const before = currentMsg.slice(0, caret).replace(/:[a-z0-9_+\-]*$/i, `${emoji} `);
+        setCurrentMsg(before + currentMsg.slice(caret));
+        setEmojiPick(null);
+        requestAnimationFrame(() => {
+            box?.focus();
+            box?.setSelectionRange(before.length, before.length);
+        });
+    };
+    const showEmojiList = !!emojiPick && emojiCandidates.length > 0 && !(mention && mentionCandidates.length > 0);
     const onlineIds = new Set(onlineUsers.map(u => u.id));
     const onlineMemberCount = allMembers.filter(m => onlineIds.has(m.id)).length;
     /** In a direct conversation: the other member, with their status (offline when not connected) */
@@ -450,14 +591,32 @@ export function Chat(props: { channelID: string, statusID: number }) {
         const reloadPresences = () => void loadPresences(true);
         socket.on("connect", reloadPresences);
 
-        const onMessage = (data: Msg) => {
-            if (data.channel.id === channelID) {
+        const onMessage = (incoming: Msg) => {
+            if (incoming.channel.id === channelID) {
+                // A live message names its author as one loaded from the API does (author.name);
+                // older relays sent it as username only
+                const raw = incoming.author as Msg["author"] & {username?: string};
+                const data: Msg = raw && !raw.name
+                    ? {...incoming, author: {...raw, name: raw.username || allMembersRef.current.find(m => m.id === raw.id)?.username || ""}}
+                    : incoming;
                 const isMe = data.author.id === session?.user.id;
                 setChat((pre) => {
                     const exists = (data as MsgWithID).id && pre.some(m => m.id === (data as MsgWithID).id);
                     if (exists) return pre;
                     return [...pre, data as MsgWithID];
                 })
+                // Their message is here: no longer "typing"
+                const authorId = data.author?.id;
+                if (authorId) {
+                    const pending = typingTimeoutsRef.current.get(authorId);
+                    if (pending) clearTimeout(pending);
+                    typingTimeoutsRef.current.delete(authorId);
+                    setTypingUsers(prev => {
+                        const next = prev.filter(p => p.id !== authorId);
+                        if (next.length === 0) setShowTyping(false);
+                        return next;
+                    });
+                }
                 if (timer) clearTimeout(timer)
                 
                 // Mark as read if at bottom or if it's my own message
@@ -471,6 +630,8 @@ export function Chat(props: { channelID: string, statusID: number }) {
         };
 
         const onTyping = (data: any) => {
+            // Never oneself (this tab, or another tab of the same account)
+            if (data?.user?.id && data.user.id === session?.user.id) return;
             if (data && data.user && data.id === channelID) {
                 const u = data.user as { id: string; name: string; image: string | null };
                 setTypingUsers(prev => {
@@ -753,6 +914,52 @@ export function Chat(props: { channelID: string, statusID: number }) {
         }
     }, [chat, loadingOlder]);
 
+    // ---- Opened from a message link (?message=<id>, app/app/m/...): older messages are loaded
+    // until it is there (2000 at most), then it is shown in the middle, highlighted a moment
+    const searchParams = useSearchParams();
+    const targetMessage = Number(searchParams.get("message")) || null;
+    const jump = useRef<{target: number | null; pages: number}>({target: null, pages: 0});
+    useEffect(() => {
+        if (!targetMessage || loadingMessages) return;
+        if (jump.current.target !== targetMessage) jump.current = {target: targetMessage, pages: 0};
+        if (chat.some(m => m.id === targetMessage)) {
+            // After the first scroll to the latest messages
+            const timer = setTimeout(() => {
+                initialAutoScrollPending.current = false;
+                isAtBottomRef.current = false;
+                const el = document.getElementById(`message-${targetMessage}`);
+                el?.scrollIntoView({behavior: "smooth", block: "center"});
+                el?.classList.add("message-jump");
+                setTimeout(() => el?.classList.remove("message-jump"), 2600);
+                // Done: a reload stays on the conversation, not on this message
+                window.history.replaceState(null, "", window.location.pathname);
+            }, 350);
+            return () => clearTimeout(timer);
+        }
+        const oldest = chat[0]?.timestamp;
+        if (!oldest || jump.current.pages >= 20) {
+            if (jump.current.pages >= 20 || chat.length === 0) {
+                toast.error("Ce message est trop ancien ou n'existe plus.");
+                window.history.replaceState(null, "", window.location.pathname);
+            }
+            return;
+        }
+        jump.current.pages++;
+        void apiFetch(`/v1/messages/${channelID}?limit=100&before=${oldest}`).then((data: MsgWithID[]) => {
+            if (!Array.isArray(data) || data.length === 0) {
+                setHasMore(false);
+                jump.current.pages = 20;
+                toast.error("Ce message n'existe plus.");
+                window.history.replaceState(null, "", window.location.pathname);
+                return;
+            }
+            setChat(prev => {
+                const existing = new Set(prev.map(m => m.id));
+                return [...data.filter(m => !existing.has(m.id)), ...prev];
+            });
+        }, () => undefined);
+    }, [targetMessage, chat, loadingMessages, channelID]);
+
     const loadOlder = async () => {
         if (initialAutoScrollPending.current) return;
         if (loadingOlder || !hasMore || loadingMessages) return;
@@ -960,6 +1167,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
     // content set its width and the centred row spilled under the app's sidebar on 13" screens
     return (
         <MentionContext.Provider value={mentionContext}>
+        <ChannelMentionContext.Provider value={channelRefs}>
         <div className="flex flex-row w-full min-w-0">
             <div className="flex flex-col relative h-svh p-3 gap-4 flex-1 min-w-0" ref={rootDivRef}>
                 {directOther && (() => {
@@ -1504,6 +1712,48 @@ export function Chat(props: { channelID: string, statusID: number }) {
                         {/* min-w-0: the box sizes itself to its text (field-sizing), placeholder included; without
                             it, a long placeholder widened the row until WebKit laid it out again on hover */}
                         <div className="relative flex-1 min-w-0">
+                            {showChannelList && channelPick && (
+                                <ul id="channel-suggestions" role="listbox" aria-label="Mentionner un salon"
+                                    style={{bottom: "calc(100% + 0.5rem)"}}
+                                    className="absolute left-0 w-72 max-w-full max-h-72 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md z-30">
+                                    <li role="presentation" className="px-2 pb-1 pt-0.5 text-xs text-muted-foreground">Salons</li>
+                                    {channelCandidates.map((c, i) => (
+                                        <li key={c.id} id={"channel-" + c.id} role="option" aria-selected={i === channelPick.index}
+                                            onMouseDown={(e) => {
+                                                // Keeps the focus in the box
+                                                e.preventDefault();
+                                                pickChannel(c);
+                                            }}
+                                            onMouseEnter={() => setChannelPick({...channelPick, index: i})}
+                                            className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm", i === channelPick.index && "bg-accent text-accent-foreground")}>
+                                            <Hash className="size-4 shrink-0 text-muted-foreground" aria-hidden/>
+                                            <span className="truncate">{c.name}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {showEmojiList && emojiPick && (
+                                <ul id="emoji-suggestions" role="listbox" aria-label={`Émojis correspondant à :${emojiPick.query}`}
+                                    style={{bottom: "calc(100% + 0.5rem)"}}
+                                    className="absolute left-0 w-72 max-w-full max-h-72 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md z-30">
+                                    <li role="presentation" className="px-2 pb-1 pt-0.5 text-xs text-muted-foreground">
+                                        Émojis correspondant à <span className="font-medium text-foreground">:{emojiPick.query}</span>
+                                    </li>
+                                    {emojiCandidates.map((c, i) => (
+                                        <li key={c.name} id={"emoji-" + c.name} role="option" aria-selected={i === emojiPick.index}
+                                            onMouseDown={(e) => {
+                                                // Keeps the focus in the box
+                                                e.preventDefault();
+                                                pickEmoji(c.emoji);
+                                            }}
+                                            onMouseEnter={() => setEmojiPick({...emojiPick, index: i})}
+                                            className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm", i === emojiPick.index && "bg-accent text-accent-foreground")}>
+                                            <span className="w-6 text-center text-lg leading-none" aria-hidden>{c.emoji}</span>
+                                            <span className="truncate">:{c.name}:</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
                             {mention && mentionCandidates.length > 0 && (
                                 <ul id="mention-suggestions" role="listbox" aria-label="Mentionner un membre"
                                     style={{bottom: "calc(100% + 0.5rem)"}}
@@ -1544,17 +1794,106 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                 placeholder={`Envoyer un message dans ${channelName}`}
                                 aria-label={`Message${channelName ? ` dans ${channelName}` : ""}`}
                                 onChange={(e) => {
-                                    setCurrentMsg(e.target.value)
-                                    updateMention(e.target.value, e.target.selectionStart)
+                                    let value = e.target.value;
+                                    let caret = e.target.selectionStart ?? value.length;
+                                    // ":name:" just closed: its emoji, the caret right after it
+                                    // or a smiley (";)" → 😉) once the space after it is typed
+                                    const done = (shortcodes ? completeShortcode(value.slice(0, caret), shortcodes) : null)
+                                        ?? completeEmoticon(value.slice(0, caret));
+                                    if (done !== null) {
+                                        value = done + value.slice(caret);
+                                        caret = done.length;
+                                        const at = caret;
+                                        requestAnimationFrame(() => textRef.current?.setSelectionRange(at, at));
+                                    }
+                                    setCurrentMsg(value)
+                                    updateMention(value, caret)
+                                    updateChannel(value, caret)
+                                    updateEmoji(value, caret)
                                     sendTyping()
                                 }}
-                                role={canMention ? "combobox" : undefined}
-                                aria-expanded={canMention ? mentionCandidates.length > 0 : undefined}
-                                aria-controls={canMention ? "mention-suggestions" : undefined}
-                                aria-activedescendant={mention && mentionCandidates[mention.index] ? "mention-" + mentionCandidates[mention.index].id : undefined}
+                                role="combobox"
+                                aria-expanded={(!!mention && mentionCandidates.length > 0) || showEmojiList || showChannelList}
+                                aria-controls={showChannelList ? "channel-suggestions" : showEmojiList ? "emoji-suggestions" : canMention ? "mention-suggestions" : undefined}
+                                aria-activedescendant={showChannelList && channelCandidates[channelPick!.index]
+                                    ? "channel-" + channelCandidates[channelPick!.index].id
+                                    : showEmojiList && emojiCandidates[emojiPick!.index]
+                                    ? "emoji-" + emojiCandidates[emojiPick!.index].name
+                                    : mention && mentionCandidates[mention.index] ? "mention-" + mentionCandidates[mention.index].id : undefined}
                                 disabled={status == 3 || status == 4}
                                 ref={textRef}
                                 onKeyDown={(e) => {
+                                    // Backspace right after a picked "@Name" or "#Salon": the whole block goes, as on Discord
+                                    if (e.key === "Backspace" && !e.nativeEvent.isComposing && !e.altKey && !e.ctrlKey && !e.metaKey) {
+                                        const box = e.currentTarget;
+                                        if (box.selectionStart === box.selectionEnd) {
+                                            let offset = 0;
+                                            for (const seg of mentionSegments) {
+                                                const segEnd = offset + seg.text.length;
+                                                if (seg.id && segEnd === box.selectionStart) {
+                                                    e.preventDefault();
+                                                    const next = currentMsg.slice(0, offset) + currentMsg.slice(segEnd);
+                                                    const name = seg.text.slice(1);
+                                                    // The pick is forgotten once its text is gone everywhere
+                                                    if (!next.includes(seg.text)) {
+                                                        if (seg.text.startsWith("@")) setPickedMentions(prev => {
+                                                            const m = new Map(prev);
+                                                            m.delete(name);
+                                                            return m;
+                                                        });
+                                                        else setPickedChannels(prev => {
+                                                            const m = new Map(prev);
+                                                            m.delete(name);
+                                                            return m;
+                                                        });
+                                                    }
+                                                    setCurrentMsg(next);
+                                                    const at = offset;
+                                                    requestAnimationFrame(() => box.setSelectionRange(at, at));
+                                                    return;
+                                                }
+                                                offset = segEnd;
+                                            }
+                                        }
+                                    }
+                                    // The channel suggestions of "#": the same keys as the mentions'
+                                    if (showChannelList && channelPick) {
+                                        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                                            e.preventDefault();
+                                            const step = e.key === "ArrowDown" ? 1 : -1;
+                                            setChannelPick({...channelPick, index: (channelPick.index + step + channelCandidates.length) % channelCandidates.length});
+                                            return;
+                                        }
+                                        if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing) {
+                                            e.preventDefault();
+                                            pickChannel(channelCandidates[channelPick.index] ?? channelCandidates[0]);
+                                            return;
+                                        }
+                                        if (e.key === "Escape") {
+                                            e.preventDefault();
+                                            setChannelPick(null);
+                                            return;
+                                        }
+                                    }
+                                    // The emoji suggestions of ":": the same keys as the mentions'
+                                    if (showEmojiList && emojiPick) {
+                                        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                                            e.preventDefault();
+                                            const step = e.key === "ArrowDown" ? 1 : -1;
+                                            setEmojiPick({...emojiPick, index: (emojiPick.index + step + emojiCandidates.length) % emojiCandidates.length});
+                                            return;
+                                        }
+                                        if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing) {
+                                            e.preventDefault();
+                                            pickEmoji((emojiCandidates[emojiPick.index] ?? emojiCandidates[0]).emoji);
+                                            return;
+                                        }
+                                        if (e.key === "Escape") {
+                                            e.preventDefault();
+                                            setEmojiPick(null);
+                                            return;
+                                        }
+                                    }
                                     // The suggestions of "@": arrows to choose, Enter or Tab to pick, Escape to close
                                     if (mention && mentionCandidates.length) {
                                         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -1834,6 +2173,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                 </div>
             </div>
         </div>
+        </ChannelMentionContext.Provider>
         </MentionContext.Provider>
     );
 }

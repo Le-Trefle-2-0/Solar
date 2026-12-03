@@ -54,6 +54,11 @@ html, body {
     --foreground: #202020;
 }
 
+/* Very wide screens (21:9, 4K): after 2xl, so its classes win over 2xl ones */
+@theme {
+    --breakpoint-3xl: 150rem;
+}
+
 @theme inline {
     --color-background: var(--background);
     --color-foreground: var(--foreground);
@@ -563,18 +568,42 @@ html[data-density="compact"] [data-slot="message-gutter"] [data-slot="avatar"] {
 }
 
 /*
- * Sidebar items turn brand green when hovered, open or current: their secondary text (an e-mail, a
- * count) takes the dark text of that green, not its own grey, which was unreadable on it.
+ * Sidebar items turn brand green when hovered or current, and some when open (the account area):
+ * their text, secondary text included (a count), takes the dark text of that green. An open item
+ * that is not green (a drawer such as Écoutes, not hovered) keeps the sidebar's own text: dark on
+ * the dark sidebar, it was invisible.
  */
-[data-sidebar="menu-button"]:is(:hover, [data-state="open"], [data-active="true"]),
+[data-sidebar="menu-button"]:is(:hover, [data-active="true"], [data-state="open"][class*="data-[state=open]:bg-sidebar-accent"]),
 [data-sidebar="menu-sub-button"]:is(:hover, [data-active="true"]) {
     color: var(--sidebar-accent-foreground);
 }
 
 /* In the base layer, as the forced .text-muted-foreground it overrides (important rules in a layer win over unlayered ones) */
 @layer base {
-    [data-sidebar="menu-button"]:is(:hover, [data-state="open"], [data-active="true"]) :is(.text-muted-foreground, .text-sidebar-foreground, [class*="text-muted-foreground/"]),
+    [data-sidebar="menu-button"]:is(:hover, [data-active="true"], [data-state="open"][class*="data-[state=open]:bg-sidebar-accent"]) :is(.text-muted-foreground, .text-sidebar-foreground, [class*="text-muted-foreground/"]),
     [data-sidebar="menu-sub-button"]:is(:hover, [data-active="true"]) :is(.text-muted-foreground, .text-sidebar-foreground, [class*="text-muted-foreground/"]) {
         color: color-mix(in oklab, var(--sidebar-accent-foreground) 80%, var(--sidebar-accent)) !important;
+    }
+}
+
+/* A message opened from its link (components/chat.tsx): highlighted a moment, then as usual */
+.message-jump {
+    animation: message-jump 2.5s ease-out;
+    border-radius: 0.5rem;
+}
+
+@keyframes message-jump {
+    0%, 40% {
+        background-color: color-mix(in oklab, var(--main) 30%, transparent);
+    }
+    100% {
+        background-color: transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .message-jump {
+        animation: none;
+        background-color: color-mix(in oklab, var(--main) 20%, transparent);
     }
 }

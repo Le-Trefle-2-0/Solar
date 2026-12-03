@@ -1,8 +1,7 @@
-import {subHours} from 'date-fns';
 import {redirect} from "next/navigation";
 import {Chat} from "@/components/chat";
-import prisma from "@/lib/prisma";
 import {getAccess} from "@/lib/userPermissions";
+import {chatPermanenceId} from "@/lib/channel-resolve";
 
 import {constructMetadata} from "@/lib/metadata";
 
@@ -15,41 +14,13 @@ export default async function MainChat() {
     // Its own check: a partial render can reach this page without running the layout's
     if (!await getAccess()) redirect('/auth/sign-in');
 
-    const now = new Date();
-    const twoHoursAgo = subHours(now, 2);
+    // The same rule as the sidebar's unread mark (lib/channel-resolve.ts): going on, else ended
+    // within 2 hours, else the next one
+    const channelID = await chatPermanenceId(new Date());
 
-    let event = await prisma.event.findFirst({
-        where: {
-            start: {lte: now},
-            end: {gte: now},
-        },
-        orderBy: {start: 'asc'},
-    });
-
-    if (!event) {
-        event = await prisma.event.findFirst({
-            where: {
-                end: {
-                    lte: now,
-                    gte: twoHoursAgo,
-                },
-            },
-            orderBy: {end: 'desc'},
-        });
-    }
-
-    if (!event) {
-        event = await prisma.event.findFirst({
-            where: {
-                start: {gt: now},
-            },
-            orderBy: {start: 'asc'},
-        });
-    }
-
-    if (event) {
+    if (channelID) {
         return (
-            <Chat channelID={event.channelID} statusID={0}/>
+            <Chat channelID={channelID} statusID={0}/>
         )
     }
 

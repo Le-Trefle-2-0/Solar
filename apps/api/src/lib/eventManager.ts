@@ -246,23 +246,19 @@ async function findTarget(userId: string) {
 /**
  * Registers `targetUserId` on a slot. Yourself: needs permanence.register; after the deadline it
  * is a request a manager approves. Someone else: needs register_other_user on a peer slot or
- * register_other_all, and is confirmed straight away. Going over the number of places needs
- * register_other_all. The count and the insert run in one transaction holding the slot row, so
- * simultaneous registrations cannot overfill it.
+ * register_other_all, and is confirmed straight away. A slot's number is a target, not a limit:
+ * below it the permanence may be cancelled, above it everyone is welcome, so nobody is turned away
+ * once it is reached. The check and the insert run in one transaction holding the slot row, so the
+ * same person cannot be registered twice at once.
  */
 export async function registerUserToEvent(
     target: SlotTarget & {targetUserId: string},
     actor: PlanningActor,
-    {bypassCapacity = false}: {bypassCapacity?: boolean} = {},
 ) {
     const self = target.targetUserId === actor.id;
     if (self && !hasPermission(actor.permissions, 'permanence.register')) {
         throw new Error("Vous n'avez pas la permission de vous inscrire au planning.");
     }
-    if (bypassCapacity && !hasPermission(actor.permissions, 'permanence.register_other_all')) {
-        throw new Error("Permissions insuffisantes pour dépasser le nombre de places.");
-    }
-
     const event = await prisma.event.findUnique({where: {id: target.eventId}, select: {start: true}});
     if (!event) throw new Error("Permanence introuvable.");
 
@@ -284,8 +280,6 @@ export async function registerUserToEvent(
         await tx.$queryRaw`SELECT id FROM role_slot WHERE id = ${slot.id} FOR UPDATE`;
         const existing = await tx.eventRegistration.findFirst({where: {userId: user.id, roleSlotId: slot.id}});
         if (existing) throw new Error(self ? "Vous êtes déjà inscrit à ce créneau." : "Cette personne est déjà inscrite à ce créneau.");
-        const confirmed = await tx.eventRegistration.count({where: {roleSlotId: slot.id, status: 'confirmed'}});
-        if (!bypassCapacity && confirmed >= slot.goalCount) throw new Error("Ce créneau est complet.");
         return tx.eventRegistration.create({
             data: {userId: user.id, roleSlotId: slot.id, eventId: target.eventId, status},
         });
@@ -435,7 +429,8 @@ export async function findPlanningRequests(actor: PlanningActor, now = new Date(
 
 /**
  * Approves or refuses a registration request made after the deadline. Only pending requests:
- * a confirmed registration is removed through unregistering, with its own rules.
+ * a confirmed registration is removed through unregistering, with its own rules. Approving does
+ * not depend on the slot's target (a target, not a limit).
  */
 export async function updateRegistrationStatus(registrationId: string, status: 'confirmed' | 'rejected', actor: PlanningActor) {
     const registration = await prisma.eventRegistration.findUnique({
@@ -452,11 +447,8 @@ export async function updateRegistrationStatus(registrationId: string, status: '
         return prisma.eventRegistration.delete({where: {id: registrationId}});
     }
 
-    const bypassCapacity = hasPermission(actor.permissions, 'permanence.register_other_all');
     return prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM role_slot WHERE id = ${registration.roleSlotId} FOR UPDATE`;
-        const confirmed = await tx.eventRegistration.count({where: {roleSlotId: registration.roleSlotId, status: 'confirmed'}});
-        if (!bypassCapacity && confirmed >= registration.roleSlot.goalCount) throw new Error("Ce créneau est complet.");
         const result = await tx.eventRegistration.updateMany({
             where: {id: registrationId, status: 'pending'},
             data: {status: 'confirmed'},

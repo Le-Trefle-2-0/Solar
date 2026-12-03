@@ -24,13 +24,21 @@ import {
 } from "@/components/ui";
 import {Textarea} from "@/components/ui/textarea";
 import {EmojiPicker, EmojiPickerContent, EmojiPickerFooter, EmojiPickerSearch} from "@/components/ui/emoji-picker";
-import {Bot, Ellipsis, IdCardLanyard, Pencil, Reply, SmilePlus, Trash2} from "lucide-react";
+import {Bot, Ellipsis, IdCardLanyard, Link2, Pencil, Reply, SmilePlus, Trash2} from "lucide-react";
 import Image from "next/image";
 import {toast} from "sonner";
 import {useSocket} from "@/context/Socket";
 import {cn} from "@/lib/utils";
 import {MemberProfileCard} from "@/components/member-profile-card";
-import {MENTION_SPLIT, MENTION_TOKEN, MentionContext, MentionPill} from "@/components/mentions";
+import {ANY_MENTION_SPLIT, CHANNEL_TOKEN, ChannelMentionContext, ChannelPill, MENTION_TOKEN, MentionContext, MentionPill, MessageLinkPill} from "@/components/mentions";
+import {channelMentionsToText, messageLinkPath, parseMessageLink} from "@/lib/channel-mentions";
+
+/** Copies a link to this message, which opens its channel on it (as on Discord) */
+function copyMessageLink(channelId: string, id: number) {
+    navigator.clipboard.writeText(`${window.location.origin}${messageLinkPath(channelId, id)}`)
+        .then(() => toast.success("Lien du message copié"))
+        .catch(() => toast.error("Copie impossible"));
+}
 import {mentionsToText} from "@/lib/mentions";
 import {
     ContextMenu,
@@ -93,6 +101,7 @@ export function Message(props: {
         readOnly,
     } = props;
     const {names: mentionNames, me} = React.useContext(MentionContext);
+    const channelRefs = React.useContext(ChannelMentionContext);
     /** This message mentions the reader: it stands out, as on Discord */
     const mentionsMe = !!me && content.includes(`<@${me}>`);
     // Members only: visitors (no role) and the bot have no profile
@@ -306,6 +315,9 @@ export function Message(props: {
                                     </DropdownMenuItem>
                                 ) : null}
                                 <DropdownMenuSeparator/>
+                                <DropdownMenuItem onClick={() => copyMessageLink(channelId, id)}>
+                                    <Link2/> Copier le lien du message
+                                </DropdownMenuItem>
                                 <DropdownMenuItem
                                     onClick={() => navigator.clipboard.writeText(id.toString())
                                         .then(() => toast.success("Identifiant copié"))
@@ -355,7 +367,8 @@ export function Message(props: {
                         <span className="font-medium text-foreground/80">{replyOf.authorName}</span>
                         <span
                             className="truncate">{(() => {
-                            const text = mentionsToText(replyOf.content, mentionNames);
+                            const channelNames = new Map([...channelRefs].flatMap(([id, r]) => (r.locked ? [] : [[id, r.name] as [string, string]])));
+                            const text = channelMentionsToText(mentionsToText(replyOf.content, mentionNames), channelNames);
                             return text.length > 60 ? `${text.slice(0, 60)}…` : text;
                         })()}</span>
                     </button>
@@ -430,12 +443,17 @@ export function Message(props: {
                                 className="rounded-xl p-2"
                             />
                         ) : (
-                            // Mentions first ("<@id>" as "@Name"), then links and emphasis in the rest
-                            content.split(MENTION_SPLIT).flatMap((segment, k) => MENTION_TOKEN.test(segment)
+                            // Mentions first ("<@id>" as "@Name", "<#id>" as "# Salon"), then links and emphasis in the rest
+                            content.split(ANY_MENTION_SPLIT).flatMap((segment, k) => MENTION_TOKEN.test(segment)
                                 ? [<MentionPill key={`mention-${k}`} id={segment.match(MENTION_TOKEN)![1]}/>]
+                                : CHANNEL_TOKEN.test(segment)
+                                ? [<ChannelPill key={`channel-${k}`} id={segment.match(CHANNEL_TOKEN)![1]}/>]
                                 : segment.split(/(https?:\/\/[^\s]+)/g).map((part, j) => {
                                 const i = k * 1000 + j;
                                 if (/https?:\/\/[^\s]+/.test(part)) {
+                                    // A link to a message of Solar: its channel, with a message icon
+                                    const toMessage = parseMessageLink(part, typeof window === "undefined" ? "" : window.location.host);
+                                    if (toMessage) return <MessageLinkPill key={`msglink-${i}`} channelId={toMessage.channelId} path={toMessage.path}/>;
                                     return (
                                         <a
                                             key={`link-${i}`}
@@ -570,6 +588,9 @@ export function Message(props: {
                             </ContextMenuItem>
                         ) : null}
                         <ContextMenuSeparator/>
+                        <ContextMenuItem onClick={() => copyMessageLink(channelId, id)}>
+                            <Link2/> Copier le lien du message
+                        </ContextMenuItem>
                         <ContextMenuItem onClick={() => navigator.clipboard.writeText(id.toString())}>
                             <IdCardLanyard/> Copier l'identifiant
                         </ContextMenuItem>

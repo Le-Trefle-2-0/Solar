@@ -22,7 +22,8 @@ function Badge({ label, tone }: { label: string; tone: 'confirmed' | 'pending' |
   );
 }
 
-const freePlaces = (slot: Slot) => Math.max(0, slot.goalCount - slot.registrationsCount);
+/** People still missing to reach the slot's target (a target, not a limit: more are welcome). */
+const missingFor = (slot: Slot) => Math.max(0, slot.goalCount - slot.registrationsCount);
 
 const BADGES = {
   confirmed: 'Inscrit·e',
@@ -84,9 +85,9 @@ export function Planning() {
     return null;
   }, [mine]);
 
-  /** The slots of a permanence I could register on now: my role, a free place. */
+  /** The slots of a permanence that need me: my role, below its target. */
   const openSlotsFor = useCallback(
-    (e: Permanence) => (can('permanence.register') ? e.roleSlots.filter(s => roles.includes(s.role) && freePlaces(s) > 0) : []),
+    (e: Permanence) => (can('permanence.register') ? e.roleSlots.filter(s => roles.includes(s.role) && missingFor(s) > 0) : []),
     [roles, can],
   );
 
@@ -236,12 +237,12 @@ export function Planning() {
             const status = statusOf(e.id);
             const over = new Date(e.end).getTime() < loadedAt;
             const open = !over && !status ? openSlotsFor(e) : [];
-            const free = e.roleSlots.reduce((n, s) => n + freePlaces(s), 0);
+            const missing = e.roleSlots.reduce((n, s) => n + missingFor(s), 0);
             return (
               <Row
                 key={e.id}
                 title={e.title}
-                subtitle={`${formatRange(e.start, e.end)} · ${over ? 'terminée' : free > 0 ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}` : 'complet'}`}
+                subtitle={`${formatRange(e.start, e.end)} · ${over ? 'terminée' : missing > 0 ? `il manque ${missing} personne${missing > 1 ? 's' : ''}` : 'objectif atteint'}`}
                 accessory={
                   status ? (
                     <Badge label={BADGES[status]} tone={status} />
