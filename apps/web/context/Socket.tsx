@@ -26,6 +26,9 @@ const SocketContext = createContext<SocketContextProps>({
 
 export const useSocket = () => useContext(SocketContext);
 
+/** How long the realtime connection may be missing before the connection-lost screen shows. */
+const OVERLAY_GRACE_MS = 4000;
+
 export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({children}) => {
     const pathname = usePathname();
     const router = useRouter();
@@ -89,13 +92,22 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
     useEffect(() => {
         if (!socket) return;
 
+        // The screen only once the connection has been missing for a while, whatever the cause:
+        // socket.io reconnects a blip within a second, which should not interrupt anyone (#332)
+        const showLater = () => {
+            if (disconnectTimerRef.current) return;
+            disconnectTimerRef.current = setTimeout(() => {
+                disconnectTimerRef.current = null;
+                if (socket.connected) return;
+                setShowOverlay(true);
+                if (!overlayTimerRef.current) overlayTimerRef.current = setTimeout(() => setTrouble(true), 5000);
+            }, OVERLAY_GRACE_MS);
+        };
+
         // Initial state check based on current socket status
         const isConnected = socket.connected;
         setConnected(isConnected);
-        setShowOverlay(!isConnected);
-        if (!isConnected && !overlayTimerRef.current) {
-            overlayTimerRef.current = setTimeout(() => setTrouble(true), 5000);
-        }
+        if (!isConnected) showLater();
 
         const onConnect = () => {
             setConnected(true);
@@ -115,12 +127,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
         const onConnectError = () => {
             setConnected(false);
             setConnecting(false);
-            // Refused (not a network hiccup): socket.io stops there, the recovery below goes on;
-            // the screen says so at once
-            if (!socket.active) {
-                setShowOverlay(true);
-                if (!overlayTimerRef.current) overlayTimerRef.current = setTimeout(() => setTrouble(true), 5000);
-            }
+            // Refused (often an expired token, or the API busy for a moment): socket.io stops
+            // there and the recovery below retries at once with a fresh token
+            showLater();
         };
 
         const onDisconnect = (reason: string) => {
@@ -131,30 +140,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
             // connection is one, and is reconnected below
             if (reason === 'io client disconnect') return;
 
-            // Wait 2 seconds before showing overlay to handle micro-reconnections
-            if (!disconnectTimerRef.current) {
-                disconnectTimerRef.current = setTimeout(() => {
-                    if (!socket.connected) {
-                        setShowOverlay(true);
-                        if (!overlayTimerRef.current) overlayTimerRef.current = setTimeout(() => setTrouble(true), 5000);
-                    }
-                }, 2000);
-            }
-        };
-
-        const onReconnectAttempt = () => {
-            setShowOverlay(true);
-            if (!overlayTimerRef.current) overlayTimerRef.current = setTimeout(() => setTrouble(true), 5000);
-        };
-
-        const onReconnect = () => {
-            setConnected(true);
-            setShowOverlay(false);
-            setTrouble(false);
-            if (overlayTimerRef.current) {
-                clearTimeout(overlayTimerRef.current);
-                overlayTimerRef.current = null;
-            }
+            showLater();
         };
 
         // A ticket was created or (re)assigned: let the server re-check which channels we follow
@@ -164,17 +150,14 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
         socket.on('connect_error', onConnectError);
         socket.on('disconnect', onDisconnect);
         socket.on('updateRequest', onUpdateRequest);
-        socket.io.on('reconnect_attempt', onReconnectAttempt);
-        socket.io.on('reconnect', onReconnect);
 
         return () => {
             socket.off('updateRequest', onUpdateRequest);
             socket.off('connect', onConnect);
             socket.off('connect_error', onConnectError);
             socket.off('disconnect', onDisconnect);
-            socket.io.off('reconnect_attempt', onReconnectAttempt);
-            socket.io.off('reconnect', onReconnect);
             if (disconnectTimerRef.current) clearTimeout(disconnectTimerRef.current);
+            disconnectTimerRef.current = null;
         };
     }, [socket]);
 
