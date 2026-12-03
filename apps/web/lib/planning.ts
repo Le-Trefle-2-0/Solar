@@ -136,17 +136,22 @@ export function middleTime(date: string, startTime: string, endTime: string): st
 
 export type Staffing = { tone: 'full' | 'partial' | 'empty'; label: string };
 
-/** How staffed a permanence is: every place taken, some, or a slot with nobody. */
+/**
+ * How staffed a permanence is against its target. A slot's number is a target, not a limit: below
+ * it the permanence may be cancelled, above it everyone is welcome (and still counts as reached).
+ */
 export function staffing(event: EventData): Staffing {
     const slots = event.roleSlots ?? [];
     if (!slots.length) return {tone: 'empty', label: 'aucun créneau'};
     const missing = slots.reduce((n, s) => n + Math.max(0, s.goalCount - s.registrationsCount), 0);
-    if (missing === 0) return {tone: 'full', label: 'équipe complète'};
-    if (slots.some(s => s.registrationsCount === 0)) {
-        return {tone: 'empty', label: `${missing} place${missing > 1 ? 's' : ''} libre${missing > 1 ? 's' : ''}, un créneau vide`};
-    }
-    return {tone: 'partial', label: `${missing} place${missing > 1 ? 's' : ''} libre${missing > 1 ? 's' : ''}`};
+    if (missing === 0) return {tone: 'full', label: 'objectif atteint'};
+    const people = `il manque ${missing} personne${missing > 1 ? 's' : ''}`;
+    if (slots.some(s => s.registrationsCount === 0)) return {tone: 'empty', label: `${people}, un créneau vide`};
+    return {tone: 'partial', label: people};
 }
+
+/** What the planning's colours and numbers mean, said once to everyone. */
+export const TARGET_EXPLANATION = "Le nombre de bénévoles d'un créneau est un objectif : en dessous, la permanence risque d'être annulée ; au-delà, vous êtes toujours les bienvenu·e·s.";
 
 export const STAFFING_DOT: Record<Staffing['tone'], string> = {
     full: 'bg-green-600',

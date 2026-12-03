@@ -6,245 +6,200 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 import {Switch} from "@/components/ui/switch";
-import * as Icons from "lucide-react";
+import {GripVertical, Plus, Trash2} from "lucide-react";
 import {RecruitmentField} from "@/lib/recruitments";
+import {cn} from "@/lib/utils";
 
 interface FieldManagerProps {
     fields: RecruitmentField[];
     onChange: (fields: RecruitmentField[]) => void;
 }
 
+export const FIELD_TYPES: {value: string; label: string}[] = [
+    {value: "text", label: "Texte court"},
+    {value: "textarea", label: "Texte long"},
+    {value: "email", label: "Adresse e-mail"},
+    {value: "number", label: "Nombre"},
+];
+
+/** The field's key in the answers, from its label: "Vos disponibilités" → "vos_disponibilites" */
+const generateId = (label: string) => label
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "");
+
+/**
+ * The questions of the application form: one row each, reordered by dragging its handle (or Alt +
+ * ↑ / ↓ on the handle, as for the roles). Only the handle starts a drag, so selecting text in a
+ * question never moves it.
+ */
 export function FieldManager({fields, onChange}: FieldManagerProps) {
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-
-    const generateId = (label: string) => {
-        return label
-            .toLowerCase()
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .replace(/[^a-z0-9]/g, "_")
-            .replace(/_+/g, "_")
-            .replace(/^_|_$/g, "");
-    };
+    /** The row whose handle is pressed: the only one that may be dragged */
+    const [armed, setArmed] = useState<number | null>(null);
 
     const addField = () => {
         onChange([
             ...fields,
-            {
-                name: `field_${fields.length + 1}`,
-                label: "Nouveau champ",
-                type: "text",
-                required: false,
-                min: null,
-                minUnit: "chars"
-            },
+            {name: `field_${fields.length + 1}`, label: "Nouvelle question", type: "text", required: false, min: null, minUnit: "chars"},
         ]);
     };
 
-    const removeField = (index: number) => {
-        onChange(fields.filter((_, i) => i !== index));
-    };
+    const removeField = (index: number) => onChange(fields.filter((_, i) => i !== index));
 
     const updateField = (index: number, updates: Partial<RecruitmentField>) => {
-        const newFields = [...fields];
-        newFields[index] = {...newFields[index], ...updates};
-        onChange(newFields);
+        const next = [...fields];
+        next[index] = {...next[index], ...updates};
+        onChange(next);
     };
 
-    const moveField = (index: number, direction: 'up' | 'down') => {
-        const newIndex = direction === 'up' ? index - 1 : index + 1;
-        if (newIndex < 0 || newIndex >= fields.length) return;
-
-        const newFields = [...fields];
-        const [movedField] = newFields.splice(index, 1);
-        newFields.splice(newIndex, 0, movedField);
-        onChange(newFields);
+    /** One place up (-1) or down (+1), from the keyboard */
+    const moveField = (index: number, delta: -1 | 1) => {
+        const target = index + delta;
+        if (target < 0 || target >= fields.length) return;
+        const next = [...fields];
+        const [moved] = next.splice(index, 1);
+        next.splice(target, 0, moved);
+        onChange(next);
+        // The handle follows its question
+        requestAnimationFrame(() => document.getElementById(`field-handle-${target}`)?.focus());
     };
 
     const onDragStart = (e: React.DragEvent, index: number) => {
         setDraggedIndex(index);
         e.dataTransfer.effectAllowed = "move";
-
-        // Créer l'effet visuel pour l'image fantôme (ghost image)
-        const target = e.currentTarget as HTMLElement;
-        target.classList.add('shadow-2xl', 'rotate-2', 'scale-105', 'bg-card', 'z-50');
-
-        // On retire ces classes après un court délai pour que l'image fantôme garde le style 
-        // mais pas l'élément qui reste dans la liste (qui lui aura le style draggedIndex)
-        setTimeout(() => {
-            target.classList.remove('shadow-2xl', 'rotate-2', 'scale-105', 'z-50');
-        }, 0);
     };
 
     const onDragOver = (e: React.DragEvent, index: number) => {
         e.preventDefault();
         if (draggedIndex === null || draggedIndex === index) return;
-
-        const newFields = [...fields];
-        const [movedField] = newFields.splice(draggedIndex, 1);
-        newFields.splice(index, 0, movedField);
+        const next = [...fields];
+        const [moved] = next.splice(draggedIndex, 1);
+        next.splice(index, 0, moved);
         setDraggedIndex(index);
-        onChange(newFields);
+        onChange(next);
     };
 
     const onDragEnd = () => {
         setDraggedIndex(null);
+        setArmed(null);
     };
 
     return (
-        <div className="space-y-4">
-            <div className="flex items-center justify-between">
-                <Label className="text-base font-semibold">Champs du formulaire</Label>
-                <Button type="button" variant="outline" size="sm" onClick={addField}>
-                    <Icons.Plus className="mr-2 h-4 w-4"/> Ajouter un champ
-                </Button>
-            </div>
+        <div className="space-y-2">
+            {fields.length === 0 && (
+                <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+                    Aucune question : le formulaire sera vide.
+                </p>
+            )}
+            <ol className="space-y-2">
+                {fields.map((field, index) => {
+                    const textual = field.type === "text" || field.type === "textarea";
+                    const name = field.label || `Question ${index + 1}`;
+                    return (
+                        <li
+                            key={index}
+                            draggable={armed === index}
+                            onDragStart={(e) => onDragStart(e, index)}
+                            onDragOver={(e) => onDragOver(e, index)}
+                            onDragEnd={onDragEnd}
+                            className={cn("rounded-xl border bg-background p-3 transition-all",
+                                draggedIndex === index ? "border-dashed border-primary bg-primary/5 opacity-50" : "hover:border-foreground/20")}
+                        >
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    id={`field-handle-${index}`}
+                                    aria-label={`Déplacer « ${name} », question ${index + 1} sur ${fields.length}. Alt et flèches haut ou bas pour la déplacer.`}
+                                    title="Faire glisser pour réorganiser"
+                                    className="flex h-9 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+                                    onPointerDown={() => setArmed(index)}
+                                    onPointerUp={() => setArmed(null)}
+                                    onKeyDown={(e) => {
+                                        if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+                                        e.preventDefault();
+                                        moveField(index, e.key === "ArrowUp" ? -1 : 1);
+                                    }}
+                                >
+                                    <GripVertical className="h-4 w-4" aria-hidden/>
+                                </button>
 
-            <div className="space-y-3">
-                {fields.map((field, index) => (
-                    <div
-                        key={index}
-                        draggable
-                        onDragStart={(e) => onDragStart(e, index)}
-                        onDragOver={(e) => onDragOver(e, index)}
-                        onDragEnd={onDragEnd}
-                        className={`flex items-start gap-3 p-3 border rounded-lg bg-card transition-all select-none ${
-                            draggedIndex === index
-                                ? "opacity-40 border-primary border-dashed bg-primary/5 scale-[0.98]"
-                                : "hover:bg-muted/30"
-                        }`}
-                    >
-                        <div className="flex flex-col items-center gap-0.5 mt-1">
-                            <span
-                                aria-hidden
-                                className="text-muted-foreground/50 hover:text-primary transition-colors touch-none"
-                                style={{cursor: 'grab'}}
-                                title="Faire glisser pour réorganiser"
-                            >
-                                <Icons.GripVertical className="h-5 w-5 pointer-events-none"/>
-                            </span>
-                            {/* The same without a mouse */}
-                            <Button type="button" variant="ghost" size="icon" className="h-6 w-6"
-                                    aria-label={`Monter le champ ${field.label || index + 1}`}
-                                    disabled={index === 0} onClick={() => moveField(index, 'up')}>
-                                <Icons.ChevronUp className="h-4 w-4" aria-hidden/>
-                            </Button>
-                            <Button type="button" variant="ghost" size="icon" className="h-6 w-6"
-                                    aria-label={`Descendre le champ ${field.label || index + 1}`}
-                                    disabled={index === fields.length - 1} onClick={() => moveField(index, 'down')}>
-                                <Icons.ChevronDown className="h-4 w-4" aria-hidden/>
-                            </Button>
-                        </div>
-                        <div className="flex-1 flex items-center justify-between gap-4">
-                            <div className="flex items-center gap-4 flex-1">
-                                <div className="flex flex-col gap-1.5 w-[300px]">
-                                    <Label htmlFor={`field-label-${index}`}
-                                        className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold">Label</Label>
-                                    <Input
-                                        id={`field-label-${index}`}
-                                        value={field.label}
-                                        onChange={(e) => {
-                                            const newLabel = e.target.value;
-                                            const newName = generateId(newLabel);
-                                            updateField(index, {label: newLabel, name: newName || field.name});
-                                        }}
-                                        placeholder="Label affiché"
-                                        className="h-9 text-sm"
-                                    />
-                                </div>
-                                <div className="flex flex-col gap-1.5 w-[160px]">
-                                    <Label htmlFor={`field-type-${index}`}
-                                        className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold">Type</Label>
-                                    <Select
-                                        value={field.type}
-                                        onValueChange={(value) => updateField(index, {type: value})}
-                                    >
-                                        <SelectTrigger id={`field-type-${index}`} className="h-9 text-sm">
+                                <Label htmlFor={`field-label-${index}`} className="sr-only">Intitulé de la question {index + 1}</Label>
+                                <Input
+                                    id={`field-label-${index}`}
+                                    value={field.label}
+                                    onChange={(e) => {
+                                        const label = e.target.value;
+                                        updateField(index, {label, name: generateId(label) || field.name});
+                                    }}
+                                    placeholder="Intitulé de la question"
+                                    className="h-9 min-w-0 flex-1 basis-48 text-sm font-medium"
+                                />
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Select value={field.type} onValueChange={(value) => updateField(index, {type: value})}>
+                                        <SelectTrigger className="h-9 w-36 text-sm" aria-label={`Type de réponse à « ${name} »`}>
                                             <SelectValue/>
                                         </SelectTrigger>
                                         <SelectContent>
-                                            <SelectItem value="text">Texte court</SelectItem>
-                                            <SelectItem value="email">Email</SelectItem>
-                                            <SelectItem value="textarea">Texte long</SelectItem>
-                                            <SelectItem value="number">Nombre</SelectItem>
+                                            {FIELD_TYPES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
                                         </SelectContent>
                                     </Select>
-                                </div>
 
-                                <div className="flex flex-col gap-1.5 w-[220px]">
-                                    <Label htmlFor={`field-min-${index}`}
-                                        className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold">Minimum</Label>
-                                    <div className="flex items-center gap-1">
-                                        {(() => {
-                                            const isMinSupported = field.type === 'text' || field.type === 'textarea';
-                                            return (
-                                                <>
-                                                    <Input
-                                                        id={`field-min-${index}`}
-                                                        type="number"
-                                                        value={field.min || ""}
-                                                        onChange={(e) => updateField(index, {min: e.target.value ? parseInt(e.target.value) : null})}
-                                                        placeholder="0"
-                                                        className="h-9 w-16 text-sm"
-                                                        disabled={!isMinSupported}
-                                                    />
-                                                    <Select
-                                                        value={field.minUnit || "chars"}
-                                                        onValueChange={(value: any) => updateField(index, {minUnit: value})}
-                                                        disabled={!isMinSupported}
-                                                    >
-                                                        <SelectTrigger className="h-9 flex-1 text-sm" aria-label="Unité du minimum">
-                                                            <SelectValue/>
-                                                        </SelectTrigger>
-                                                        <SelectContent>
-                                                            <SelectItem value="chars">caractères</SelectItem>
-                                                            <SelectItem value="words">mots</SelectItem>
-                                                        </SelectContent>
-                                                    </Select>
-                                                </>
-                                            );
-                                        })()}
-                                    </div>
-                                </div>
-                            </div>
+                                    <label htmlFor={`field-required-${index}`}
+                                           className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted">
+                                        <Switch id={`field-required-${index}`} checked={field.required}
+                                                onCheckedChange={(checked) => updateField(index, {required: checked})}/>
+                                        Obligatoire
+                                    </label>
 
-                            <div className="flex items-center gap-4">
-                                <div className="flex flex-col gap-1.5 items-center w-[80px]">
-                                    <Label htmlFor={`req-${index}`}
-                                        className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold">Obligatoire</Label>
-                                    <div className="flex items-center justify-center h-9">
-                                        <Switch
-                                            id={`req-${index}`}
-                                            checked={field.required}
-                                            onCheckedChange={(checked) => updateField(index, {required: checked})}
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="flex flex-col gap-1.5 items-center w-[50px]">
-                                    <span aria-hidden
-                                        className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold">Action</span>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label={`Supprimer le champ ${field.label || index + 1}`}
-                                        onClick={() => removeField(index)}
-                                        className="h-9 w-9 text-destructive hover:bg-destructive/10"
-                                    >
-                                        <Icons.Trash2 className="h-4 w-4"/>
+                                    <Button type="button" variant="ghost" size="icon"
+                                            aria-label={`Supprimer « ${name} »`}
+                                            onClick={() => removeField(index)}
+                                            className="h-9 w-9 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                                        <Trash2 className="h-4 w-4" aria-hidden/>
                                     </Button>
                                 </div>
                             </div>
-                        </div>
-                    </div>
-                ))}
-                {fields.length === 0 && (
-                    <p className="text-center text-sm text-muted-foreground py-4">
-                        Aucun champ défini. Le formulaire sera vide.
-                    </p>
-                )}
-            </div>
+
+                            {/* Text answers only: how long they must be at least */}
+                            {textual && (
+                                <div className="mt-2 flex flex-wrap items-center gap-2 pl-8 text-sm text-muted-foreground">
+                                    <Label htmlFor={`field-min-${index}`} className="font-normal">Longueur minimale</Label>
+                                    <Input
+                                        id={`field-min-${index}`}
+                                        type="number"
+                                        min={0}
+                                        inputMode="numeric"
+                                        value={field.min || ""}
+                                        onChange={(e) => updateField(index, {min: e.target.value ? parseInt(e.target.value) : null})}
+                                        placeholder="aucune"
+                                        className="h-8 w-20 text-sm"
+                                    />
+                                    <Select value={field.minUnit || "chars"}
+                                            onValueChange={(value: "chars" | "words") => updateField(index, {minUnit: value})}>
+                                        <SelectTrigger className="h-8 w-32 text-sm" aria-label={`Unité de la longueur minimale de « ${name} »`}>
+                                            <SelectValue/>
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="chars">caractères</SelectItem>
+                                            <SelectItem value="words">mots</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            )}
+                        </li>
+                    );
+                })}
+            </ol>
+
+            <Button type="button" variant="outline" onClick={addField}
+                    className="h-11 w-full border-dashed text-muted-foreground hover:text-foreground">
+                <Plus className="h-4 w-4" aria-hidden/> Ajouter une question
+            </Button>
         </div>
     );
 }

@@ -17,6 +17,13 @@ import {
 import {cn} from '@/lib/utils';
 import type {EventData, EventRoleSlot} from '@/lib/interface';
 import {canActOnOthers, eventDeadline, slotLabel, staffing, STAFFING_DOT} from '@/lib/planning';
+
+/** The status pill of a permanence: target reached, below it, a slot with nobody */
+const STAFFING_PILL = {
+    full: "bg-green-100 text-green-800 dark:bg-green-950/60 dark:text-green-300",
+    partial: "bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300",
+    empty: "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300",
+} as const;
 import {EditEventDialog} from '@/components/planning/edit-event-dialog';
 import {AddMember} from '@/components/planning/add-member';
 import type {PlanningActions} from '@/components/planning/use-planning-actions';
@@ -86,7 +93,6 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
         const name = slotLabel(slot, start, end);
         const mine = slot.registrations.find(r => r.userId === me);
         const managesJoin = canActOnOthers(can, viewer.roles, slot.role, 'register');
-        const full = slot.registrationsCount >= slot.goalCount;
         const loading = busy === slot.id;
 
         if (over) return null;
@@ -130,18 +136,19 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
             );
         } else if (!mine && viewer.roles.includes(slot.role) && can('permanence.register')) {
             own = (
-                <Button size="sm" disabled={loading || full}
+                // Open whatever the count: the number is a target, more people are welcome
+                <Button size="sm" disabled={loading}
                         variant={afterDeadline ? 'outline' : 'default'}
-                        title={afterDeadline && !full ? "Inscriptions closes : un·e responsable validera votre demande." : undefined}
+                        title={afterDeadline ? "Inscriptions closes : un·e responsable validera votre demande." : undefined}
                         onClick={() => actions.register(event.id, slot.id)}>
-                    {full ? 'Complet' : afterDeadline ? "Demander à m'inscrire" : "M'inscrire"}
+                    {afterDeadline ? "Demander à m'inscrire" : "M'inscrire"}
                 </Button>
             );
         }
 
         return (
-            <div className="flex shrink-0 items-center gap-1">
-                {managesJoin && (!full || can('permanence.register_other_all')) && (
+            <div className="flex flex-wrap items-center gap-1 @md:shrink-0">
+                {managesJoin && (
                     <AddMember eventId={event.id} slotId={slot.id} slotName={name} disabled={loading}
                                onAdd={(id, userName) => actions.register(event.id, slot.id, {id, name: userName})}/>
                 )}
@@ -204,22 +211,24 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
     };
 
     return (
-        <article className={cn("rounded-xl border bg-card p-4 shadow-xs", over && "opacity-70")}
+        // A container: its slots lay out from the card's own width (a narrow column of the week too)
+        <article className={cn("@container rounded-2xl border bg-card", over && "opacity-70")}
                  aria-label={`${event.title}, ${format(start, 'HH:mm')} à ${format(end, 'HH:mm')}`}>
-            <header className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+            <header className="flex items-center justify-between gap-2 border-b px-3 py-3 @xs:px-4">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                     <p className="font-semibold tabular-nums">
-                        {format(start, "HH'h'mm")} – {format(end, "HH'h'mm")}
-                        <span className="ml-2 font-normal text-muted-foreground">{event.title}</span>
+                        <span className="whitespace-nowrap">{format(start, "HH'h'mm")} – {format(end, "HH'h'mm")}</span>
+                        {/* Beside the hours, or under them in a narrow column */}
+                        <span className="ml-2 inline-block font-normal text-muted-foreground">{event.title}</span>
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                        {over ? 'Terminée' : (
-                            <>
-                                <span aria-hidden className={cn("size-2 rounded-full", STAFFING_DOT[state.tone])}/>
-                                <span className="first-letter:uppercase">{state.label}</span>
-                            </>
-                        )}
-                    </p>
+                    {over ? (
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Terminée</span>
+                    ) : (
+                        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium", STAFFING_PILL[state.tone])}>
+                            <span aria-hidden className={cn("size-1.5 rounded-full", STAFFING_DOT[state.tone])}/>
+                            <span className="first-letter:uppercase">{state.label}</span>
+                        </span>
+                    )}
                 </div>
                 {!over && (can('permanence.open') || can('permanence.close')) && (
                     <div className="flex shrink-0 items-center">
@@ -242,19 +251,28 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
                 )}
             </header>
 
-            <ul className="mt-3 divide-y">
+            <ul className="divide-y">
                 {event.roleSlots.map(slot => {
                     const people = slot.registrations ?? [];
+                    const filled = Math.min(1, slot.goalCount ? slot.registrationsCount / slot.goalCount : 1);
                     return (
-                        <li key={slot.id} className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between">
-                            <div className="min-w-0 flex-1 space-y-1.5">
-                                <p className="flex items-baseline gap-2 text-sm">
+                        <li key={slot.id} className="flex flex-col gap-2 px-3 py-3 @xs:px-4 @md:flex-row @md:items-start @md:justify-between">
+                            <div className="min-w-0 flex-1 space-y-2">
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                                     <span className="font-medium">{slotLabel(slot, start, end)}</span>
-                                    <span className={cn("text-xs tabular-nums",
-                                        slot.registrationsCount >= slot.goalCount ? "text-green-700 dark:text-green-400" : "text-muted-foreground")}>
-                                        {slot.registrationsCount}/{slot.goalCount}
+                                    {/* How close to its target the slot is (more is welcome) */}
+                                    <span className="flex items-center gap-2">
+                                        <span aria-hidden className="h-1.5 w-16 overflow-hidden rounded-full bg-foreground/10">
+                                            <span className={cn("block h-full rounded-full", filled >= 1 ? "bg-green-600" : slot.registrationsCount ? "bg-orange-500" : "bg-red-500")}
+                                                  style={{width: `${Math.max(filled, 0.04) * 100}%`}}/>
+                                        </span>
+                                        <span className={cn("text-xs tabular-nums",
+                                            slot.registrationsCount >= slot.goalCount ? "text-green-700 dark:text-green-400" : "text-muted-foreground")}>
+                                            {slot.registrationsCount}/{slot.goalCount}
+                                            <span className="sr-only"> inscrits, objectif {slot.goalCount}</span>
+                                        </span>
                                     </span>
-                                </p>
+                                </div>
                                 {people.length > 0 ? (
                                     <ul className="flex flex-wrap gap-1.5">{people.map(reg => person(slot, reg))}</ul>
                                 ) : (

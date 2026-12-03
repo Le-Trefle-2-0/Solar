@@ -1,6 +1,6 @@
 'use client';
 
-import {useState} from 'react';
+import {type ReactNode, useState} from 'react';
 import {addDays, differenceInCalendarDays, format} from 'date-fns';
 import {CalendarPlus} from 'lucide-react';
 import {toast} from 'sonner';
@@ -40,12 +40,14 @@ function draftsFromDefaults(defaults: DefaultSlot[], date: string, startTime: st
 }
 
 /** Creates a permanence, or one a day until a date (a year ahead at most). Needs permanence.open. */
-export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated}: {
+export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated, trigger}: {
     defaultSlots: DefaultSlot[];
     roles: { id: string, name: string }[];
     /** The day the form starts on (the week shown). */
     defaultDate: Date;
     onCreated: (firstStart: Date) => void;
+    /** What opens it (default: the "Nouvelle permanence" button); a day's "+" opens it on that day */
+    trigger?: ReactNode;
 }) {
     const [open, setOpen] = useState(false);
     /** While saving: how many are created so far. */
@@ -131,7 +133,7 @@ export function CreateEventDialog({defaultSlots, roles, defaultDate, onCreated}:
             setOpen(next);
         }}>
             <DialogTrigger asChild>
-                <Button size="sm"><CalendarPlus aria-hidden/> Nouvelle permanence</Button>
+                {trigger ?? <Button size="sm"><CalendarPlus aria-hidden/> Nouvelle permanence</Button>}
             </DialogTrigger>
             <DialogContent className="max-w-[95vw] sm:max-w-2xl max-h-[85vh] overflow-y-auto">
                 <DialogHeader>

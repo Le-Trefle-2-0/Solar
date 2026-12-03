@@ -271,11 +271,11 @@ export async function registerEventsRoutes(app: FastifyInstance, deps: EventsDep
         if (!actor) return;
         const {id} = req.params as { id: string };
         try {
-            const {part, roleSlotId, userId, adminBypass} = SlotTargetSchema.parse(req.body ?? {});
+            // adminBypass (older clients) no longer matters: a slot's number is a target, not a limit
+            const {part, roleSlotId, userId} = SlotTargetSchema.parse(req.body ?? {});
             const registration = await registerUserToEvent(
                 {eventId: id, part, roleSlotId, targetUserId: userId ?? actor.id},
                 actor,
-                {bypassCapacity: !!adminBypass},
             );
             return reply.send({success: true, registration});
         } catch (err) {

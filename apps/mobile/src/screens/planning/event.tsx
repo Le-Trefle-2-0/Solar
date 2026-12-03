@@ -156,7 +156,6 @@ export function PermanenceDetail({ id }: { id: string }) {
                 title={afterDeadline ? "Demander l'inscription" : "M'inscrire"}
                 onPress={() => void act(slot, 'register')}
                 loading={busySlot === slot.id}
-                disabled={slot.registrationsCount >= slot.goalCount}
               />
             ) : null)}
             <SlotManagement eventId={event.id} slot={slot} over={over} onChanged={load} />

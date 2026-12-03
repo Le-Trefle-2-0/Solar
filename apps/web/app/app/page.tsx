@@ -126,7 +126,7 @@ export default async function Home() {
 
                 <Section title="On a besoin de vous" icon={UsersRound}>
                     {data.needs.length === 0 ? (
-                        <Empty icon={CircleCheck}>Les permanences des 3 prochaines semaines sont complètes pour vos rôles.</Empty>
+                        <Empty icon={CircleCheck}>Les permanences des 3 prochaines semaines ont atteint leur objectif dans vos rôles.</Empty>
                     ) : (
                         <ul className="divide-y">
                             {data.needs.map(n => (
@@ -137,7 +137,7 @@ export default async function Home() {
                                             <span className="block text-sm font-medium">{dayLabel(n.start, now)} · {span(n.start, n.end)}</span>
                                             <span className="block truncate text-sm text-muted-foreground">{n.title}</span>
                                             <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
-                                                {n.slots.map(s => `${s.left} place${s.left > 1 ? "s" : ""} · ${s.role}`).join(" — ")}
+                                                {n.slots.map(s => `il manque ${s.left} · ${s.role}`).join(" — ")}
                                             </span>
                                         </span>
                                         <span className="shrink-0 text-sm font-medium text-primary">S&apos;inscrire</span>
@@ -342,7 +342,7 @@ function WeekList({week, now}: {week: HomeWeekEvent[]; now: Date}) {
                                     const full = e.goal > 0 && e.filled >= e.goal;
                                     return (
                                         <li key={e.id}>
-                                            <Link href={planningLink(e.start)} title={`${e.title} · ${e.filled}/${e.goal} inscrits${e.mine ? " · vous y êtes inscrit·e" : ""}`}
+                                            <Link href={planningLink(e.start)} title={`${e.title} · ${e.filled} inscrits pour un objectif de ${e.goal}${e.mine ? " · vous y êtes inscrit·e" : ""}`}
                                                   className={cn("flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs tabular-nums hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                                       e.mine && "border-main/60 bg-main/15 font-medium")}>
                                                 {span(e.start, e.end)}
