@@ -59,6 +59,9 @@
   },
   "overrides": {
     "@sveltejs/kit": "^2.70.4",
+    "engine.io-client": {
+      "ws": "^8.23.1"
+    },
     "@prisma/config": {
       "deepmerge-ts": "^8.0.2",
       "effect": "^3.22.5"
