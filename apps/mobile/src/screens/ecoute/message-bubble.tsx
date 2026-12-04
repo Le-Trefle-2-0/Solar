@@ -62,6 +62,15 @@ export const MessageBubble = memo(function MessageBubble({ message, mine, showAu
   const segments = mentionSegments(message.content, names);
   const mentionsMe = !!myId && segments.some(s => s.mentionId === myId);
 
+  // A notice from Solar (a trainee observing…): a line of the chat, nobody's message
+  if (message.system) {
+    return (
+      <Text style={styles.system} accessibilityRole="text">
+        {spoken} · {formatTime(message.timestamp)}
+      </Text>
+    );
+  }
+
   if (message.internal) {
     return (
       <View style={styles.note} accessibilityLabel={`Note d'équipe : ${spoken}`}>
@@ -258,5 +267,12 @@ const styles = StyleSheet.create({
   noteText: {
     fontSize: 15,
     color: colors.label,
+  },
+  system: {
+    marginHorizontal: 32,
+    marginVertical: 8,
+    fontSize: 13,
+    textAlign: 'center',
+    color: colors.secondaryLabel,
   },
 });

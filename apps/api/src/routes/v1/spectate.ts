@@ -9,6 +9,7 @@ import type {PlanningEvent} from '../../lib/presence.js';
 import {isOpenRequest, requestRefusal, ticketReference, type SpectateRow} from '../../lib/spectate.js';
 import {pushSpectateApproved, pushSpectateRequested} from '../../lib/push.js';
 import {activeManagerIds, canBeManager} from '../../lib/activeManagers.js';
+import {SYSTEM_AUTHOR, SYSTEM_MARKER} from '../../lib/systemMessage.js';
 
 /**
  * "Observer les écoutes" (#335): volunteers in training ask from the permanence's channel; the
@@ -35,8 +36,11 @@ export interface SpectateDeps {
     /** How many écoutes are open now (waiting or in progress): what a trainee would observe. */
     openTicketCount: () => Promise<number>;
     userName: (userId: string) => Promise<string | null>;
-    /** A message in the permanence's chat, by `authorId`, for every member. */
-    postInPermanence: (channelId: string, authorId: string, content: string) => Promise<void>;
+    /**
+     * A notice from Solar in the permanence's chat, for every member: not a message of the
+     * manager (`byId`) whose action it reports.
+     */
+    postInPermanence: (channelId: string, byId: string, content: string) => Promise<void>;
     notify: (room: string | null, event: string, data: unknown) => Promise<void>;
     /** Phones: the managers on duty for a request, the trainee once approved */
     push?: {requested: (name: string) => void; approved: (userId: string, permanenceChannelId: string) => void};
@@ -88,17 +92,15 @@ export const spectateDefaultDeps: SpectateDeps = {
     },
     openTicketCount: () => prisma.ticket.count({where: {statusName: {in: ['waiting', 'started']}}}),
     userName: pseudo,
-    postInPermanence: async (channelId, authorId, content) => {
-        const [saved, author] = await Promise.all([
-            prisma.message.create({
-                data: {userId: authorId, channelId, content: Buffer.from(content, 'utf8'), createdAt: new Date()},
-                select: {id: true, createdAt: true},
-            }),
-            prisma.user.findUnique({where: {id: authorId}, select: {id: true, name: true, displayUsername: true, image: true, role: true}}),
-        ]);
+    postInPermanence: async (channelId, _byId, content) => {
+        const saved = await prisma.message.create({
+            data: {userId: null, externalAuthor: SYSTEM_MARKER, channelId, content: Buffer.from(content, 'utf8'), createdAt: new Date()},
+            select: {id: true, createdAt: true},
+        });
         await broadcast(channelId, 'message', {
             id: saved.id,
-            author: {id: authorId, name: author?.displayUsername || author?.name || 'Solar', image: author?.image ?? null, role: author?.role ?? null},
+            author: {...SYSTEM_AUTHOR},
+            system: true,
             content,
             timestamp: saved.createdAt.getTime(),
             channel: {id: channelId},
@@ -213,7 +215,7 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
 
         await deps.update(request.id, {status: 'approved', decidedById: me.userId, decidedAt: new Date()});
         await changed(true);
-        const manager = (await deps.userName(me.userId)) ?? 'un·e responsable';
+        const manager = (await deps.userName(me.userId)) ?? 'un·e référent·e';
         await announce(permanence, me.userId, `${request.userName} (bénévole en formation) observe les écoutes de la permanence en lecture seule, avec l'accord de ${manager}.`);
         if (permanence) deps.push?.approved(request.userId, permanence.channelID);
         return reply.send({success: true});
@@ -246,7 +248,7 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
         await deps.update(request.id, {status: 'ended', endedAt: new Date()});
         await changed(observing);
         if (observing) {
-            const by = request.userId === me.userId ? '' : ` (arrêté par ${(await deps.userName(me.userId)) ?? 'un·e responsable'})`;
+            const by = request.userId === me.userId ? '' : ` (arrêté par ${(await deps.userName(me.userId)) ?? 'un·e référent·e'})`;
             await announce(permanence, me.userId, `${request.userName} n'observe plus les écoutes de la permanence${by}.`);
         }
         return reply.send({success: true});

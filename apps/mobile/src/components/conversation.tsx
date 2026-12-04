@@ -342,7 +342,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
             const older = data[index + 1];
             const newDay = !older || !sameDay(older.timestamp, item.timestamp);
             const showAuthor = newDay || older?.author?.id !== item.author?.id;
-            const interactive = writable && !item.internal;
+            const interactive = writable && !item.internal && !item.system;
             return (
               <View>
                 {newDay && <Text style={styles.day}>{formatDay(item.timestamp)}</Text>}

@@ -733,7 +733,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
         const onChannelPurged = (data: { channelId: string; upTo: number }) => {
             if (data.channelId !== channelID) return;
             setChat(prev => prev.filter(m => m.id === undefined || m.id > data.upTo));
-            toast.info("Les messages de ce salon ont été supprimés par un·e responsable.");
+            toast.info("Les messages de ce salon ont été supprimés.");
         };
 
         // Discord écoutes: the bot could not deliver a message to the user (#298)
@@ -1178,7 +1178,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
     const roleOrderAndLabels: Record<string, string> = {
         admin: "Administrateur",
         bot: "Robot",
-        manager: "Référent Bénévole Écoutant",
+        manager: "Référent Bénévoles Écoutants",
         volunteer: "Bénévole Écoutant",
         training: "Bénévole en formation"
     };
@@ -1270,7 +1270,22 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                     <Skeleton className="h-4 w-1/3"/>
                                 </div>
                             )}
-                            {chat.map(({author, content, timestamp, reactions, id, replyID, edited, undelivered, internal}, key) => {
+                            {chat.map(({author, content, timestamp, reactions, id, replyID, edited, undelivered, internal, system}, key) => {
+                                // Notice from Solar (a trainee observing…): a line of the chat, nobody's message
+                                if (system) {
+                                    return (
+                                        <div key={id} role="status"
+                                             className="mx-auto my-3 flex max-w-xl items-start justify-center gap-2 px-3 text-center text-xs text-muted-foreground">
+                                            <Info className="mt-px size-3.5 shrink-0" aria-hidden/>
+                                            <p className="break-words">
+                                                {content}
+                                                <span className="ml-1.5 opacity-70">
+                                                    {new Date(timestamp).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"})}
+                                                </span>
+                                            </p>
+                                        </div>
+                                    );
+                                }
                                 // Team note (identity revealed…): apart from the conversation, never seen by the person
                                 if (internal) {
                                     return (
@@ -1357,8 +1372,8 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
                 {
                     // Permanence chat (status 0): only its voice channel; the volunteers' chat has
-                    // one too. Other channels: the écoute toolbar. Every open channel: emptying it,
-                    // for those allowed (#330)
+                    // one too. Other channels: the écoute toolbar. The volunteers' chat and channel 1 can be
+                    // emptied (#330); the permanence chat moves to the next permanence on its own
                     status === 0 ? (isVolunteers ? (
                         <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
                             <PermanenceVoiceControls channelId={channelID} label="Vocal du chat bénévoles"/>
@@ -1373,7 +1388,6 @@ export function Chat(props: { channelID: string, statusID: number }) {
                             <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
                             <PermanencePresence/>
                             <PermanenceVoiceControls channelId={channelID}/>
-                            <PurgeChannelButton channelId={channelID}/>
                         </div>
                     )) : observation ? (
                         <div className="absolute top-6 left-14 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">

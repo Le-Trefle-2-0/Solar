@@ -20,6 +20,8 @@ export interface Msg {
     undelivered?: boolean;
     /** Team note in the transcript (identity revealed…), never shown to the person. */
     internal?: boolean;
+    /** A notice from Solar itself (a trainee starts or stops observing…), not somebody's message. */
+    system?: boolean;
 }
 
 export interface MsgWithID extends Msg {

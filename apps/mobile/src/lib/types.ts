@@ -41,6 +41,8 @@ export interface Message {
   undelivered?: boolean;
   /** A team note (identity revealed…), not seen by the person. */
   internal?: boolean;
+  /** A notice from Solar itself (a trainee starts or stops observing…), nobody's message. */
+  system?: boolean;
 }
 
 /** The permanence in progress and my presence in it (GET /v1/permanence/presence). */
