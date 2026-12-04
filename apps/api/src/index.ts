@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, {LogController} from 'fastify';
 import cors from '@fastify/cors';
 import {allowedOrigins, isSameSiteRequest} from './lib/requestOrigin.js';
 import cookie from '@fastify/cookie';
@@ -14,6 +14,7 @@ import {seedDefaultRoles} from './lib/seed.js';
 import {ensureBaseData} from './lib/baseData.js';
 import {prisma} from './prisma.js';
 import {redactUrl} from './lib/redact.js';
+import {registerRequestLog} from './lib/requestLog.js';
 import {GLOBAL_RATE_LIMIT, trustProxySetting} from './lib/rateLimit.js';
 import {errorHandler} from './lib/errors.js';
 import {startPermanenceReminders} from './lib/push.js';
@@ -24,10 +25,14 @@ assertRequiredSecrets();
 
 const app = Fastify({
     logger: {
+        // LOG_LEVEL=debug also shows the routine requests (lib/requestLog.ts)
+        level: process.env.LOG_LEVEL || 'info',
         serializers: {
             req: (req) => ({method: req.method, url: redactUrl(req.url ?? ''), remoteAddress: req.ip}),
         },
     },
+    // One line per request, written by lib/requestLog.ts
+    logController: new LogController({disableRequestLogging: true}),
     // Needed behind a reverse proxy, otherwise every client shares the proxy's rate limit
     trustProxy: trustProxySetting(),
     // Larger bodies only where a route allows them (images, newsletters, team photos: #262)
@@ -53,6 +58,7 @@ await app.register(cookie);
 // Global limit; sensitive routes declare tighter ones
 await app.register(rateLimit, GLOBAL_RATE_LIMIT);
 app.setErrorHandler(errorHandler);
+registerRequestLog(app);
 // The default handler logs the full URL, query string included
 app.setNotFoundHandler((_req, reply) => reply.status(404).send({error: 'not_found'}));
 

@@ -26,7 +26,7 @@
     "dev:storage": "npm run dev -w apps/storage",
     "dev:bot": "npm run dev -w apps/bot",
     "dev:desktop": "npm run dev -w apps/desktop",
-    "dev:all": "concurrently -k -p \"[{name}]\" -c blue,magenta,green,yellow,cyan,gray \"npm:dev:api\" \"npm:dev:ws\" \"npm:dev:voice\" \"npm:dev:storage\" \"npm:dev:bot\" \"npm:dev:web\"",
+    "dev:all": "node scripts/logs/run-all.mjs dev",
     "build:api": "npm run build -w apps/api",
     "build:ws": "npm run build -w websocket-service",
     "build:voice": "npm run build -w apps/voice",
@@ -38,7 +38,8 @@
     "start:voice": "npm run start -w apps/voice",
     "start:storage": "npm run start -w apps/storage",
     "start:bot": "npm run start -w apps/bot",
-    "start:all": "concurrently -k -p \"[{name}]\" -c blue,magenta,green,yellow,cyan,gray \"npm:start:api\" \"npm:start:ws\" \"npm:start:voice\" \"npm:start:storage\" \"npm:start:bot\" \"npm:start:web\"",
+    "start:all": "node scripts/logs/run-all.mjs start",
+    "logs": "node scripts/logs/view.mjs",
     "dev:web": "npm run dev -w apps/web",
     "build:web": "npm run build -w apps/web",
     "build:all": "npm run build:api && npm run build:ws && npm run build:voice && npm run build:storage && npm run build:bot && npm run build:web",
@@ -52,7 +53,7 @@
     "generate:data": "tsx scripts/generate-historical-data.ts",
     "version:bump": "node scripts/version.mjs",
     "version:check": "node scripts/version.mjs --check",
-    "test:scripts": "node --test \"scripts/*.test.mjs\""
+    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\""
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -74,7 +75,6 @@
     "@faker-js/faker": "^10.6.0",
     "@types/node": "^22.20.7",
     "better-auth": "^1.7.29",
-    "concurrently": "^10.0.7",
     "prisma": "^6.19.3",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"

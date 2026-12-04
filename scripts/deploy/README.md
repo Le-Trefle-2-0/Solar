@@ -101,6 +101,25 @@ FORCE=1 solar-deploy deploy      # reconstruire la même version (après un chan
 pm2 logs --lines 100             # les journaux des services
 ```
 
+### Les journaux
+
+pm2 garde un fichier par service dans `~/.pm2/logs` (`solar-api-out.log`, `solar-api-error.log`…), tournés par
+pm2-logrotate. L'API et le stockage écrivent une ligne JSON par requête ; les requêtes de routine (le bot et le
+serveur temps réel qui vérifient, les rafraîchissements du site, les `OPTIONS`, `/health`) n'y figurent que si
+elles échouent ou sont lentes (plus d'une seconde). Pour les lire :
+
+```bash
+pm2 logs solar-api --raw | node ~/solar/current/scripts/logs/view.mjs                 # en direct, lisible
+node ~/solar/current/scripts/logs/view.mjs --level warn ~/.pm2/logs/solar-api-out.log  # avertissements et erreurs
+```
+
+Pour tout voir, routine comprise : `LOG_LEVEL=debug` dans `~/solar/shared/.env`, puis `solar-deploy reload-env`.
+
+En local, `npm run dev:all` et `npm run start:all` lancent les services ensemble : à l'écran, une colonne par
+service ; dans `logs/dev/` (ou `logs/start/`), un fichier par service et `all.log`, la session précédente gardée
+en `.prev.log`. `-- --only api,web` n'en lance que certains, `-- --hide bot,ws` les lance sans les afficher.
+`npm run logs -- logs/dev/api.log` relit un fichier.
+
 La configuration se change dans `~/solar/shared/.env`, puis :
 
 - `solar-deploy reload-env` : copiée dans la version en service, services relancés (secrets, adresses internes…) ;

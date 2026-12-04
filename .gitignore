@@ -74,3 +74,6 @@ apps/api/dist/
 /generated/
 
 .idea/*
+
+# Services' logs from npm run dev:all / start:all (scripts/logs)
+/logs/

@@ -1,4 +1,4 @@
-import Fastify, {type FastifyInstance} from 'fastify';
+import Fastify, {LogController, type FastifyInstance} from 'fastify';
 import multipart from '@fastify/multipart';
 import {lookup as mimeLookup} from 'mime-types';
 import {safeEqual} from './safeEqual.js';
@@ -70,7 +70,25 @@ const toMeta = (f: FileMeta) => ({
 export async function buildApp(deps: StorageDeps, opts: {logger?: boolean} = {}): Promise<FastifyInstance> {
     if (!deps.secret) throw new Error('STORAGE_SECRET is required');
 
-    const app = Fastify({logger: opts.logger ?? false, bodyLimit: MAX_FILE_SIZE + 1024 * 1024});
+    const app = Fastify({
+        logger: opts.logger ? {level: process.env.LOG_LEVEL || 'info'} : false,
+        // One line per request below, instead of Fastify's "incoming request" and "request completed"
+        logController: new LogController({disableRequestLogging: true}),
+        bodyLimit: MAX_FILE_SIZE + 1024 * 1024,
+    });
+    app.addHook('onResponse', async (req, reply) => {
+        // Without the query string, which may carry a signed access
+        const url = (req.url ?? '').split('?')[0];
+        const ms = Math.round(reply.elapsedTime);
+        const level = reply.statusCode >= 500 ? 'error' : reply.statusCode >= 400 ? 'warn' : req.url === '/health' ? 'debug' : 'info';
+        req.log[level]({method: req.method, url, statusCode: reply.statusCode, ms}, `${req.method} ${url} ${reply.statusCode} ${ms}ms`);
+    });
+    // Without the request logs, Fastify's error handler no longer logs either: a server error
+    // keeps its stack here (a refused request is the line above)
+    app.addHook('onError', async (req, _reply, error) => {
+        const status = (error as {statusCode?: number}).statusCode ?? 500;
+        if (status >= 500) req.log.error({err: error}, error.message);
+    });
     // No CORS: browsers never call this service, the web app proxies with access control.
     await app.register(multipart, {limits: {fileSize: MAX_FILE_SIZE, files: 1}});
 
