@@ -1,7 +1,7 @@
 "use client";
 
 import {Button} from "@/components/ui/button";
-import {ChevronDown, ExternalLink} from "lucide-react";
+import {ChevronDown, ExternalLink, Info} from "lucide-react";
 import Image from "next/image";
 import {DiscordInviteLink} from "./discord-invite-link";
 
@@ -28,19 +28,6 @@ export function Hero() {
                                 soirs de 20h à 23h.
                             </p>
 
-                            {/* Same words as the chat window's: the association is not an emergency service */}
-                            <aside
-                                aria-label="Urgences"
-                                className="max-w-[600px] mt-5 rounded-xl border bg-background/70 px-4 py-3 text-sm leading-relaxed text-muted-foreground backdrop-blur-sm"
-                            >
-                                <p>
-                                    Le Trèfle 2.0 n&apos;est pas un service d&apos;urgence. En cas de danger immédiat,
-                                    appelez le <a href="tel:112" className="font-semibold text-foreground underline underline-offset-4">112</a>.
-                                    Pour parler à quelqu&apos;un tout de suite, le <a href="tel:3114" className="font-semibold text-foreground underline underline-offset-4">3114</a> (prévention
-                                    du suicide) répond jour et nuit, gratuitement.
-                                </p>
-                            </aside>
-
                             <div
                                 className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-end w-full sm:w-auto mt-8">
                                 <Button size="lg" asChild className="text-base sm:text-lg px-8 h-12 sm:h-14">
@@ -54,10 +41,20 @@ export function Hero() {
                                     En savoir plus
                                 </Button>
                             </div>
+
+                            {/* The association is not an emergency service: one discreet line, the numbers callable */}
+                            <p className="max-w-[600px] mt-6 text-xs leading-relaxed text-muted-foreground">
+                                <Info className="mr-1 inline-block h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden/>
+                                <span className="sr-only">Information importante : </span>
+                                Pas un service d&apos;urgence : en cas de danger, appelez le{" "}
+                                <a href="tel:112" className="font-medium underline underline-offset-2">112</a>.
+                                Pour parler tout de suite, le{" "}
+                                <a href="tel:3114" className="font-medium underline underline-offset-2">3114</a>{" "}
+                                (prévention du suicide), jour et nuit.
+                            </p>
                         </div>
 
-                        {/* Hidden on short phones: the emergency numbers above stay on the first screen, clear of the chat button */}
-                        <div className="order-1 lg:order-2 flex justify-center lg:justify-end [@media(max-width:639px)_and_(max-height:720px)]:hidden">
+                        <div className="order-1 lg:order-2 flex justify-center lg:justify-end">
                             <div className="relative w-full max-w-[220px] sm:max-w-[400px] lg:max-w-none">
                                 <Image
                                     src="/undraw_workout_wqgp.svg"
