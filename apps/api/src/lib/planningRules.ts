@@ -70,7 +70,7 @@ export function selfLeaveOutcome({status, withdrawalRequested, afterDeadline}: {
 }): 'leave' | 'request' | {error: string} {
     // Managers too: leaving at the last minute always goes through someone else
     if (status === 'pending' || !afterDeadline) return 'leave';
-    if (withdrawalRequested) return {error: 'Votre demande de désinscription attend déjà un·e responsable.'};
+    if (withdrawalRequested) return {error: 'Votre demande de désinscription attend déjà un·e référent·e.'};
     return 'request';
 }
 

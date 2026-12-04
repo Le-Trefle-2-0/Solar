@@ -27,7 +27,7 @@ export function RegisterButton({eventId, slotId, afterDeadline, role}: {
     const label = afterDeadline ? "Demander à m'inscrire" : "M'inscrire";
     return (
         <Button size="sm" variant={afterDeadline ? "outline" : "default"} disabled={actions.busy === slotId}
-                title={afterDeadline ? "Inscriptions closes : un·e responsable validera votre demande." : undefined}
+                title={afterDeadline ? "Inscriptions closes : un·e référent·e validera votre demande." : undefined}
                 onClick={() => actions.register(eventId, slotId)}>
             <UserPlus aria-hidden/> {label}{role ? ` · ${role}` : ""}
         </Button>
@@ -70,7 +70,7 @@ export function ShiftActions({eventId, slotId, registrationId, status, withdrawa
             cancel: "Garder ma demande",
         } : request ? {
             title: "Demander à vous désinscrire ?",
-            description: `Les inscriptions de cette semaine sont closes : un·e responsable doit accepter. ` +
+            description: `Les inscriptions de cette semaine sont closes : un·e référent·e doit accepter. ` +
                 `Vous restez inscrit·e sur la permanence du ${label} jusque-là.`,
             action: "Envoyer la demande",
         } : {

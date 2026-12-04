@@ -37,7 +37,7 @@ const faqData = [
             },
             {
                 id: "v2023-6",
-                question: "Quelle est la différence entre le Responsable Bénévoles Écoutants et les Bénévoles Écoutants ?",
+                question: "Quelle est la différence entre le Référent Bénévoles Écoutants et les Bénévoles Écoutants ?",
                 answer: "Un bénévole écoutant est celui qui prend en charge l’écoute. Le RBE lui ne prend aucune écoute en charge, il a avant tout pour objectif d’assurer l’organisation de la permanence. Il ne prend donc pas personnellement en charge les écoutes ouvertes, mais les attribue aux bénévoles écoutants, et a également pour responsabilité d’assurer le bon déroulement des écoutes, notamment en conseillant les bénévoles et de repérer leurs éventuelles difficultés. C’est également le référent qui ouvre et ferme la permanence. Le référent est donc avant tout un bénévole écoutant confirmé, et doit également avoir une bonne compréhension et maitrise technique de tous les outils utilisés afin de proposer l’assistance nécessaire aux bénévoles."
             },
             {
@@ -132,8 +132,8 @@ const faqData = [
             },
             {
                 id: "v2022-5",
-                question: "Comment devient-on Référent Bénévole Écoutant ?",
-                answer: "Un Référent Bénévole Écoutant (RBE) est avant tout un Bénévole Écoutant confirmé. Il doit avoir minimum entre 3 et 6 mois d’expérience au sein de l’association, et le poste est proposé par M. le Président Anthony Jacob.\n\nUne fois la proposition effectuée et acceptée par le BE en question, un entretient est réalisé, et l’Équipe Consensus prend ensuite la décision de son intégration en tant que RBE.\n\nLe RBE est avant toute chose présent pour accompagner les BE, pour répartir les écoutes entre les bénévoles, s’assurer du bon déroulement de toutes les écoutes et doit aussi avoir un minimum de connaissances techniques, c’est également lui qui réalise différentes tâches de gestion des écoutes.\n\nUne formation supplémentaire est également réalisée pour permettre au RBE, en cas de soucis, de déclencher des services de secours sur place en cas de danger pour la personne. Seul le référent est habilité à appeler des services d’urgences."
+                question: "Comment devient-on Référent Bénévoles Écoutants ?",
+                answer: "Un Référent Bénévoles Écoutants (RBE) est avant tout un Bénévole Écoutant confirmé. Il doit avoir minimum entre 3 et 6 mois d’expérience au sein de l’association, et le poste est proposé par M. le Président Anthony Jacob.\n\nUne fois la proposition effectuée et acceptée par le BE en question, un entretient est réalisé, et l’Équipe Consensus prend ensuite la décision de son intégration en tant que RBE.\n\nLe RBE est avant toute chose présent pour accompagner les BE, pour répartir les écoutes entre les bénévoles, s’assurer du bon déroulement de toutes les écoutes et doit aussi avoir un minimum de connaissances techniques, c’est également lui qui réalise différentes tâches de gestion des écoutes.\n\nUne formation supplémentaire est également réalisée pour permettre au RBE, en cas de soucis, de déclencher des services de secours sur place en cas de danger pour la personne. Seul le référent est habilité à appeler des services d’urgences."
             },
             {
                 id: "v2022-6",

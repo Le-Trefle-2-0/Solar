@@ -102,7 +102,7 @@ export function SpectateCard() {
           </View>
         ) : mine?.status === 'pending' ? (
           <View style={styles.block}>
-            <Text style={styles.text}>Demande envoyée au responsable de la permanence.</Text>
+            <Text style={styles.text}>Demande envoyée au référent de la permanence.</Text>
             <TextButton title="Annuler ma demande" onPress={() => void end(mine, 'Impossible d’annuler')} destructive />
           </View>
         ) : (

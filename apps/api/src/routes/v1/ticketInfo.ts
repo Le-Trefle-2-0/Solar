@@ -120,7 +120,7 @@ export async function registerTicketInfoRoutes(app: FastifyInstance, deps: Ticke
         const discordUserId = revealableDiscordId(ticket);
         if (!discordUserId) return reply.status(409).send({error: 'not_revealable'});
 
-        const name = (await deps.userName(userId)) ?? 'un responsable';
+        const name = (await deps.userName(userId)) ?? 'un référent';
         const content = neutralizeHtml(`Identifiant Discord révélé par ${name}. Motif : ${parsed.data.reason}`);
         const saved = await deps.saveInternalNote(ticket, userId, content);
         const note = {

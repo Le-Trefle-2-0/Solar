@@ -81,7 +81,7 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
     'tickets.spectate': {
         id: 'tickets.spectate',
         label: 'Observer des écoutes',
-        description: "Pour les bénévoles en formation : permet de demander, depuis le salon de la permanence, à suivre en lecture seule une écoute en cours ; un responsable valide la demande",
+        description: "Pour les bénévoles en formation : permet de demander, depuis le salon de la permanence, à suivre en lecture seule une écoute en cours ; un référent valide la demande",
         category: 'Écoutes'
     },
 

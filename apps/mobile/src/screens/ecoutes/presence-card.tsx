@@ -75,14 +75,14 @@ export function PresenceCard() {
       {managers && (
         <Text style={managers.length ? styles.text : styles.warning}>
           {managers.length
-            ? `Responsable : ${managers.map(m => m.name).join(' et ')}`
-            : 'Aucun responsable actif : les nouvelles écoutes attendent.'}
+            ? `Référent : ${managers.map(m => m.name).join(' et ')}`
+            : 'Aucun référent actif : les nouvelles écoutes attendent.'}
         </Text>
       )}
       {me.canManage && me.present && !me.manager && (
-        <TextButton title={managers?.length ? 'Être aussi responsable' : 'Prendre la main'} onPress={() => void manage('take')} />
+        <TextButton title={managers?.length ? 'Être aussi référent' : 'Prendre la main'} onPress={() => void manage('take')} />
       )}
-      {me.manager && <TextButton title="Quitter le rôle de responsable" onPress={() => void manage('release')} destructive />}
+      {me.manager && <TextButton title="Quitter le rôle de référent" onPress={() => void manage('release')} destructive />}
 
       {team && (
         <Text style={styles.text}>

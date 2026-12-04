@@ -35,7 +35,7 @@ export function usePlanningActions(onChanged: () => void | Promise<void>) {
             slotId,
             () => post(`/v1/events/${eventId}/register`, {roleSlotId: slotId, ...(user ? {userId: user.id} : {})}),
             res => user ? `${user.name} est inscrit·e`
-                : res.registration?.status === 'pending' ? "Demande envoyée aux responsables" : "Vous êtes inscrit·e",
+                : res.registration?.status === 'pending' ? "Demande envoyée aux référents" : "Vous êtes inscrit·e",
         ),
         /** Myself (a request after the deadline), or someone else. */
         unregister: (eventId: string, slotId: string, user?: { id: string; name: string }) => run(

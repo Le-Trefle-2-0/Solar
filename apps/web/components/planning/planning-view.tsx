@@ -64,7 +64,7 @@ function WeekStatus({weekStart, now, mine}: { weekStart: Date; now: number; mine
             <p>
                 {open
                     ? <>Inscriptions libres jusqu&apos;au <strong>{format(deadline, "EEEE d MMMM 'à' HH'h'mm", {locale: fr})}</strong>.</>
-                    : <>Inscriptions closes depuis lundi 12h : chaque inscription ou désinscription est une demande qu&apos;un·e responsable valide.</>}
+                    : <>Inscriptions closes depuis lundi 12h : chaque inscription ou désinscription est une demande qu&apos;un·e référent·e valide.</>}
                 {mine > 0 && <> Vous êtes inscrit·e à {mine} permanence{mine > 1 ? 's' : ''} cette semaine.</>}
             </p>
         </div>

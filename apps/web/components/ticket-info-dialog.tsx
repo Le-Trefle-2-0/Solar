@@ -178,7 +178,7 @@ function TicketInfoContent({channelId, info, failed}: { channelId: string; info:
                                 : "Plus disponible : l'identifiant est effacé à la fermeture de l'écoute."}
                         </p>
                     ) : !info.reveal.allowed ? (
-                        <p className="text-xs text-muted-foreground">Réservé aux responsables, en cas d&apos;urgence.</p>
+                        <p className="text-xs text-muted-foreground">Réservé aux référents, en cas d&apos;urgence.</p>
                     ) : !revealing ? (
                         <Button variant="outline" size="sm" onClick={() => setRevealing(true)}>
                             <ScanFace/> Révéler

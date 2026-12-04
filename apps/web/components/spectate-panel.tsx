@@ -113,15 +113,15 @@ export function SpectatePanel({channelId, state, reload}: {
             {me.canRequest && !manage && (() => {
                 const request = me.request;
                 if (!request) return (
-                    <Button onClick={() => run("/v1/permanence/spectate", {channelId}, "Demande envoyée au responsable", "La demande n'a pas pu être envoyée")}
-                            disabled={busy} title="Le responsable de la permanence valide : vous suivez alors les écoutes ouvertes, en lecture seule">
+                    <Button onClick={() => run("/v1/permanence/spectate", {channelId}, "Demande envoyée au référent", "La demande n'a pas pu être envoyée")}
+                            disabled={busy} title="Le référent de la permanence valide : vous suivez alors les écoutes ouvertes, en lecture seule">
                         {busy ? <Loader2 className="animate-spin"/> : <Eye/>} Demander à observer les écoutes
                     </Button>
                 );
                 if (request.status === "pending") return (
                     <div className="flex items-center gap-2">
                         <Badge variant="outline" className="h-9 gap-1.5 px-3 text-sm font-normal">
-                            <Loader2 className="size-3.5 animate-spin" aria-hidden/> En attente du responsable
+                            <Loader2 className="size-3.5 animate-spin" aria-hidden/> En attente du référent
                         </Badge>
                         <Button variant="outline" disabled={busy}
                                 onClick={() => run(`/v1/permanence/spectate/${request.id}/end`, {}, "Demande annulée", "La demande n'a pas pu être annulée")}>

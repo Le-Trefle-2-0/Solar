@@ -40,9 +40,9 @@ type PresenceState = {
 const MANAGER_ERRORS: Record<string, string> = {
     not_present: "Rejoignez d'abord la permanence.",
     target_not_present: "Ce bénévole n'est pas présent à la permanence.",
-    target_cannot_manage: "Ce bénévole ne peut pas être responsable.",
-    already_manager: "Déjà responsable de la permanence.",
-    not_active_manager: "Seul le responsable actif peut faire cela.",
+    target_cannot_manage: "Ce bénévole ne peut pas être référent.",
+    already_manager: "Déjà référent de la permanence.",
+    not_active_manager: "Seul le référent actif peut faire cela.",
 };
 
 /** take, release (oneself) · add, remove, handover (someone present) */
@@ -108,15 +108,15 @@ export function PermanencePresence() {
         try {
             await apiFetch("/v1/permanence/managers", {method: "POST", body: JSON.stringify({action, userId})});
             toast.success({
-                take: "Vous êtes responsable de la permanence",
-                release: "Vous n'êtes plus responsable de la permanence",
-                add: "Second responsable ajouté",
-                remove: "Responsable retiré",
+                take: "Vous êtes référent de la permanence",
+                release: "Vous n'êtes plus référent de la permanence",
+                add: "Second référent ajouté",
+                remove: "Référent retiré",
                 handover: "Vous avez passé la main",
             }[action]);
             await load();
         } catch (e) {
-            toast.error(MANAGER_ERRORS[(e as Error).message] ?? "Le responsable n'a pas pu être changé");
+            toast.error(MANAGER_ERRORS[(e as Error).message] ?? "Le référent n'a pas pu être changé");
         } finally {
             setBusy(false);
         }
@@ -158,19 +158,19 @@ function ManagerChip({managers, me, busy, manage}: {
             <Badge variant="outline"
                    className={managers.length ? "h-9 gap-1.5 px-3 text-sm font-normal"
                        : "h-9 gap-1.5 border-amber-500/50 bg-amber-500/10 px-3 text-sm font-normal text-amber-900 dark:text-amber-200"}
-                   title={managers.length ? "Responsable actif de la permanence" : "Personne ne tient le rôle de responsable : les nouvelles écoutes attendent"}>
+                   title={managers.length ? "Référent actif de la permanence" : "Personne ne tient le rôle de référent : les nouvelles écoutes attendent"}>
                 <ShieldCheck className="size-4" aria-hidden/>
-                {managers.length ? <>Responsable : <span className="font-medium">{names}</span></> : "Aucun responsable actif"}
+                {managers.length ? <>Référent : <span className="font-medium">{names}</span></> : "Aucun référent actif"}
             </Badge>
             {me.canManage && me.present && !me.manager && (
                 <Button variant={managers.length ? "outline" : "default"} disabled={busy} onClick={() => manage("take")}
-                        title={managers.length ? "Devenir second responsable (formation d'un nouveau responsable)" : "Devenir le responsable actif de la permanence"}>
-                    <ShieldPlus/> {managers.length ? "Responsable aussi" : "Prendre la main"}
+                        title={managers.length ? "Devenir second référent (formation d'un nouveau référent)" : "Devenir le référent actif de la permanence"}>
+                    <ShieldPlus/> {managers.length ? "Référent aussi" : "Prendre la main"}
                 </Button>
             )}
             {me.manager && (
                 <Button variant="ghost" disabled={busy} onClick={() => manage("release")}
-                        title="Ne plus être responsable : passez plutôt la main depuis l'équipe si quelqu'un vous remplace">
+                        title="Ne plus être référent : passez plutôt la main depuis l'équipe si quelqu'un vous remplace">
                     Quitter le rôle
                 </Button>
             )}
@@ -212,7 +212,7 @@ function TeamPopover({team, busy, onRemove, manage}: {
                                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                             <span className="truncate text-sm font-medium">{p.name}</span>
                                             {!p.registered && <Badge variant="outline" className="text-[11px]">Renfort</Badge>}
-                                            {p.manager && <Badge className="text-[11px]">Responsable</Badge>}
+                                            {p.manager && <Badge className="text-[11px]">Référent</Badge>}
                                         </div>
                                         <p className="text-xs text-muted-foreground">
                                             {p.status === "available" ? "Disponible" : (
@@ -237,7 +237,7 @@ function TeamPopover({team, busy, onRemove, manage}: {
                                                 <Button variant="outline" size="sm" className="h-7 text-xs" disabled={busy}
                                                         onClick={() => manage("handover", p.id)}>Passer la main</Button>
                                                 <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={busy}
-                                                        onClick={() => manage("add", p.id)}>Second responsable</Button>
+                                                        onClick={() => manage("add", p.id)}>Second référent</Button>
                                             </div>
                                         )}
                                         {p.manager && (

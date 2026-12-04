@@ -359,7 +359,7 @@ export async function answerWithdrawal(registrationId: string, decision: 'approv
         throw new Error("Permissions insuffisantes pour traiter les demandes de ce créneau.");
     } else if (decision === 'approve' && registration.userId === actor.id && !hasPermission(actor.permissions, 'admin.sudo')) {
         // Someone else must agree: that is what tells the team
-        throw new Error("Un·e autre responsable doit accepter votre désinscription.");
+        throw new Error("Un·e autre référent·e doit accepter votre désinscription.");
     }
     if (decision === 'approve') {
         await prisma.eventRegistration.delete({where: {id: registrationId}});
