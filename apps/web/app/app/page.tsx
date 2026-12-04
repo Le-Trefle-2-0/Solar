@@ -224,7 +224,7 @@ function NowPanel({data}: {data: HomeData}) {
                             <h2 id="now-title" className="text-xl font-semibold">{p.title}</h2>
                             <p className="text-sm text-muted-foreground">{span(p.start, p.end)}</p>
                         </div>
-                        <div className="max-w-md"><PermanenceProgress start={p.start.getTime()} end={p.end.getTime()}/></div>
+                        <div className="max-w-md"><PermanenceProgress start={p.start.getTime()} end={p.end.getTime()} at={data.now.getTime()}/></div>
                     </div>
 
                     <dl className="grid grid-cols-2 gap-3 md:w-64">
@@ -432,7 +432,7 @@ function TodoRow({todo, now}: {todo: HomeTodo; now: Date}) {
                 return {
                     href: undefined, icon: Hourglass, tone: "muted" as const,
                     title: todo.withdrawal ? "Désinscription en attente" : "Inscription en attente",
-                    detail: `${todo.title} · ${dayLabel(todo.start, now).toLowerCase()} · validation par un·e responsable`,
+                    detail: `${todo.title} · ${dayLabel(todo.start, now).toLowerCase()} · validation par un·e référent·e`,
                 };
         }
     })();

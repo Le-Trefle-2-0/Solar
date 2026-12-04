@@ -38,12 +38,20 @@ export function HomeLiveRefresh() {
     return null;
 }
 
-/** How far the permanence has gone, moving on its own. */
-export function PermanenceProgress({start, end}: {start: number; end: number}) {
-    const [now, setNow] = useState(() => Date.now());
+/**
+ * How far the permanence has gone, moving on its own. It starts from the server's time (`at`), so
+ * the page the browser takes over is the one the server sent (no hydration mismatch), then
+ * follows the browser's clock.
+ */
+export function PermanenceProgress({start, end, at}: {start: number; end: number; at: number}) {
+    const [now, setNow] = useState(at);
     useEffect(() => {
+        const first = setTimeout(() => setNow(Date.now()), 0);
         const timer = setInterval(() => setNow(Date.now()), 30_000);
-        return () => clearInterval(timer);
+        return () => {
+            clearTimeout(first);
+            clearInterval(timer);
+        };
     }, []);
     const total = Math.max(1, end - start);
     const done = Math.min(1, Math.max(0, (now - start) / total));
