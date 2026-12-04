@@ -132,7 +132,7 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
                         className="text-muted-foreground hover:text-destructive"
                         onClick={() => setConfirm(request ? {
                             title: "Demander à vous désinscrire ?",
-                            description: `Les inscriptions de cette semaine sont closes : un·e responsable doit accepter. ` +
+                            description: `Les inscriptions de cette semaine sont closes : un·e référent·e doit accepter. ` +
                                 `Vous restez inscrit·e sur « ${name} » jusque-là.`,
                             action: "Envoyer la demande",
                             run: () => actions.unregister(event.id, slot.id),
@@ -151,7 +151,7 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
                 // Open whatever the count: the number is a target, more people are welcome
                 <Button size="sm" disabled={loading}
                         variant={afterDeadline ? 'outline' : 'default'}
-                        title={afterDeadline ? "Inscriptions closes : un·e responsable validera votre demande." : undefined}
+                        title={afterDeadline ? "Inscriptions closes : un·e référent·e validera votre demande." : undefined}
                         onClick={() => actions.register(event.id, slot.id)}>
                     {afterDeadline ? "Demander à m'inscrire" : "M'inscrire"}
                 </Button>
@@ -227,13 +227,23 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
         <article className={cn("@container rounded-2xl border bg-card", (over || cancelled) && "opacity-70",
             cancelled && "border-dashed")}
                  aria-label={`${event.title}, ${format(start, 'HH:mm')} à ${format(end, 'HH:mm')}${cancelled ? ', annulée' : ''}`}>
-            <header className="flex items-center justify-between gap-2 border-b px-3 py-3 @xs:px-4">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                    <p className="font-semibold tabular-nums">
-                        <span className={cn("whitespace-nowrap", cancelled && "line-through decoration-2")}>{format(start, "HH'h'mm")} – {format(end, "HH'h'mm")}</span>
-                        {/* Beside the hours, or under them in a narrow column */}
-                        <span className="ml-2 inline-block font-normal text-muted-foreground">{event.title}</span>
-                    </p>
+            {/*
+              Laid out from the card's own width, not the screen's:
+              - a narrow column of the week: the hours alone on the first row, the title and the
+                actions on the second, the state on the third;
+              - a wide card (a day): hours, title and actions on one row, the state under them.
+              Nothing overlaps: the title is the one thing that gives way (cut with "…").
+            */}
+            <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b px-3 py-3 @xs:px-4 @sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+                <p className={cn("col-span-2 row-start-1 whitespace-nowrap font-semibold tabular-nums @sm:col-span-1",
+                    cancelled && "line-through decoration-2")}>
+                    {format(start, "HH'h'mm")} – {format(end, "HH'h'mm")}
+                </p>
+                <p className="col-start-1 row-start-2 min-w-0 truncate text-muted-foreground @sm:col-start-2 @sm:row-start-1"
+                   title={event.title}>
+                    {event.title}
+                </p>
+                <div className="col-span-2 row-start-3 mt-1 flex @sm:col-span-3 @sm:row-start-2">
                     {cancelled ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-950/60 dark:text-red-300">
                             <Ban aria-hidden className="size-3"/> Annulée
@@ -241,14 +251,14 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
                     ) : over ? (
                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Terminée</span>
                     ) : (
-                        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium", STAFFING_PILL[state.tone])}>
-                            <span aria-hidden className={cn("size-1.5 rounded-full", STAFFING_DOT[state.tone])}/>
+                        <span className={cn("inline-flex items-start gap-1.5 rounded-xl px-2 py-0.5 text-xs font-medium leading-5", STAFFING_PILL[state.tone])}>
+                            <span aria-hidden className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", STAFFING_DOT[state.tone])}/>
                             <span className="first-letter:uppercase">{state.label}</span>
                         </span>
                     )}
                 </div>
                 {!over && (can('permanence.open') || can('permanence.close')) && (
-                    <div className="flex shrink-0 items-center">
+                    <div className="col-start-2 row-start-2 -my-1 -mr-1.5 flex shrink-0 items-center @sm:col-start-3 @sm:row-start-1 [&>button[aria-label]]:size-8">
                         {can('permanence.open') && !cancelled && <EditEventDialog event={event} roles={roles} onSaved={onChanged}/>}
                         {can('permanence.close') && (cancelled ? (
                             <Button variant="ghost" size="sm" disabled={busy === event.id}
