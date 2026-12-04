@@ -6,6 +6,7 @@ import {
     conversionTarget,
     holdGoogleAdsForChat,
     initGoogleAds,
+    isDiscordInvite,
     markGoogleAdsLoaded,
     onGoogleAdsReady,
     revokeGoogleAds,
@@ -18,6 +19,7 @@ const ENV = {
     NEXT_PUBLIC_GADS_LABEL_DONATION: 'NJItCL7-kMUdEP-TsuhB',
     NEXT_PUBLIC_GADS_LABEL_APPLICATION: '5GReCMH-kMUdEP-TsuhB',
     NEXT_PUBLIC_GADS_LABEL_WAITLIST: 'TezNCP7DlcUdEP-TsuhB',
+    NEXT_PUBLIC_GADS_LABEL_DISCORD: '4mrCCOKCl8UdEP-TsuhB',
 };
 
 function memoryStorage() {
@@ -64,6 +66,15 @@ test('send_to is ID/label, and nothing without an id', () => {
     assert.equal(conversionTarget('waitlist'), 'AW-17667230207/TezNCP7DlcUdEP-TsuhB');
     delete process.env.NEXT_PUBLIC_GOOGLE_ADS_ID;
     assert.equal(conversionTarget('application'), null);
+});
+
+test('Discord: the invitation link, sent as a beacon', () => {
+    assert.equal(conversionTarget('discord'), 'AW-17667230207/4mrCCOKCl8UdEP-TsuhB');
+    assert.deepEqual(conversionPayload('discord'), {send_to: 'AW-17667230207/4mrCCOKCl8UdEP-TsuhB', transport_type: 'beacon'});
+    for (const href of ['https://discord.gg/letrefle', 'https://discord.gg/letrefle/', 'https://Discord.gg/LeTrefle?event=1']) assert.ok(isDiscordInvite(href), href);
+    for (const href of ['https://discord.gg/other', 'https://discord.gg.evil.example/letrefle', '/benevoles', '', null]) assert.ok(!isDiscordInvite(href), String(href));
+    delete process.env.NEXT_PUBLIC_GADS_LABEL_DISCORD;
+    assert.equal(conversionPayload('discord'), null);
 });
 
 test('payloads carry nothing personal', () => {

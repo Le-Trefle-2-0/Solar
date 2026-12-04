@@ -9,10 +9,12 @@ import {
     GOOGLE_ADS_HOLD_EVENT,
     googleAdsConfig,
     initGoogleAds,
+    isDiscordInvite,
     isGoogleAdsConfigured,
     isGoogleAdsHeld,
     markGoogleAdsLoaded,
     revokeGoogleAds,
+    trackConversion,
 } from "@/lib/analytics/google-ads";
 import {isPublicPage} from "@/lib/public-pages";
 
@@ -49,6 +51,25 @@ export default function GoogleAdsTag() {
         if (choice === 'granted' && publicPage && !held) initGoogleAds();
         else if (choice === 'denied') revokeGoogleAds();
     }, [choice, publicPage, held]);
+
+    // "Clic Rejoindre le Discord": any link to the invitation on a public page, the landing buttons
+    // as well as links written in a recruitment's description. trackConversion checks the rest
+    // (consent, tag loaded, public page, chat window never opened).
+    useEffect(() => {
+        if (choice !== 'granted' || !publicPage) return;
+        const onClick = (event: MouseEvent) => {
+            if (event.button !== 0 && event.button !== 1) return;
+            const link = (event.target as Element | null)?.closest?.('a[href]');
+            if (link && isDiscordInvite(link.getAttribute('href'))) trackConversion('discord');
+        };
+        document.addEventListener('click', onClick, true);
+        // A middle click opens the invitation too
+        document.addEventListener('auxclick', onClick, true);
+        return () => {
+            document.removeEventListener('click', onClick, true);
+            document.removeEventListener('auxclick', onClick, true);
+        };
+    }, [choice, publicPage]);
 
     if (!isGoogleAdsConfigured() || !publicPage) return null;
 

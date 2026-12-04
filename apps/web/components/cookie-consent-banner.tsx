@@ -46,8 +46,8 @@ export function CookieConsentBanner({choice}: { choice: ConsentChoice | null }) 
                 Cookies de mesure
             </h2>
             <p id={descriptionId} className="mb-3 text-muted-foreground">
-                Avec votre accord, nous utilisons un cookie Google Ads pour savoir si nos annonces mènent à des dons
-                et à des candidatures bénévoles. Rien de vos conversations ni de vos formulaires n&apos;est transmis.
+                Avec votre accord, nous utilisons un cookie Google Ads pour savoir si nos annonces mènent à des dons,
+                à des candidatures bénévoles ou à notre Discord. Rien de vos conversations ni de vos formulaires n&apos;est transmis.
                 Votre choix est gardé 6 mois et se change à tout moment avec « Gérer les cookies », en bas de page.
                 {choice ? <> Choix actuel : {choice === "granted" ? "accepté" : "refusé"}.</> : null}
             </p>

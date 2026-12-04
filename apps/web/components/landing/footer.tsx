@@ -91,7 +91,7 @@ export function PublicFooter() {
                             <Link href="/confidentialite" className="hover:underline">Confidentialité</Link>
                             <Link href="/confidentialite/benevoles" className="hover:underline">Confidentialité des bénévoles</Link>
                             {isGoogleAdsConfigured() && (
-                                <ManageCookiesButton className="cursor-pointer text-left hover:underline lg:text-right"/>
+                                <ManageCookiesButton className="cursor-pointer text-left hover:underline"/>
                             )}
                             <Link href="/legal" className="hover:underline">Mentions Légales</Link>
                             <Link href="/don" className="text-primary font-semibold hover:underline">Faire un don</Link>
