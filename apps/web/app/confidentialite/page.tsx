@@ -142,16 +142,16 @@ export default async function ConfidentialitePage() {
 
                             <h3 className="text-xl font-semibold mb-3">Balise Google Ads (avec votre accord)</h3>
                             <p className="mb-4">
-                                L’association diffuse des annonces sur Google. Pour mesurer leur efficacité pour les dons
-                                et le recrutement de bénévoles, les pages publiques peuvent charger la balise Google Ads,
+                                L’association diffuse des annonces sur Google. Pour mesurer leur efficacité pour les dons,
+                                le recrutement de bénévoles et l’arrivée sur notre serveur Discord, les pages publiques peuvent charger la balise Google Ads,
                                 uniquement si vous l’acceptez dans le bandeau « Cookies de mesure ».
                             </p>
                             <ul className="list-disc pl-6 mb-6 space-y-2">
                                 <li>
-                                    <strong>Ce qui est mesuré :</strong> trois événements seulement, un don confirmé par
+                                    <strong>Ce qui est mesuré :</strong> quatre événements seulement, un don confirmé par
                                     HelloAsso (avec son montant et le numéro de la commande), une candidature bénévole
-                                    envoyée et une inscription à la liste d’attente d’un recrutement. Les pages vues ne
-                                    sont pas transmises.
+                                    envoyée, une inscription à la liste d’attente d’un recrutement et un clic sur un
+                                    lien d’invitation à notre serveur Discord. Les pages vues ne sont pas transmises.
                                 </li>
                                 <li>
                                     <strong>Ce qui n’est jamais transmis :</strong> aucune donnée de conversation

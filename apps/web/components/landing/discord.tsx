@@ -1,8 +1,8 @@
 import {Button} from "@/components/ui/button";
 import {Card, CardContent} from "@/components/ui/card";
 import {Check, ExternalLink, MessageCircle} from "lucide-react";
-import Link from "next/link";
 import {ScrollReveal} from "./scroll-reveal";
+import {DiscordInviteLink} from "./discord-invite-link";
 
 export function DiscordSection() {
     return (
@@ -60,10 +60,10 @@ export function DiscordSection() {
                         </div>
                         <div className="flex flex-col sm:flex-row gap-4 mt-4 lg:justify-end">
                             <Button size="lg" className="bg-[#5865F2] hover:bg-[#4752C4] text-white" asChild>
-                                <Link href="https://discord.gg/letrefle" target="_blank" rel="noopener noreferrer">
+                                <DiscordInviteLink>
                                     Rejoindre le Discord
                                     <ExternalLink className="ml-2 h-5 w-5"/>
-                                </Link>
+                                </DiscordInviteLink>
                             </Button>
                         </div>
                     </ScrollReveal>

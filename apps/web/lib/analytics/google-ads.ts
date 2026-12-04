@@ -1,5 +1,5 @@
 /**
- * Google Ads conversion tracking for the public site (Google Ad Grants): three conversions and
+ * Google Ads conversion tracking for the public site (Google Ad Grants): four conversions and
  * nothing else. The tag is loaded only after the visitor accepts (components/google-ads-tag.tsx),
  * only on the public pages, without page views, and nothing personal is ever sent: no email,
  * name, phone nor form content, and no enhanced conversions.
@@ -8,7 +8,7 @@
 import {hasAdsConsent} from './consent';
 import {isPublicPage} from '../public-pages';
 
-export type ConversionKind = 'donation' | 'application' | 'waitlist';
+export type ConversionKind = 'donation' | 'application' | 'waitlist' | 'discord';
 
 /** What a conversion may carry: an amount and the payment's id, never anything about a person. */
 export type ConversionParams = {
@@ -29,8 +29,22 @@ export function googleAdsConfig() {
             donation: process.env.NEXT_PUBLIC_GADS_LABEL_DONATION?.trim() || '',
             application: process.env.NEXT_PUBLIC_GADS_LABEL_APPLICATION?.trim() || '',
             waitlist: process.env.NEXT_PUBLIC_GADS_LABEL_WAITLIST?.trim() || '',
+            discord: process.env.NEXT_PUBLIC_GADS_LABEL_DISCORD?.trim() || '',
         } satisfies Record<ConversionKind, string>,
     };
+}
+
+export const DISCORD_INVITE_URL = 'https://discord.gg/letrefle';
+
+/** A link to the association's Discord invitation (discord.gg/letrefle, any letter case or query). */
+export function isDiscordInvite(href: string | null | undefined): boolean {
+    if (!href) return false;
+    try {
+        const url = new URL(href, 'https://letrefle.org');
+        return url.hostname.toLowerCase() === 'discord.gg' && url.pathname.replace(/\/+$/, '').toLowerCase() === '/letrefle';
+    } catch {
+        return false;
+    }
 }
 
 const ID_PATTERN = /^AW-\d{6,15}$/;
@@ -51,13 +65,16 @@ export function conversionTarget(kind: ConversionKind): string | null {
 export const MAX_DONATION_VALUE = 100_000;
 
 /**
- * The event's parameters, built from scratch: only a send_to, and for a donation a value in
+ * The event's parameters, built from scratch: only a send_to (with the beacon transport for the
+ * Discord click), and for a donation a value in
  * euros and an id made of digits and letters. Anything else given is dropped; a donation without
  * a valid value and id is not sent at all.
  */
 export function conversionPayload(kind: ConversionKind, params?: ConversionParams): Record<string, string | number> | null {
     const sendTo = conversionTarget(kind);
     if (!sendTo) return null;
+    // A click that opens Discord in a new tab: sent as a beacon, which outlives the page
+    if (kind === 'discord') return {send_to: sendTo, transport_type: 'beacon'};
     if (kind !== 'donation') return {send_to: sendTo};
 
     const value = Number(params?.value);
@@ -217,7 +234,7 @@ export function revokeGoogleAds() {
  * public pages; never throws (ad blockers must break nothing). Returns whether it was sent.
  */
 export function trackConversion(kind: 'donation', params: ConversionParams): boolean;
-export function trackConversion(kind: 'application' | 'waitlist'): boolean;
+export function trackConversion(kind: 'application' | 'waitlist' | 'discord'): boolean;
 export function trackConversion(kind: ConversionKind, params?: ConversionParams): boolean {
     try {
         const w = adsWindow();
