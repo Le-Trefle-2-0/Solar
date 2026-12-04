@@ -53,7 +53,8 @@
     "generate:data": "tsx scripts/generate-historical-data.ts",
     "version:bump": "node scripts/version.mjs",
     "version:check": "node scripts/version.mjs --check",
-    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\""
+    "newrelic:leak-check": "node scripts/newrelic/leak-check/run.mjs",
+    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\" \"scripts/newrelic/*.test.mjs\""
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -69,7 +70,8 @@
     }
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3"
+    "@prisma/client": "^6.19.3",
+    "newrelic": "^14.14.0"
   },
   "devDependencies": {
     "@faker-js/faker": "^10.6.0",
