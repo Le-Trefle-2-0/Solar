@@ -122,15 +122,66 @@ export default async function ConfidentialitePage() {
                                 </li>
                             </ul>
 
-                            <h2 className="text-2xl font-bold mb-4">Article 3 : Cookies et technologies similaires</h2>
+                            <h2 id="cookies" className="text-2xl font-bold mb-4 scroll-mt-24">Article 3 : Cookies et technologies similaires</h2>
                             <p className="mb-4">Le chat public utilise des cookies strictement nécessaires pour :</p>
                             <ul className="list-disc pl-6 mb-6 space-y-2">
                                 <li>Maintenir la connexion sécurisée entre l’utilisateur et le service ;</li>
                                 <li>Garantir la continuité de la session pendant 24 heures.</li>
                             </ul>
-                            <p className="mb-8">
+                            <p className="mb-6">
                                 Ces cookies sont sécurisés et ne permettent pas d’identifier personnellement
-                                l’utilisateur.
+                                l’utilisateur. Ils ne demandent pas de consentement.
+                            </p>
+
+                            <h3 className="text-xl font-semibold mb-3">Mesure d’audience (counter.dev)</h3>
+                            <p className="mb-6">
+                                Les pages du site, sauf celles de l’espace bénévole (/app), comptent leurs visites avec counter.dev,
+                                un outil de statistiques qui ne dépose pas de cookie et ne conserve que des chiffres
+                                agrégés (pages vues, provenance, type d’appareil), sans identifier les visiteurs.
+                            </p>
+
+                            <h3 className="text-xl font-semibold mb-3">Balise Google Ads (avec votre accord)</h3>
+                            <p className="mb-4">
+                                L’association diffuse des annonces sur Google. Pour mesurer leur efficacité pour les dons
+                                et le recrutement de bénévoles, les pages publiques peuvent charger la balise Google Ads,
+                                uniquement si vous l’acceptez dans le bandeau « Cookies de mesure ».
+                            </p>
+                            <ul className="list-disc pl-6 mb-6 space-y-2">
+                                <li>
+                                    <strong>Ce qui est mesuré :</strong> trois événements seulement, un don confirmé par
+                                    HelloAsso (avec son montant et le numéro de la commande), une candidature bénévole
+                                    envoyée et une inscription à la liste d’attente d’un recrutement. Les pages vues ne
+                                    sont pas transmises.
+                                </li>
+                                <li>
+                                    <strong>Ce qui n’est jamais transmis :</strong> aucune donnée de conversation
+                                    (la balise n’est pas utilisée dans le chat d’écoute), aucun contenu de formulaire, ni
+                                    nom, ni adresse e-mail, ni numéro de téléphone. La personnalisation des annonces
+                                    (remarketing) est désactivée.
+                                </li>
+                                <li>
+                                    <strong>Destinataire :</strong> Google Ireland Limited, Gordon House, Barrow Street,
+                                    Dublin 4, Irlande, qui dépose ses propres cookies (par exemple « _gcl_au ») selon sa
+                                    politique de confidentialité.
+                                </li>
+                                <li>
+                                    <strong>Où :</strong> seulement sur les pages publiques du site, jamais dans l’espace
+                                    bénévole (Solar), les pages de connexion ni le chat.
+                                </li>
+                                <li>
+                                    <strong>Votre choix :</strong> « Accepter » et « Refuser » ont le même poids, et refuser
+                                    n’empêche d’utiliser aucune partie du site. Le choix est conservé dans votre navigateur
+                                    pendant 6 mois au plus, puis vous est demandé à nouveau.
+                                </li>
+                                <li>
+                                    <strong>Retirer votre consentement :</strong> à tout moment, avec le lien « Gérer les
+                                    cookies » en bas de chaque page publique. La balise cesse alors d’envoyer quoi que ce
+                                    soit et les cookies Google présents sur notre site sont effacés.
+                                </li>
+                            </ul>
+                            <p className="mb-8">
+                                Sans votre accord, la balise Google Ads n’est pas chargée et aucune requête n’est envoyée à
+                                Google.
                             </p>
 
                             <h2 className="text-2xl font-bold mb-4">Article 4 : Sécurité et hébergement</h2>
@@ -168,7 +219,7 @@ export default async function ConfidentialitePage() {
                             <p className="">
                                 Toute modification significative sera portée à la connaissance des utilisateurs via une
                                 annonce sur le site et dans l’application.<br/>
-                                La présente politique, éditée le 1er mars 2025, a été mise à jour le 18 mai 2026.
+                                La présente politique, éditée le 1er mars 2025, a été mise à jour le 4 décembre 2026.
                             </p>
                         </div>
                     </div>

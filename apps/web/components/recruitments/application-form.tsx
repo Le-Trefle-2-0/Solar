@@ -11,6 +11,7 @@ import {Button} from "@/components/ui/button";
 import {toast} from "sonner";
 import {applyToRecruitment} from "@/app/actions/recruitments";
 import {RecruitmentField} from "@/lib/recruitments";
+import {trackConversion} from "@/lib/analytics/google-ads";
 
 interface ApplicationFormProps {
     recruitmentId: string;
@@ -78,6 +79,7 @@ export function ApplicationForm({recruitmentId, fields, onSuccess}: ApplicationF
         try {
             const result = await applyToRecruitment(recruitmentId, values);
             if (result.success) {
+                trackConversion("application");
                 toast.success("Votre candidature a été envoyée avec succès !");
                 form.reset();
                 onSuccess?.();

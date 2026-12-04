@@ -6,6 +6,8 @@ import {CalendarClock, EyeOff, Heart, Lock, LogOut, MessageCircle, Send, X} from
 import {apiFetch} from '@/lib/api';
 import {io, Socket} from 'socket.io-client';
 import {usePathname} from "next/navigation";
+import {isPublicPage} from "@/lib/public-pages";
+import {holdGoogleAdsForChat} from "@/lib/analytics/google-ads";
 import {FeedbackForm} from "@/components/feedback-form";
 import {VisitorCall} from "@/components/voice/visitor-call";
 import {solvePow} from "@/lib/pow";
@@ -39,15 +41,6 @@ const formatOpening = (iso: string) => new Date(iso).toLocaleString('fr-FR', {
     weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
 });
 
-/**
- * The pages of the public site, the only ones where the window shows: not the sign-in pages
- * (/auth), the volunteers' space (/app, /settings) or a call (/vocal). A page added later stays
- * without it until it is listed here.
- */
-const PUBLIC_PAGES = ['/benevoles', '/confidentialite', '/don', '/faq', '/legal', '/newsletters', '/partner'];
-const isPublicPage = (pathname: string | null) =>
-    pathname === '/' || PUBLIC_PAGES.some(p => pathname === p || pathname?.startsWith(p + '/'));
-
 export default function ChatWidget() {
     const [confirm, confirmDialog] = useConfirm();
     const pathname = usePathname();
@@ -76,6 +69,12 @@ export default function ChatWidget() {
     const wasOpen = useRef(false);
     /** What went wrong with the last action, read out to the visitor (sending, closing). */
     const [actionError, setActionError] = useState<string | null>(null);
+
+    // No Google Ads tag around a conversation: put on hold for the rest of the page's life
+    useEffect(() => {
+        if (open || channelId) holdGoogleAdsForChat();
+    }, [open, channelId]);
+
     /**
      * The écoute this window is attached to, asked for once. The effect below runs again as the
      * connection settles (socket, connected, visitor id): without this, each run asked the server

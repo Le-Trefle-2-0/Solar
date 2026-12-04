@@ -14,6 +14,7 @@ import {constructMetadata} from "@/lib/metadata"
 import ChatWidget from "@/components/chat-widget";
 import prisma from "@/lib/prisma";
 import CounterDevTracker from "@/components/counter-dev-tracker";
+import GoogleAdsTag from "@/components/google-ads-tag";
 import {SkipLink} from "@/components/skip-link";
 import {ACCESSIBILITY_SCRIPT} from "@/lib/accessibility";
 import Script from "next/script";
@@ -73,6 +74,7 @@ export default async function RootLayout({
         <SkipLink/>
         <Providers>
             <CounterDevTracker />
+            <GoogleAdsTag/>
             <div className="flex min-h-svh flex-col">
                 {children}
             </div>
