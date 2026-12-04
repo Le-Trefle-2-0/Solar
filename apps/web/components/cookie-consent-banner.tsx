@@ -47,8 +47,8 @@ export function CookieConsentBanner({choice}: { choice: ConsentChoice | null }) 
             </h2>
             <p id={descriptionId} className="mb-3 text-muted-foreground">
                 Avec votre accord, un cookie de mesure nous aide à savoir comment les visiteurs découvrent notre
-                site, pour mieux faire connaître l&apos;association. Il ne sert pas à vous proposer de publicité
-                personnalisée, et rien de vos conversations ni de vos formulaires n&apos;est transmis.
+                site, pour mieux faire connaître l&apos;association. L&apos;accès à notre site internet et nos
+                services reste gratuit et sans publicité.
                 Votre choix est gardé 6 mois et se change à tout moment avec « Gérer les cookies », en bas de page.
                 {choice ? <> Choix actuel : {choice === "granted" ? "accepté" : "refusé"}.</> : null}
             </p>
