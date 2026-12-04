@@ -136,6 +136,8 @@ Toutes facultatives.
 | `GROQ_API_KEY` | web | Résumé automatique des offres de recrutement |
 | `HELLOASSO_CLIENT_ID`, `HELLOASSO_CLIENT_SECRET`, `HELLOASSO_ORGANIZATION_SLUG` | web | Dons |
 | `NEXT_PUBLIC_KLIPY_KEY` | web (au build) | GIF dans le chat (clé « Web » du Partner Panel de KLIPY ; l'API de Tenor a fermé en juin 2026) |
+| `NEXT_PUBLIC_GOOGLE_ADS_ID` | web (au build) | Balise Google Ads des pages publiques (Ad Grants), ex. `AW-17667230207` : sans elle, ni balise ni bandeau cookies. Chargée seulement après consentement, jamais dans `/app`, `/auth`, `/settings` ni le chat |
+| `NEXT_PUBLIC_GADS_LABEL_DONATION`, `NEXT_PUBLIC_GADS_LABEL_APPLICATION`, `NEXT_PUBLIC_GADS_LABEL_WAITLIST` | web (au build) | Libellés des conversions « Don », « Candidature bénévole » et « Liste d'attente bénévole » (le `send_to` est `ID/libellé`) ; une conversion sans libellé n'est pas envoyée |
 | `NEXT_PUBLIC_SEO_ENABLED` | web (au build) | Indexation par les moteurs de recherche |
 | `DISCORD_SYNC_INTERVAL_HOURS` | API | Synchronisation des profils Discord de l'équipe (défaut : 6) |
 | `DEV_SKIP_TWO_FACTOR` | API, web | `true` : un compte administrateur fonctionne sans double authentification. Développement seulement : ignoré si `NODE_ENV=production` ou si le site est servi en `https` |

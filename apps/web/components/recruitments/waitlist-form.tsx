@@ -7,6 +7,7 @@ import {Bell, Loader2} from "lucide-react";
 import {joinWaitlist} from "@/app/actions/recruitments";
 import {toast} from "sonner";
 import Link from "next/link";
+import {trackConversion} from "@/lib/analytics/google-ads";
 
 interface WaitlistFormProps {
     recruitmentId: string;
@@ -27,6 +28,7 @@ export function WaitlistForm({recruitmentId}: WaitlistFormProps) {
             if (result.error) {
                 toast.error(result.error);
             } else {
+                if ("success" in result && result.success) trackConversion("waitlist");
                 toast.success("Vous avez bien été ajouté à la liste d'attente !");
                 setIsSuccess(true);
                 setEmail("");
