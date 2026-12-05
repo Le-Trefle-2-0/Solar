@@ -14,7 +14,7 @@ import {
     MessagesSquare,
     NotebookPen,
     Phone,
-    Briefcase,
+    SlidersHorizontal,
     Users,
 } from "lucide-react"
 import {NavProjects} from "@/components/nav-projects"
@@ -239,7 +239,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             // Management, shop, finances and configuration: one entry, its own menu once open
             name: "Administration",
             url: ADMIN_PATH,
-            icon: Briefcase,
+            icon: SlidersHorizontal,
             adminArea: true,
             hasNotification: pendingDocsCount > 0 && adminPages.includes("users"),
         },
