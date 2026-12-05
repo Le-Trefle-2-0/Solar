@@ -199,8 +199,8 @@ export interface CheckoutIntentState {
     metadata?: Record<string, unknown> | null;
     order?: {
         id?: number;
-        amount?: {total?: number};
-        payments?: {state?: string; amount?: number}[];
+        amount?: {total?: number} | null;
+        payments?: {state?: string; amount?: number}[] | null;
         /** Who paid: name, e-mail, and the address when HelloAsso asked for it */
         payer?: {
             email?: unknown; firstName?: unknown; lastName?: unknown;

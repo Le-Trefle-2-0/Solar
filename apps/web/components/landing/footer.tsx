@@ -8,6 +8,8 @@ import {useState} from "react";
 import {subscribeToNewsletter} from "@/app/actions/newsletter";
 import {toast} from "sonner";
 import {Loader2} from "lucide-react";
+import {ManageCookiesButton} from "@/components/cookie-consent-banner";
+import {isGoogleAdsConfigured} from "@/lib/analytics/google-ads";
 import {FacebookIcon, InstagramIcon, LinkedinIcon, TiktokIcon, YoutubeIcon} from "@/components/icons/brand-icons";
 
 export function PublicFooter() {
@@ -88,6 +90,9 @@ export function PublicFooter() {
                             <Link href="/faq" className="hover:underline">F.A.Q.</Link>
                             <Link href="/confidentialite" className="hover:underline">Confidentialité</Link>
                             <Link href="/confidentialite/benevoles" className="hover:underline">Confidentialité des bénévoles</Link>
+                            {isGoogleAdsConfigured() && (
+                                <ManageCookiesButton className="cursor-pointer text-left hover:underline"/>
+                            )}
                             <Link href="/legal" className="hover:underline">Mentions Légales</Link>
                             <Link href="/don" className="text-primary font-semibold hover:underline">Faire un don</Link>
                         </nav>
