@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {usePathname, useRouter} from "next/navigation";
-import {ArrowLeft, ChartLine, HandHeart, History, type LucideIcon, Mail, ShieldUser, ShoppingBag, Users} from "lucide-react";
+import {ArrowLeft, ChartLine, HandHeart, History, type LucideIcon, Mail, ShieldUser, ShoppingBag, SquareTerminal, Users} from "lucide-react";
 import {
     SidebarGroup,
     SidebarGroupLabel,
@@ -22,6 +22,7 @@ const ICONS: Record<AdminPageId, LucideIcon> = {
     shop: ShoppingBag,
     donations: HandHeart,
     newsletters: Mail,
+    system: SquareTerminal,
 };
 
 /** Configuration sections named like a page of the menu, told apart from it there */

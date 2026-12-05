@@ -35,6 +35,8 @@ test('board has every access; the department head everything but sudo', () => {
     assert.deepEqual(role("Conseil d'Administration").permissions, ['admin.sudo']);
     const head = role('Responsable pôle écoutes').permissions;
     assert.equal(head.includes('admin.sudo'), false);
+    // The logs hold IP addresses: system administrators only
+    assert.equal(head.includes('system.debug'), false);
     for (const p of ['roles.manage', 'management.manage_accounts', 'tickets.read_all', 'settings.manage']) {
         assert.ok(head.includes(p as any), p);
     }
@@ -43,6 +45,7 @@ test('board has every access; the department head everything but sudo', () => {
 test('system administrator: technical access only, no listening content nor documents', () => {
     const sys = role('Administrateur Système').permissions;
     assert.ok(hasPermission(sys, 'settings.manage'));
+    assert.ok(hasPermission(sys, 'system.debug'));
     for (const p of ['tickets.read_all', 'tickets.send_message_all', 'management.manage_accounts', 'roles.manage', 'admin.sudo']) {
         assert.equal(hasPermission(sys, p), false, p);
     }

@@ -8,6 +8,7 @@ import {SETTINGS_PATH, openSettingsSections} from "@/lib/settings-sections";
 export const ADMIN_GROUPS = [
     {id: "gestion", label: "Gestion"},
     {id: "boutique", label: "Boutique et finances"},
+    {id: "system", label: "Système"},
 ] as const;
 
 export const ADMIN_PAGES = [
@@ -18,6 +19,7 @@ export const ADMIN_PAGES = [
     {id: "shop", label: "Boutique", url: "/app/boutique", group: "boutique", permission: "shop.manage"},
     {id: "donations", label: "Dons et factures", url: "/app/dons", group: "boutique", permission: "finance.manage"},
     {id: "newsletters", label: "Newsletter", url: "/app/newsletters", group: "boutique", permission: "newsletters.manage"},
+    {id: "system", label: "Journaux et diagnostic", url: "/app/admin/system", group: "system", permission: "system.debug"},
 ] as const satisfies readonly {id: string; label: string; url: string; also?: readonly string[]; group: typeof ADMIN_GROUPS[number]["id"]; permission: string}[];
 
 export type AdminPageId = typeof ADMIN_PAGES[number]["id"];
