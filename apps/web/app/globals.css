@@ -46,8 +46,9 @@ html, body {
     --sidebar-foreground: #202020;
     --sidebar-primary: #8cc088;
     --sidebar-primary-foreground: #202020;
-    --sidebar-accent: #8cc088;
-    --sidebar-accent-foreground: #202020;
+    /* The current item: a light tint of the brand green, its readable shade as text (as the Configuration menu was) */
+    --sidebar-accent: color-mix(in oklab, #8cc088 14%, transparent);
+    --sidebar-accent-foreground: var(--primary-text);
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.708 0 0);
     --background: #f6f6f6;
@@ -134,8 +135,9 @@ html, body {
     --sidebar-foreground: #f6f6f6;
     --sidebar-primary: #8cc088;
     --sidebar-primary-foreground: #202020;
-    --sidebar-accent: #8cc088;
-    --sidebar-accent-foreground: #202020;
+    /* The current item: a light tint of the brand green, its readable shade as text (as the Configuration menu was) */
+    --sidebar-accent: color-mix(in oklab, #8cc088 14%, transparent);
+    --sidebar-accent-foreground: var(--primary-text);
     --sidebar-border: oklch(1 0 0 / 16%);
     --sidebar-ring: oklch(0.556 0 0);
 }
@@ -568,21 +570,19 @@ html[data-density="compact"] [data-slot="message-gutter"] [data-slot="avatar"] {
 }
 
 /*
- * Sidebar items turn brand green when hovered or current, and some when open (the account area):
- * their text, secondary text included (a count), takes the dark text of that green. An open item
- * that is not green (a drawer such as Écoutes, not hovered) keeps the sidebar's own text: dark on
- * the dark sidebar, it was invisible.
+ * The current sidebar item (and an open account menu) takes the light green tint and its readable
+ * green text, secondary text included (a count); hovered items only get a grey wash.
  */
-[data-sidebar="menu-button"]:is(:hover, [data-active="true"], [data-state="open"][class*="data-[state=open]:bg-sidebar-accent"]),
-[data-sidebar="menu-sub-button"]:is(:hover, [data-active="true"]) {
+[data-sidebar="menu-button"]:is([data-active="true"], [data-state="open"][class*="data-[state=open]:bg-sidebar-accent"]),
+[data-sidebar="menu-sub-button"][data-active="true"] {
     color: var(--sidebar-accent-foreground);
 }
 
 /* In the base layer, as the forced .text-muted-foreground it overrides (important rules in a layer win over unlayered ones) */
 @layer base {
-    [data-sidebar="menu-button"]:is(:hover, [data-active="true"], [data-state="open"][class*="data-[state=open]:bg-sidebar-accent"]) :is(.text-muted-foreground, .text-sidebar-foreground, [class*="text-muted-foreground/"]),
-    [data-sidebar="menu-sub-button"]:is(:hover, [data-active="true"]) :is(.text-muted-foreground, .text-sidebar-foreground, [class*="text-muted-foreground/"]) {
-        color: color-mix(in oklab, var(--sidebar-accent-foreground) 80%, var(--sidebar-accent)) !important;
+    [data-sidebar="menu-button"]:is([data-active="true"], [data-state="open"][class*="data-[state=open]:bg-sidebar-accent"]) :is(.text-muted-foreground, .text-sidebar-foreground, [class*="text-muted-foreground/"]),
+    [data-sidebar="menu-sub-button"][data-active="true"] :is(.text-muted-foreground, .text-sidebar-foreground, [class*="text-muted-foreground/"]) {
+        color: var(--sidebar-accent-foreground) !important;
     }
 }
 

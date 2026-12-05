@@ -17,9 +17,10 @@ export default async function SettingsLayout({children}: {children: ReactNode}) 
     return (
         <Page title="Configuration"
               description="Les réglages communs à toute l'association, rangés par domaine.">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-10">
+            {/* The sections are in the sidebar; on phones, where it is a drawer, a row above the page too */}
+            <div className="flex flex-col gap-6">
                 <SettingsNav sections={sections.map(s => ({id: s.id, label: s.label}))}/>
-                <div className="min-w-0 flex-1">{children}</div>
+                <div className="min-w-0">{children}</div>
             </div>
         </Page>
     );

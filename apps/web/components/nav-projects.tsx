@@ -50,9 +50,6 @@ export function NavProjects({
                                       aria-current={isActive ? "page" : undefined}
                                       title={item.status ? `${item.name} : ${item.status}` : undefined}
                                       className="relative flex min-w-0 items-center gap-2">
-                                    {isActive && (
-                                        <span aria-hidden className="absolute left-[-12px] h-1.5 w-1.5 rounded-full bg-primary"/>
-                                    )}
                                     <span className="relative shrink-0">
                                         <item.icon className={cn("size-4 shrink-0", item.iconClassName)} aria-hidden/>
                                         {!item.mentionCount && item.hasNotification && (

@@ -1,6 +1,8 @@
 import {SidebarProvider, SidebarTrigger} from "@/components/ui";
 import {can, getAccess} from "@/lib/userPermissions";
 import {AppSidebar} from "@/components/app-sidebar";
+import {openSettingsSections} from "@/lib/settings-sections";
+import {openAdminPages} from "@/lib/admin-pages";
 import {redirect} from "next/navigation";
 import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
@@ -176,6 +178,8 @@ export default async function RootLayout({
                         mentionCounts={mentionCounts}
                         permanenceChannelId={permanenceChannelId}
                         pendingDocsIds={pendingDocsIds}
+                        settingsSections={openSettingsSections(access.permissions).map(s => ({id: s.id, label: s.label}))}
+                        adminPages={openAdminPages(access.permissions).map(p => p.id)}
                     />
                     <div className="flex flex-col h-full w-full overflow-hidden relative">
                         <SidebarTrigger

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import {usePathname} from "next/navigation";
-import {Globe, Headphones, CalendarDays, Shield, ShoppingBag, FileText, Mail, Bot, type LucideIcon} from "lucide-react";
+import {useEffect, useRef} from "react";
+import {Bot, CalendarDays, FileText, Globe, Headphones, type LucideIcon, Mail, Shield, ShoppingBag} from "lucide-react";
 import {cn} from "@/lib/utils";
 import {SETTINGS_PATH, type SettingsSectionId} from "@/lib/settings-sections";
 
-const ICONS: Record<SettingsSectionId, LucideIcon> = {
+export const SETTINGS_ICONS: Record<SettingsSectionId, LucideIcon> = {
     site: Globe,
     ecoutes: Headphones,
     planning: CalendarDays,
@@ -17,24 +18,38 @@ const ICONS: Record<SettingsSectionId, LucideIcon> = {
     discord: Bot,
 };
 
-/** The sections' menu: a column beside the page on wide screens, a scrolling row above it otherwise. */
-export function SettingsNav({sections}: {sections: {id: SettingsSectionId; label: string}[]}) {
+export type SettingsNavSection = {id: SettingsSectionId; label: string};
+
+const isOpen = (pathname: string, id: SettingsSectionId) => {
+    const href = `${SETTINGS_PATH}/${id}`;
+    return pathname === href || pathname.startsWith(`${href}/`);
+};
+
+/**
+ * On phones, where the sidebar is a drawer, the sections stay as a scrolling row above the page,
+ * in the sidebar's style.
+ */
+export function SettingsNav({sections}: {sections: SettingsNavSection[]}) {
     const pathname = usePathname();
+    const current = useRef<HTMLAnchorElement>(null);
+    // The open section in view, even far along the row
+    useEffect(() => {
+        current.current?.scrollIntoView({block: "nearest", inline: "center"});
+    }, [pathname]);
     return (
-        <nav aria-label="Sections de la configuration"
-             className="-mx-6 overflow-x-auto px-6 lg:sticky lg:top-6 lg:mx-0 lg:w-56 lg:shrink-0 lg:overflow-visible lg:px-0">
-            <ul className="flex gap-1 lg:flex-col">
+        <nav aria-label="Sections de la configuration" className="-mx-6 overflow-x-auto px-6 md:hidden">
+            <ul className="flex gap-1">
                 {sections.map(s => {
-                    const href = `${SETTINGS_PATH}/${s.id}`;
-                    const active = pathname === href || pathname.startsWith(`${href}/`);
-                    const Icon = ICONS[s.id];
+                    const active = isOpen(pathname, s.id);
+                    const Icon = SETTINGS_ICONS[s.id];
                     return (
                         <li key={s.id} className="shrink-0">
-                            <Link href={href} aria-current={active ? "page" : undefined}
+                            <Link href={`${SETTINGS_PATH}/${s.id}`} aria-current={active ? "page" : undefined}
+                                  ref={active ? current : undefined}
                                   className={cn(
                                       "flex items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors",
                                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                      active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                                      active ? "bg-primary/[0.14] text-primary" : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
                                   )}>
                                 <Icon className="size-4 shrink-0" aria-hidden/>
                                 {s.label}
@@ -43,11 +58,6 @@ export function SettingsNav({sections}: {sections: {id: SettingsSectionId; label
                     );
                 })}
             </ul>
-            <p className="mt-6 hidden border-t pt-4 text-xs text-muted-foreground lg:block">
-                Vos préférences personnelles (profil, notifications, apparence…) sont dans{" "}
-                <Link href="/app/settings" className="underline underline-offset-2 hover:text-foreground">vos paramètres</Link>.
-            </p>
         </nav>
     );
 }
-

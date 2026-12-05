@@ -3,24 +3,18 @@ import * as React from "react"
 import {useEffect, useRef, useState} from "react"
 import {
     CalendarDays,
-    ChartLine,
     ChevronRight,
     Ear,
-    History,
     Eye,
     Gauge,
-    HandHeart,
     Hourglass,
     House,
     type LucideIcon,
-    Mail,
     MessageSquareMore,
     MessagesSquare,
     NotebookPen,
     Phone,
     Settings,
-    ShoppingBag,
-    ShieldUser,
     Users,
 } from "lucide-react"
 import {NavProjects} from "@/components/nav-projects"
@@ -50,7 +44,9 @@ import {UserButton} from "@/components/user-button";
 import {DirectMessagesNav} from "@/components/direct-messages-nav";
 import {chatPermanenceChannelAction} from "@/app/actions/permanence-chat";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
-import {SETTINGS_SECTIONS} from "@/lib/settings-sections";
+import {type SettingsNavSection} from "@/components/admin/settings/settings-nav";
+import {AdminSidebarNav, BEFORE_ADMIN_KEY} from "@/components/admin/admin-sidebar-nav";
+import {ADMIN_PATH, type AdminPageId, isAdminPath} from "@/lib/admin-pages";
 
 /**
  * Where an open écoute stands, from the viewer's side: waiting for a volunteer, assigned to
@@ -76,7 +72,7 @@ const TICKET_STATES: Record<TicketState, { label: string; icon: LucideIcon; clas
 
 const NO_MENTIONS: Record<string, number> = {};
 
-export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], mentionCounts = NO_MENTIONS, permanenceChannelId = null, ...props}: React.ComponentProps<typeof Sidebar> & { pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[], mentionCounts?: Record<string, number>, permanenceChannelId?: string | null }) {
+export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], mentionCounts = NO_MENTIONS, permanenceChannelId = null, settingsSections = [], adminPages = [], ...props}: React.ComponentProps<typeof Sidebar> & { settingsSections?: SettingsNavSection[], adminPages?: AdminPageId[], pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[], mentionCounts?: Record<string, number>, permanenceChannelId?: string | null }) {
     const {rooms: voiceRooms} = useVoiceStatus();
     const {socket} = useSocket();
     const [session, setSession] = useState<any>(null);
@@ -93,6 +89,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
     useEffect(() => {
         if (pathname.startsWith("/app/settings")) return;
         try {
+            if (!isAdminPath(pathname)) sessionStorage.setItem(BEFORE_ADMIN_KEY, pathname + window.location.search);
             sessionStorage.setItem(LAST_APP_PAGE_KEY, pathname + window.location.search);
         } catch {
             // Storage refused: the settings close to the home page
@@ -239,54 +236,12 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             permission: "tickets.attribute",
         },
         {
-            name: "Recrutement",
-            url: "/app/recruitments",
-            icon: Users,
-            permission: "recruitments.manage",
-        },
-        {
-            name: "Boutique",
-            url: "/app/boutique",
-            icon: ShoppingBag,
-            permission: "shop.manage",
-        },
-        {
-            name: "Dons et factures",
-            url: "/app/dons",
-            icon: HandHeart,
-            permission: "finance.manage",
-        },
-        {
-            name: "Historique",
-            url: "/app/admin/history",
-            icon: History,
-            permission: "management.ticket_history",
-        },
-        {
-            name: "Bénévoles",
-            url: "/app/admin/users",
-            icon: ShieldUser,
-            permission: "management.manage_accounts",
-            hasNotification: pendingDocsCount > 0
-        },
-        {
-            name: "Statistiques",
-            url: "/app/admin/stats",
-            icon: ChartLine,
-            permission: "management.view_stats",
-        },
-        {
-            // Every shared setting (roles, shop, newsletter… included): open to whoever may change one
-            name: "Configuration",
-            url: "/app/admin/settings",
+            // Management, shop, finances and configuration: one entry, its own menu once open
+            name: "Administration",
+            url: ADMIN_PATH,
             icon: Settings,
-            anyPermission: SETTINGS_SECTIONS.map(section => section.permission),
-        },
-        {
-            name: "Newsletter",
-            url: "/app/newsletters",
-            icon: Mail,
-            permission: "newsletters.manage",
+            adminArea: true,
+            hasNotification: pendingDocsCount > 0 && adminPages.includes("users"),
         },
     ]
 
@@ -307,6 +262,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         const can = (p: string) => permissions.includes("admin.sudo") || permissions.includes(p);
 
         return baseData.filter(item => {
+            if ((item as any).adminArea) return adminPages.length > 0 || settingsSections.length > 0;
             const required = (item as any).permission as string | undefined;
             const anyOf = (item as any).anyPermission as readonly string[] | undefined;
             if (anyOf) return anyOf.some(can);
@@ -328,8 +284,8 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                     mentionCount: here ? 0 : mentions[permanenceChannel!] ?? 0,
                 };
             }
-            if (item.name === "Bénévoles") {
-                return { ...item, hasNotification: pendingIds.size > 0 };
+            if (item.name === "Administration") {
+                return {...item, hasNotification: pendingIds.size > 0 && adminPages.includes("users")};
             }
             return item;
         });
@@ -386,6 +342,8 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         [tickets, voiceRooms],
     );
 
+    const inAdmin = (adminPages.length > 0 || settingsSections.length > 0) && isAdminPath(pathname);
+
     return (
         <Sidebar variant="inset" {...props}>
             {/* The kit's "signature" logo as drawn (Solar, un outil du Trèfle 2.0), in colour or negative
@@ -407,6 +365,8 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             </SidebarHeader>
             {/* Vertical scroll only: nothing in the list may push the sidebar sideways */}
             <SidebarContent className="overflow-x-hidden overflow-y-auto">
+                {/* In the administration, its menu takes the place of Solar's */}
+                {inAdmin ? <AdminSidebarNav pages={adminPages} sections={settingsSections} pendingDocs={pendingIds.size > 0}/> : <>
                 <NavProjects projects={filteredBaseData}/>
                 {tickets.length > 0 && (
                     <>
@@ -467,6 +427,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                 )}
                 <SidebarSeparator/>
                 <DirectMessagesNav unreadIds={unreadIds} mentions={mentions} userId={session?.user?.id}/>
+                </>}
             </SidebarContent>
             <SidebarFooter>
                 {/* Voice connection (permanence voice channel or a voice ticket) */}
