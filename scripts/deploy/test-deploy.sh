@@ -140,10 +140,13 @@ if [ "$target" != "$(cat "$STUB_DIR/healthy")" ]; then [[ "$*" == *"%{http_code}
 exit 0
 EOF
 echo "$second" > "$STUB_DIR/healthy"
+: > "$STUB_LOG"
 if deploy deploy > "$WORK/out" 2>&1; then ko "an unhealthy release succeeded"; fi
 [ "$(current)" = "$second" ] || ko "not back on two after a failed check"
 grep -q "Retour à la version précédente" "$WORK/out" || ko "rollback not reported"
-ok "unhealthy release: back to the previous one"
+# Started again from scratch: nothing pm2 kept from the failed release (node options, program)
+grep -q "pm2 delete /^solar-/" "$STUB_LOG" && grep -q "pm2 start $SOLAR_HOME/current/scripts/deploy/ecosystem.config.cjs --update-env" "$STUB_LOG"     || ko "previous release reloaded instead of started from scratch"
+ok "unhealthy release: back to the previous one, services started from scratch"
 
 # 4b. Nothing answers, not even the previous version: stopped, the maintenance page shows
 echo "none" > "$STUB_DIR/healthy"
@@ -176,12 +179,13 @@ SSH_ORIGINAL_COMMAND="deploy $commit_three" deploy ssh > "$WORK/out" 2>&1 || { c
 [ "$(commit_of)" = "$commit_three" ] || ko "deploy by commit did not deploy it"
 ok "deploy key: only deploy <commit>, rollback, status"
 
-# 7. Services started from another folder (an older install) are replaced
+# 7. A rollback starts every service again from scratch, whatever pm2 kept (an older install here)
 echo '[{"name":"solar-api","pm2_env":{"pm_cwd":"/home/old/Solar/apps/api"}}]' > "$STUB_DIR/pm2.json"
 : > "$STUB_LOG"
 deploy rollback > /dev/null 2>&1 || ko "rollback with stale pm2"
-grep -q "pm2 delete solar-api" "$STUB_LOG" || ko "stale pm2 service kept"
-ok "pm2 services from an older install replaced"
+grep -q "pm2 delete /^solar-/" "$STUB_LOG" || ko "rollback reloaded the services instead of starting them again"
+! grep -q "pm2 startOrReload" "$STUB_LOG" || ko "rollback reloaded the services"
+ok "rollback: services started again from scratch"
 
 # 8. A kept release (rolled back from) comes back without being rebuilt
 # Test 7 went back to "two": "three" is still kept, built
@@ -209,7 +213,7 @@ cat > "$STUB_DIR/pm2.json" <<EOF
  {"name":"solar-ws","pm2_env":{"pm_cwd":"$SOLAR_HOME/current/apps/ws","pm_exec_path":"$SOLAR_HOME/current/apps/ws/dist/index.js","node_args":[]}}]
 EOF
 : > "$STUB_LOG"
-deploy rollback > /dev/null 2>&1 || ko "rollback with New Relic's preload left in pm2"
+deploy deploy "$commit_two" > /dev/null 2>&1 || ko "deploy with New Relic's preload left in pm2"
 grep -q "pm2 delete solar-web" "$STUB_LOG" || ko "site started by node kept without a key"
 grep -q "pm2 delete solar-api" "$STUB_LOG" || ko "preload kept without a key"
 ! grep -q "pm2 delete solar-ws" "$STUB_LOG" || ko "up-to-date service restarted from scratch"

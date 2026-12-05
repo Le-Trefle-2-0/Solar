@@ -97,6 +97,18 @@ restart_services() {
     "$PM2" save > /dev/null
 }
 
+# Going back to a release: every service removed, then started again from "current" alone. A reload
+# keeps what pm2 remembers of the version that failed (its node options, program, environment and
+# restart count): 1.0.3 rolled back that way still loaded a file 1.0.2 does not have, and every
+# service crashed.
+restart_services_fresh() {
+    local ecosystem="$CURRENT/scripts/deploy/ecosystem.config.cjs"
+    log "pm2 : services supprimés puis relancés depuis $(current_release)"
+    "$PM2" delete "/^solar-/" > /dev/null 2>&1 || true
+    "$PM2" start "$ecosystem" --update-env
+    "$PM2" save > /dev/null
+}
+
 # The API answers /health and the site answers its home page (any status below 400)
 healthy() {
     "$CURL" -fsS --max-time 5 "http://127.0.0.1:$API_PORT/health" > /dev/null 2>&1 || return 1
@@ -241,7 +253,7 @@ activate() {
         if [ -n "$previous" ] && [ "$previous" != "$name" ] && [ -d "$RELEASES/$previous" ]; then
             log "Retour à la version précédente : $previous"
             switch_to "$previous"
-            restart_services
+            restart_services_fresh
             if wait_healthy; then
                 back=1
                 log "La version précédente répond de nouveau"
@@ -270,7 +282,7 @@ cmd_rollback() {
     [ -n "$previous" ] || fail "aucune version précédente"
     log "Retour à $previous ($(release_commit "$previous"))"
     switch_to "$previous"
-    restart_services
+    restart_services_fresh
     wait_healthy || fail "$previous ne répond pas (pm2 logs --lines 100)"
     log "$previous est en service"
 }
