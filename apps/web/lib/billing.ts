@@ -314,3 +314,62 @@ export function donorAddressLines(d: {address?: string | null; postalCode?: stri
 /** "12 mars 2026" in Paris time */
 export const longDate = (iso: string | Date) =>
     new Date(iso).toLocaleDateString("fr-FR", {timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric"});
+
+/** The buyer and donor of the specimens: obviously made up */
+const SPECIMEN_PERSON = {name: "Camille Exemple", email: "camille@exemple.fr", addressLines: ["12 rue des Exemples", "75011 Paris"]};
+
+/**
+ * A made-up invoice with the configuration's wording, to see how the real ones will look. Never
+ * stored and never numbered: its number is the series' first of the year.
+ */
+export function specimenInvoiceContent(config: BillingConfig, now = new Date()): InvoiceContent {
+    const lines = [
+        {label: "T-shirt Le Trèfle — M", quantity: 2, unitCents: 1500, totalCents: 3000},
+        {label: "Tote bag", quantity: 1, unitCents: 1000, totalCents: 1000},
+    ];
+    const shippingCents = 490;
+    return {
+        kind: "INVOICE",
+        number: documentNumber(config.invoices.prefix, parisYear(now), 1),
+        issuedAt: now.toISOString(),
+        seller: config.organization,
+        buyer: SPECIMEN_PERSON,
+        orderReference: "SPECIMEN",
+        paidAt: now.toISOString(),
+        lines,
+        shippingLabel: "Frais de port",
+        shippingCents,
+        discountLabel: null,
+        discountCents: 0,
+        totalCents: lines.reduce((s, l) => s + l.totalCents, 0) + shippingCents,
+        donationCents: 500,
+        vatMention: config.invoices.vatMention,
+        footer: config.invoices.footer,
+    };
+}
+
+/** A made-up tax receipt for a 50 € gift, with the configuration's wording and signature. */
+export function specimenReceiptContent(config: BillingConfig, now = new Date()): ReceiptContent {
+    const amountCents = 5000;
+    const r = config.receipts;
+    return {
+        number: documentNumber(r.prefix, parisYear(now), 1),
+        issuedAt: now.toISOString(),
+        organization: config.organization,
+        quality: RECEIPT_QUALITIES[r.quality],
+        qualityDetail: r.qualityDetail,
+        articles: r.articles,
+        donor: {name: SPECIMEN_PERSON.name, addressLines: SPECIMEN_PERSON.addressLines},
+        amountCents,
+        amountInWords: amountInWords(amountCents),
+        paidAt: now.toISOString(),
+        form: "Déclaration de don manuel",
+        nature: "Numéraire",
+        method: "Carte bancaire (paiement en ligne via HelloAsso)",
+        signatoryName: r.signatoryName,
+        signatoryTitle: r.signatoryTitle,
+        signatoryEmail: r.signatoryEmail,
+        letter: r.letter,
+        signatureFileId: r.signatureFileId,
+    };
+}

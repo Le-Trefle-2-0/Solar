@@ -2,7 +2,7 @@
 
 import {useRef, useState} from "react";
 import {toast} from "sonner";
-import {AlertTriangle, ImagePlus, Loader2, Trash2} from "lucide-react";
+import {AlertTriangle, FileSearch, ImagePlus, Loader2, Trash2} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
@@ -54,6 +54,41 @@ function SwitchRow({id, label, description, checked, onChange}: {
             </div>
             <Switch id={id} checked={checked} onCheckedChange={onChange}/>
         </div>
+    );
+}
+
+/**
+ * Opens a specimen of the document, from the settings as they are on screen (unsaved changes
+ * included): a made-up buyer or donor, stamped "SPÉCIMEN", nothing numbered or stored.
+ */
+function SpecimenButton({kind, config}: {kind: "invoice" | "receipt"; config: BillingConfig}) {
+    const [loading, setLoading] = useState(false);
+    const open = async () => {
+        // Opened during the click: Safari blocks a window opened after the request
+        const tab = window.open("", "_blank");
+        setLoading(true);
+        try {
+            const res = await fetch("/api/finance/specimen", {
+                method: "POST",
+                headers: {"content-type": "application/json"},
+                body: JSON.stringify({kind, config}),
+            });
+            if (!res.ok) throw new Error(String(res.status));
+            const url = URL.createObjectURL(await res.blob());
+            if (tab) tab.location.href = url;
+            else window.location.href = url;
+            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        } catch {
+            tab?.close();
+            toast.error("L'aperçu n'a pas pu être généré");
+        }
+        setLoading(false);
+    };
+    return (
+        <Button type="button" variant="outline" size="sm" className="self-start" disabled={loading} onClick={open}>
+            {loading ? <Loader2 className="mr-2 size-4 animate-spin"/> : <FileSearch className="mr-2 size-4"/>}
+            {kind === "invoice" ? "Aperçu d'une facture" : "Aperçu d'un reçu fiscal"}
+        </Button>
     );
 }
 
@@ -216,6 +251,7 @@ export function BillingSettings({initial}: {initial: BillingConfig}) {
                     <SwitchRow id="inv-enabled" label="Émettre les factures automatiquement" checked={draft.invoices.enabled}
                                onChange={v => inv("enabled", v)}/>
                     {draft.invoices.enabled && <Missing items={missingForInvoices(asConfig)} what="Les factures"/>}
+                    <SpecimenButton kind="invoice" config={asConfig}/>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className={field}>
                             <Label htmlFor="inv-prefix">Préfixe des factures</Label>
@@ -271,6 +307,7 @@ export function BillingSettings({initial}: {initial: BillingConfig}) {
                     <SwitchRow id="rec-enabled" label="Émettre les reçus automatiquement" checked={draft.receipts.enabled}
                                onChange={v => rec("enabled", v)}/>
                     {draft.receipts.enabled && <Missing items={missingForReceipts(asConfig)} what="Les reçus"/>}
+                    <SpecimenButton kind="receipt" config={asConfig}/>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className={field}>
                             <Label htmlFor="rec-prefix">Préfixe des reçus</Label>
