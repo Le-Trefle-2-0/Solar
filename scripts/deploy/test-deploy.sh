@@ -14,8 +14,9 @@ ko() { echo "FAIL $*"; exit 1; }
 
 # The repository: a package.json and the deploy scripts, like Solar's
 SRC="$WORK/src"
-mkdir -p "$SRC/scripts/deploy"
+mkdir -p "$SRC/scripts/deploy" "$SRC/scripts/newrelic"
 cp "$HERE/solar-deploy.sh" "$HERE/ecosystem.config.cjs" "$SRC/scripts/deploy/"
+touch "$SRC/scripts/newrelic/preload.mjs"
 echo '{"name":"solar","version":"1.0.0"}' > "$SRC/package.json"
 git -C "$SRC" init --quiet -b stable
 git -C "$SRC" -c user.email=t@t -c user.name=t add -A
@@ -199,18 +200,32 @@ deploy reload-env > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "reload-env"; }
 grep -q "pm2 reload /^solar-/ --update-env" "$STUB_LOG" || ko "services not reloaded"
 ok "reload-env"
 
-# 9b. Services started another way (the site through npm, without New Relic's preload) are replaced too
+# 9b. New Relic paused (no licence key): services started with its preload, or the site by node
+# itself, are started again as before it (1.0.3 rolled back to 1.0.2 kept the preload and crashed)
 preload="$SOLAR_HOME/current/scripts/newrelic/preload.mjs"
+cat > "$STUB_DIR/pm2.json" <<EOF
+[{"name":"solar-web","pm2_env":{"pm_cwd":"$SOLAR_HOME/current/apps/web","pm_exec_path":"$SOLAR_HOME/current/node_modules/next/dist/bin/next","node_args":["--import","$preload"]}},
+ {"name":"solar-api","pm2_env":{"pm_cwd":"$SOLAR_HOME/current/apps/api","pm_exec_path":"$SOLAR_HOME/current/apps/api/dist/index.js","node_args":["--import","$preload"]}},
+ {"name":"solar-ws","pm2_env":{"pm_cwd":"$SOLAR_HOME/current/apps/ws","pm_exec_path":"$SOLAR_HOME/current/apps/ws/dist/index.js","node_args":[]}}]
+EOF
+: > "$STUB_LOG"
+deploy rollback > /dev/null 2>&1 || ko "rollback with New Relic's preload left in pm2"
+grep -q "pm2 delete solar-web" "$STUB_LOG" || ko "site started by node kept without a key"
+grep -q "pm2 delete solar-api" "$STUB_LOG" || ko "preload kept without a key"
+! grep -q "pm2 delete solar-ws" "$STUB_LOG" || ko "up-to-date service restarted from scratch"
+ok "New Relic paused without a key: services started with it replaced, the others kept"
+
+# 9c. With a licence key: services started without the preload (the site through npm) are replaced
 cat > "$STUB_DIR/pm2.json" <<EOF
 [{"name":"solar-web","pm2_env":{"pm_cwd":"$SOLAR_HOME/current/apps/web","pm_exec_path":"/usr/bin/npm","node_args":[]}},
  {"name":"solar-api","pm2_env":{"pm_cwd":"$SOLAR_HOME/current/apps/api","pm_exec_path":"$SOLAR_HOME/current/apps/api/dist/index.js","node_args":["--import","$preload"]}}]
 EOF
 : > "$STUB_LOG"
-deploy rollback > /dev/null 2>&1 || ko "rollback with an older pm2 setup"
+NEW_RELIC_LICENSE_KEY=test deploy deploy > /dev/null 2>&1 || ko "deploy with a key and an older pm2 setup"
 grep -q "pm2 delete solar-web" "$STUB_LOG" || ko "site started through npm kept"
 ! grep -q "pm2 delete solar-api" "$STUB_LOG" || ko "up-to-date service restarted from scratch"
 rm -f "$STUB_DIR/pm2.json"
-ok "pm2 services started another way replaced, the others kept"
+ok "with a key: pm2 services started without New Relic replaced, the others kept"
 
 # 10. A failure reported once (the trap is not run again by the steps' subshells)
 commit_four=$(new_commit four)
