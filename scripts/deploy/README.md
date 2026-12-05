@@ -131,7 +131,8 @@ Tests du script, sans serveur (Linux ou WSL, et dans chaque pull request) : `bas
 
 Les services envoient à New Relic leurs temps de réponse, leur débit, leurs erreurs et la durée de leurs appels
 (base de données, Discord, Apple…) : des nombres et des noms de code, **jamais une donnée personnelle ou
-médicale**. Rien n'est envoyé tant que `NEW_RELIC_LICENSE_KEY` est vide.
+médicale**. **En pause tant que `NEW_RELIC_LICENSE_KEY` est vide** : les services sont alors lancés comme
+avant New Relic (le site par `npm run start`, sans rien charger avant eux).
 
 Mise en route, une fois :
 
@@ -139,7 +140,9 @@ Mise en route, une fois :
 2. **High Security Mode** activé sur le compte (Administration → paramètres du compte). Sans lui, New Relic
    refuse la connexion des services : c'est voulu, l'agent ne démarre que dans ce mode.
 3. La clé de licence (« ingest – license », elle commence par `eu01x`) dans `~/solar/shared/.env` :
-   `NEW_RELIC_LICENSE_KEY=…`, puis `solar-deploy reload-env`. Les services apparaissent sous « Solar API »,
+   `NEW_RELIC_LICENSE_KEY=…`, puis `FORCE=1 solar-deploy deploy` (pas `reload-env` : la façon de lancer les
+   services change, pm2 doit les relancer de zéro ; de même pour remettre en pause en retirant la clé).
+   Les services apparaissent sous « Solar API »,
    « Solar Site », « Solar WebSocket », « Solar Voice », « Solar Storage », « Solar Bot ».
 4. Pour l'agent d'infrastructure (CPU, mémoire, disque du serveur, MySQL), s'il est installé : **pas de transfert
    des journaux** (`enable_process_metrics` oui, mais aucun bloc `logs`), ils contiennent des adresses IP et des
@@ -150,7 +153,7 @@ Ce qui garantit que rien de personnel ne part (`scripts/newrelic/`) :
 - `newrelic.cjs` : aucun attribut (ni URL, ni en-tête, ni paramètre, ni valeur), aucun message d'erreur, aucune
   trace de requête, aucune requête SQL, aucun journal, aucun événement personnalisé ; un appel sortant n'est nommé
   que par son hôte (les jetons des webhooks Discord et des appareils Apple restent ici).
-- `preload.mjs`, chargé par pm2 avant chaque service : seuls `NEW_RELIC_LICENSE_KEY` et `NEW_RELIC_APP_NAME` sont
+- `preload.mjs`, chargé par pm2 avant chaque service quand la clé est là : seuls `NEW_RELIC_LICENSE_KEY` et `NEW_RELIC_APP_NAME` sont
   lus dans l'environnement (toute autre variable `NEW_RELIC_*` est ignorée), et l'agent ne démarre pas si un
   seul réglage diffère de la liste de `guard.cjs`.
 - `guard.cjs`, devant la seule sortie de l'agent : chaque envoi revérifie les réglages, ne garde que les
