@@ -500,8 +500,13 @@ function ShiftRow({shift, now, canLeave}: {shift: HomeShift; now: Date; canLeave
     );
 }
 
-/** A permanence short of volunteers in their roles, with a button per slot to join it. */
+/**
+ * A permanence short of volunteers in their roles, with a button per slot to join it. The buttons
+ * have a line of their own and wrap inside the card: several roles never push it wider.
+ */
 function NeedRow({need, now, canJoin}: {need: HomeNeed; now: Date; canJoin: boolean}) {
+    // "Bénévole Écoutant · 20:00 – 21:30" for a slot over part of the permanence
+    const slotName = (s: HomeNeed["slots"][number]) => s.hours ? `${s.role} · ${span(s.hours.from, s.hours.to)}` : s.role;
     return (
         <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
             <DateBlock date={need.start}/>
@@ -509,14 +514,16 @@ function NeedRow({need, now, canJoin}: {need: HomeNeed; now: Date; canJoin: bool
                 <span className="block text-sm font-medium">{dayLabel(need.start, now)} · {span(need.start, need.end)}</span>
                 <span className="block truncate text-sm text-muted-foreground">{need.title}</span>
                 <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
-                    {need.slots.map(s => `il manque ${s.left} · ${s.role}`).join(" — ")}
+                    {need.slots.map(s => `il manque ${s.left} · ${slotName(s)}`).join(" — ")}
                 </span>
             </span>
             {canJoin && (
-                <span className="flex shrink-0 flex-wrap justify-end gap-1.5 max-sm:ml-auto">
+                <span className={need.slots.length > 1
+                    ? "flex w-full min-w-0 flex-wrap gap-1.5"
+                    : "flex min-w-0 max-w-full shrink-0 max-sm:w-full max-sm:justify-end"}>
                     {need.slots.map(s => (
                         <RegisterButton key={s.slotId} eventId={need.eventId} slotId={s.slotId} afterDeadline={need.afterDeadline}
-                                        role={need.slots.length > 1 ? s.role : undefined}/>
+                                        role={need.slots.length > 1 ? slotName(s) : undefined}/>
                     ))}
                 </span>
             )}

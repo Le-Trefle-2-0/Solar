@@ -4,7 +4,7 @@ import {mentionCounts} from "@/lib/mention-store";
 import {DIRECT_PREFIX} from "@/lib/direct-channel";
 import {MENTION_RE} from "@/lib/mentions";
 import {channelMentionsToText} from "@/lib/channel-mentions";
-import {parisRegistrationDeadline, roleLabel} from "@/lib/planning";
+import {parisRegistrationDeadline, roleLabel, slotHours} from "@/lib/planning";
 
 /**
  * What a volunteer sees first when they open Solar (app/app/page.tsx): the permanence going on, what
@@ -65,8 +65,11 @@ export type HomeNeed = {
     title: string;
     start: Date;
     end: Date;
-    /** Slots of the member's own roles still below their target (a target, not a limit), with how many are missing */
-    slots: {slotId: string; role: string; left: number; goal: number}[];
+    /**
+     * Slots of the member's own roles still below their target (a target, not a limit), with how many
+     * are missing; `hours` for a slot covering only part of the permanence (two of the same role apart)
+     */
+    slots: {slotId: string; role: string; left: number; goal: number; hours: {from: Date; to: Date} | null}[];
     /** Past Monday 12:00 of its week: joining is a request a manager answers */
     afterDeadline: boolean;
 };
@@ -167,7 +170,7 @@ export async function loadHome(access: Access): Promise<HomeData> {
             where: {...OPEN_FOR_VOLUNTEERS, start: {gt: now, lte: new Date(now.getTime() + AHEAD_DAYS * 86_400_000)}},
             select: {
                 id: true, title: true, start: true, end: true,
-                roleSlots: {select: {id: true, role: true, goalCount: true, registrations: {where: {status: "confirmed"}, select: {userId: true}}}},
+                roleSlots: {select: {id: true, role: true, goalCount: true, part: true, startsAt: true, endsAt: true, registrations: {where: {status: "confirmed"}, select: {userId: true}}}},
             },
             orderBy: {start: "asc"},
         }),
@@ -225,7 +228,15 @@ export async function loadHome(access: Access): Promise<HomeData> {
             eventId: e.id, title: e.title, start: e.start, end: e.end,
             slots: e.roleSlots
                 .filter(s => roles.has(s.role) && s.registrations.length < s.goalCount)
-                .map(s => ({slotId: s.id, role: roleLabel(s.role), left: s.goalCount - s.registrations.length, goal: s.goalCount})),
+                .map(s => {
+                    const {from, to} = slotHours({
+                        part: s.part === "first" || s.part === "second" ? s.part : null,
+                        startsAt: s.startsAt?.toISOString() ?? null,
+                        endsAt: s.endsAt?.toISOString() ?? null,
+                    }, e.start, e.end);
+                    const whole = from.getTime() === e.start.getTime() && to.getTime() === e.end.getTime();
+                    return {slotId: s.id, role: roleLabel(s.role), left: s.goalCount - s.registrations.length, goal: s.goalCount, hours: whole ? null : {from, to}};
+                }),
             afterDeadline: now > parisRegistrationDeadline(e.start),
         }))
         .filter(e => e.slots.length > 0)
