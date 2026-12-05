@@ -56,6 +56,7 @@ export interface DisplayAccount {
     firstName?: string | null;
     lastName?: string | null;
     birthDate?: Date | null;
+    phoneNumber?: string | null;
     addressStreet?: string | null;
     addressNumber?: string | null;
     addressPostalCode?: string | null;

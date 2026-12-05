@@ -14,3 +14,22 @@ export function membershipFields(requested: boolean, now = new Date()) {
         documentsValidatedAt: now,
     };
 }
+
+/**
+ * A phone number as a volunteer types it ("06.12.34.56.78", "+33 6 12 34 56 78"), tidied for the
+ * admins: a French number in pairs, any other with its country code and no separators. null when it
+ * cannot be a phone number.
+ */
+export function normalizePhoneNumber(input: string): string | null {
+    const trimmed = input.trim();
+    if (!/^\+?[\d\s.\-()]+$/.test(trimmed)) return null;
+    const digits = trimmed.replace(/\D/g, "");
+    if (trimmed.startsWith("+")) {
+        // E.164: at most 15 digits, the country code included
+        if (digits.length < 8 || digits.length > 15) return null;
+        if (digits.startsWith("33") && digits.length === 11) return `+33 ${digits[2]} ${digits.slice(3).replace(/(\d\d)(?=\d)/g, "$1 ")}`;
+        return `+${digits}`;
+    }
+    if (digits.length === 10 && digits.startsWith("0")) return digits.replace(/(\d\d)(?=\d)/g, "$1 ");
+    return null;
+}

@@ -14,6 +14,7 @@ import {
     User,
     Calendar,
     MapPin,
+    Phone,
     ShieldCheck,
     History
 } from "lucide-react";
@@ -189,6 +190,17 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                                         <p className="text-xs text-muted-foreground">Né(e) le</p>
                                         <p className="font-medium">
                                             {localAccount.birthDate ? format(new Date(localAccount.birthDate), "dd MMMM yyyy", {locale: fr}) : 'Non renseigné'}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="flex items-start gap-3 text-sm">
+                                    <Phone className="text-muted-foreground mt-0.5" size={16}/>
+                                    <div>
+                                        <p className="text-xs text-muted-foreground">Téléphone</p>
+                                        <p className="font-medium">
+                                            {localAccount.phoneNumber
+                                                ? <a href={`tel:${localAccount.phoneNumber.replace(/\s/g, "")}`} className="hover:underline">{localAccount.phoneNumber}</a>
+                                                : 'Non renseigné'}
                                         </p>
                                     </div>
                                 </div>

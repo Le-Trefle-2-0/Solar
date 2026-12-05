@@ -64,6 +64,8 @@ model User {
   addressPostalCode      String?             @db.Text
   addressStreet          String?             @db.Text
   birthDate              DateTime?
+  /// Given with the membership documents, to reach the volunteer
+  phoneNumber            String?             @db.VarChar(40)
   casierFileId           String?
   casierRejectReason     String?             @db.Text
   casierStatus           String?             @default("missing")

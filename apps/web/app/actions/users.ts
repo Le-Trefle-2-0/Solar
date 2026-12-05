@@ -15,7 +15,7 @@ import {broadcast} from "@/lib/broadcast";
 import {canLinkFile, isFileId} from "@/lib/security/fileAccess";
 import {escapeHtml} from "@/lib/security/escape";
 import {purgeDocuments} from "@/lib/security/documentRetention";
-import {membershipFields} from "@/lib/membership";
+import {membershipFields, normalizePhoneNumber} from "@/lib/membership";
 import {addYears} from "date-fns";
 
 const inviteSchema = z.object({
@@ -190,6 +190,7 @@ export async function submitDocumentsAction(data: {
     firstName?: string;
     lastName?: string;
     birthDate?: string;
+    phoneNumber?: string;
     addressStreet?: string;
     addressNumber?: string;
     addressPostalCode?: string;
@@ -225,6 +226,11 @@ export async function submitDocumentsAction(data: {
         if (data.firstName) updateData.firstName = data.firstName;
         if (data.lastName) updateData.lastName = data.lastName;
         if (data.birthDate) updateData.birthDate = new Date(data.birthDate);
+        if (data.phoneNumber) {
+            const phoneNumber = normalizePhoneNumber(data.phoneNumber);
+            if (!phoneNumber) return {error: "Numéro de téléphone invalide"};
+            updateData.phoneNumber = phoneNumber;
+        }
         if (data.addressStreet) updateData.addressStreet = data.addressStreet;
         if (data.addressNumber) updateData.addressNumber = data.addressNumber;
         if (data.addressPostalCode) updateData.addressPostalCode = data.addressPostalCode;
@@ -631,6 +637,7 @@ async function closeAccount(userId: string, managerId: string) {
                     firstName: null,
                     lastName: null,
                     birthDate: null,
+                    phoneNumber: null,
                     addressStreet: null,
                     addressNumber: null,
                     addressPostalCode: null,
