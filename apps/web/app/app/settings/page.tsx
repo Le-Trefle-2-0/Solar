@@ -60,6 +60,7 @@ import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 import {describeDevice} from "@/lib/devices";
 import {signOutEverywhere} from "@/lib/sign-out";
 import {cn} from "@/lib/utils";
+import {setFirstPasswordAction} from "@/app/actions/account-security";
 
 /** The sections of the settings, in the order of the menu; `?section=` opens one directly. */
 const SECTIONS = [
@@ -145,6 +146,7 @@ export default function SettingsPage() {
     /** Why the list could not be read: better-auth only lists sessions within 24 h of signing in. */
     const [sessionsError, setSessionsError] = useState<'stale' | 'failed' | null>(null);
     const [accounts, setAccounts] = useState<any[]>([]);
+    const [accountsLoaded, setAccountsLoaded] = useState(false);
     /** Pseudo and photo follow Discord: not changed here meanwhile */
     const [discordSynced, setDiscordSynced] = useState(false);
 
@@ -162,6 +164,7 @@ export default function SettingsPage() {
         const {data, error} = await authClient.listAccounts();
         if (data && !error) {
             setAccounts(data);
+            setAccountsLoaded(true);
         }
     };
 
@@ -260,6 +263,31 @@ export default function SettingsPage() {
         } else {
             toast.success("Un e-mail de confirmation a été envoyé à votre nouvelle adresse");
         }
+    };
+
+    // An account welcomed with Discord has no password until it sets one here: two-factor
+    // authentication needs one (to turn it on, and to sign in once Discord sign-in is refused)
+    const hasPassword = accounts.some(a => a.providerId === "credential");
+    const needsFirstPassword = accountsLoaded && !hasPassword;
+
+    const handleSetFirstPassword = async (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const formData = new FormData(form);
+        const newPassword = formData.get("firstPassword") as string;
+        if (newPassword !== formData.get("firstPasswordConfirm")) {
+            return toast.error("Les mots de passe ne correspondent pas");
+        }
+        setLoading(true);
+        const result = await setFirstPasswordAction(newPassword);
+        setLoading(false);
+        if ("error" in result) {
+            toast.error(result.error);
+            return;
+        }
+        toast.success("Mot de passe enregistré : vous pouvez maintenant activer la double authentification.");
+        form.reset();
+        await fetchAccounts();
     };
 
     const handleUpdatePassword = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -668,12 +696,34 @@ export default function SettingsPage() {
                             </CardContent>
                         </Card>
 
-                        <Card>
+                        <Card id="mot-de-passe">
                             <CardHeader>
                                 <CardTitle>Mot de passe</CardTitle>
-                                <CardDescription>Sécurisez votre compte avec un mot de passe robuste.</CardDescription>
+                                <CardDescription>
+                                    {needsFirstPassword
+                                        ? "Votre compte se connecte avec Discord et n'a pas encore de mot de passe. Il en faut un pour activer la double authentification, obligatoire pour les accès privilégiés."
+                                        : "Sécurisez votre compte avec un mot de passe robuste."}
+                                </CardDescription>
                             </CardHeader>
                             <CardContent>
+                                {needsFirstPassword ? (
+                                <form onSubmit={handleSetFirstPassword} className="space-y-4 max-w-md">
+                                    <div className="space-y-2">
+                                        <Label htmlFor="firstPassword">Mot de passe</Label>
+                                        <Input id="firstPassword" name="firstPassword" type="password" autoComplete="new-password"
+                                               minLength={8} maxLength={128} required/>
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label htmlFor="firstPasswordConfirm">Confirmer le mot de passe</Label>
+                                        <Input id="firstPasswordConfirm" name="firstPasswordConfirm" type="password" autoComplete="new-password"
+                                               minLength={8} maxLength={128} required/>
+                                    </div>
+                                    <Button type="submit" disabled={loading}>
+                                        {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}
+                                        Définir mon mot de passe
+                                    </Button>
+                                </form>
+                                ) : (
                                 <form onSubmit={handleUpdatePassword} className="space-y-4 max-w-md">
                                     <div className="space-y-2">
                                         <Label htmlFor="currentPassword">Mot de passe actuel</Label>
@@ -692,6 +742,7 @@ export default function SettingsPage() {
                                         Changer le mot de passe
                                     </Button>
                                 </form>
+                                )}
                             </CardContent>
                         </Card>
 
@@ -760,6 +811,10 @@ export default function SettingsPage() {
                                         <Button variant="destructive" size="sm" onClick={handleDisableTwoFactor}
                                                 disabled={loading}>
                                             Désactiver
+                                        </Button>
+                                    ) : needsFirstPassword ? (
+                                        <Button variant="outline" size="sm" onClick={() => openSection("account")}>
+                                            Définir un mot de passe d&apos;abord
                                         </Button>
                                     ) : (
                                         <Button variant="outline" size="sm"
