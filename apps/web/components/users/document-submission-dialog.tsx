@@ -18,7 +18,9 @@ import {Button} from "@/components/ui/button";
 import {toast} from "sonner";
 import {submitDocumentsAction} from "@/app/actions/users";
 import {authClient} from "@/lib/auth-client";
-import {Check, ExternalLink, FileText, ShieldCheck, Upload} from "lucide-react";
+import {Check, ExternalLink, FileText, LogOut, ShieldCheck, Upload} from "lucide-react";
+import {useRouter} from "next/navigation";
+import {signOutEverywhere} from "@/lib/sign-out";
 import {BirthDateSelect} from "@/components/users/birth-date-select";
 import {documentNeeded, MEMBERSHIP_FIELDS, type MembershipField, normalizePhoneNumber} from "@/lib/membership";
 import {watermarkDocument} from "@/lib/watermark";
@@ -49,6 +51,7 @@ export function DocumentSubmissionDialog({
     deadline?: string;
     isDismissible?: boolean;
 }) {
+    const router = useRouter();
     const [isOpen, setIsOpen] = useState(open);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [idCardFile, setIdCardFile] = useState<File | null>(null);
@@ -184,7 +187,8 @@ export function DocumentSubmissionDialog({
             setIsOpen(val);
             onOpenChange?.(val);
         }}>
-            <DialogContent className="sm:max-w-[500px]" onPointerDownOutside={(e) => {
+            {/* A file that must be sent has no cross, which closed nothing, but a way to sign out */}
+            <DialogContent className="sm:max-w-[500px]" showCloseButton={isDismissible} onPointerDownOutside={(e) => {
                 if (!isDismissible) e.preventDefault();
             }} onEscapeKeyDown={(e) => {
                 if (!isDismissible) e.preventDefault();
@@ -446,6 +450,12 @@ export function DocumentSubmissionDialog({
                         </div>
 
                         <DialogFooter className="flex flex-col sm:flex-row gap-2">
+                            {!isDismissible && (
+                                <Button type="button" variant="ghost" className="w-full sm:w-auto"
+                                        onClick={() => signOutEverywhere(() => router.push("/auth/sign-in"))}>
+                                    <LogOut aria-hidden/> Se déconnecter
+                                </Button>
+                            )}
                             {isDismissible && (
                                 <Button type="button" variant="outline" onClick={() => {
                                     setIsOpen(false);

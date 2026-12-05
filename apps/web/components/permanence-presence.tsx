@@ -126,8 +126,9 @@ export function PermanencePresence() {
     const {me, team} = state;
     const managers = state.managers ?? [];
 
+    // Wraps on a phone: the chip and the buttons side by side ran off the screen
     return (
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <ManagerChip managers={managers} me={me} busy={busy} manage={manage}/>
             {team && <TeamPopover team={team} busy={busy} onRemove={(id) => leave(id)} manage={manage}/>}
             {me.canJoin && (me.present ? (
@@ -154,7 +155,7 @@ function ManagerChip({managers, me, busy, manage}: {
 }) {
     const names = managers.map(m => m.name).join(" et ");
     return (
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <Badge variant="outline"
                    className={managers.length ? "h-9 gap-1.5 px-3 text-sm font-normal"
                        : "h-9 gap-1.5 border-amber-500/50 bg-amber-500/10 px-3 text-sm font-normal text-amber-900 dark:text-amber-200"}

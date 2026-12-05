@@ -76,10 +76,12 @@ const QUIET_MS = 15 * 60_000;
 const time = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"});
 const since = (iso: string, now: number) => now - new Date(iso).getTime();
 
-/** "45 min", "1 h 05" */
+/** "45 min", "1 h 05", and past a day "5 j 4 h" */
 function span(ms: number): string {
     const minutes = Math.max(0, Math.floor(ms / 60_000));
     if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    if (hours >= 24) return `${Math.floor(hours / 24)} j ${hours % 24} h`;
     const m = minutes % 60;
     return m ? `${Math.floor(minutes / 60)} h ${String(m).padStart(2, "0")}` : `${Math.floor(minutes / 60)} h`;
 }
@@ -453,9 +455,10 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                     <CardTitle className="flex items-center gap-2"><ShieldCheck className="size-5" aria-hidden/> Réservé au référent de la permanence</CardTitle>
                     <CardDescription>
                         {managers.length
-                            ? `${managers.map(m => m.name).join(" et ")} ${managers.length > 1 ? "tiennent" : "tient"} la permanence. Vous y êtes comme écoutant·e.`
+                            ? `${managers.map(m => m.name).join(" et ")} ${managers.length > 1 ? "tiennent" : "tient"} la permanence.${presence.me?.present ? " Vous y êtes comme écoutant·e." : ""}`
                             : "Personne ne tient le rôle de référent : les nouvelles écoutes attendent."}
-                        {" "}Le suivi des écoutes est pour le référent actif ; présent·e à la permanence, vous pouvez prendre le rôle.
+                        {" "}Le suivi des écoutes est pour le référent actif ;{" "}
+                        {presence.me?.present ? "présent·e à la permanence, vous pouvez prendre le rôle." : "rejoignez la permanence pour pouvoir prendre le rôle."}
                     </CardDescription>
                 </CardHeader>
                 <CardContent><PermanencePresence/></CardContent>
