@@ -18,6 +18,7 @@ import {
     Users,
 } from "lucide-react"
 import {NavProjects} from "@/components/nav-projects"
+import {cn} from "@/lib/utils";
 import {usePathname} from "next/navigation";
 import Link from "next/link";
 import {
@@ -71,6 +72,12 @@ const TICKET_STATES: Record<TicketState, { label: string; icon: LucideIcon; clas
 };
 
 const NO_MENTIONS: Record<string, number> = {};
+
+/** How long the menus slide when going into the administration or back (globals.css, .nav-in-*) */
+const MENU_SLIDE_MS = 260;
+const MENU_LAYER = "flex w-full min-w-0 flex-col gap-2";
+/** The menu being left: over the other one, out of the way of clicks */
+const LEAVING_LAYER = "pointer-events-none absolute inset-0 justify-center-safe";
 
 export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], mentionCounts = NO_MENTIONS, permanenceChannelId = null, settingsSections = [], adminPages = [], ...props}: React.ComponentProps<typeof Sidebar> & { settingsSections?: SettingsNavSection[], adminPages?: AdminPageId[], pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[], mentionCounts?: Record<string, number>, permanenceChannelId?: string | null }) {
     const {rooms: voiceRooms} = useVoiceStatus();
@@ -289,7 +296,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             }
             return item;
         });
-    }, [session, unreadIds, activeChannelId, pendingIds, mentions, permanenceChannel]);
+    }, [session, unreadIds, activeChannelId, pendingIds, mentions, permanenceChannel, adminPages, settingsSections]);
 
 
     const MAX_TICKETS_BEFORE_COLLAPSE = 5;
@@ -343,6 +350,20 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
     );
 
     const inAdmin = (adminPages.length > 0 || settingsSections.length > 0) && isAdminPath(pathname);
+    // The menu being left, kept on screen while it slides out (MENU_SLIDE_MS)
+    const [menuShown, setMenuShown] = useState(inAdmin);
+    const [menuLeaving, setMenuLeaving] = useState<"main" | "admin" | null>(null);
+    if (menuShown !== inAdmin) {
+        setMenuShown(inAdmin);
+        setMenuLeaving(inAdmin ? "main" : "admin");
+    }
+    useEffect(() => {
+        if (!menuLeaving) return;
+        const timer = setTimeout(() => setMenuLeaving(null), MENU_SLIDE_MS);
+        return () => clearTimeout(timer);
+    }, [menuLeaving]);
+    const showMain = !inAdmin || menuLeaving === "main";
+    const showAdmin = inAdmin || menuLeaving === "admin";
 
     return (
         <Sidebar variant="inset" {...props}>
@@ -364,9 +385,12 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                 </Link>
             </SidebarHeader>
             {/* Vertical scroll only: nothing in the list may push the sidebar sideways */}
-            <SidebarContent className="overflow-x-hidden overflow-y-auto">
-                {/* In the administration, its menu takes the place of Solar's */}
-                {inAdmin ? <AdminSidebarNav pages={adminPages} sections={settingsSections} pendingDocs={pendingIds.size > 0}/> : <>
+            <SidebarContent className="relative overflow-x-hidden overflow-y-auto">
+                {/* In the administration, its menu takes the place of Solar's: the one left slides out
+                    while the other slides in (each keeps its place, so neither is mounted again) */}
+                {showMain && (
+                    <div key="main" inert={inAdmin} aria-hidden={inAdmin || undefined}
+                         className={cn(MENU_LAYER, inAdmin ? `${LEAVING_LAYER} nav-out-left` : menuLeaving === "admin" && "nav-in-left")}>
                 <NavProjects projects={filteredBaseData}/>
                 {tickets.length > 0 && (
                     <>
@@ -427,7 +451,14 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                 )}
                 <SidebarSeparator/>
                 <DirectMessagesNav unreadIds={unreadIds} mentions={mentions} userId={session?.user?.id}/>
-                </>}
+                    </div>
+                )}
+                {showAdmin && (
+                    <div key="admin" inert={!inAdmin} aria-hidden={!inAdmin || undefined}
+                         className={cn(MENU_LAYER, !inAdmin ? `${LEAVING_LAYER} nav-out-right` : menuLeaving === "main" && "nav-in-right")}>
+                        <AdminSidebarNav pages={adminPages} sections={settingsSections} pendingDocs={pendingIds.size > 0}/>
+                    </div>
+                )}
             </SidebarContent>
             <SidebarFooter>
                 {/* Voice connection (permanence voice channel or a voice ticket) */}

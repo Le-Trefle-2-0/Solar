@@ -607,3 +607,18 @@ html[data-density="compact"] [data-slot="message-gutter"] [data-slot="avatar"] {
         background-color: color-mix(in oklab, var(--main) 20%, transparent);
     }
 }
+
+/*
+ * The sidebar going into the administration (components/app-sidebar.tsx): Solar's menu slides out
+ * to the left while the administration's comes in from the right, and back the other way. Reduced
+ * motion (system or Paramètres > Accessibilité) shortens them to nothing, like every animation.
+ */
+.nav-out-left { animation: nav-out-left 260ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+.nav-out-right { animation: nav-out-right 260ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+.nav-in-right { animation: nav-in-right 260ms cubic-bezier(0, 0, 0.2, 1); }
+.nav-in-left { animation: nav-in-left 260ms cubic-bezier(0, 0, 0.2, 1); }
+
+@keyframes nav-out-left { to { transform: translateX(-100%); opacity: 0; } }
+@keyframes nav-out-right { to { transform: translateX(100%); opacity: 0; } }
+@keyframes nav-in-right { from { transform: translateX(100%); opacity: 0; } }
+@keyframes nav-in-left { from { transform: translateX(-100%); opacity: 0; } }
