@@ -20,6 +20,8 @@ export interface Msg {
     undelivered?: boolean;
     /** Team note in the transcript (identity revealed…), never shown to the person. */
     internal?: boolean;
+    /** A notice from Solar itself (a trainee starts or stops observing…), not somebody's message. */
+    system?: boolean;
 }
 
 export interface MsgWithID extends Msg {
@@ -54,6 +56,7 @@ export interface DisplayAccount {
     firstName?: string | null;
     lastName?: string | null;
     birthDate?: Date | null;
+    phoneNumber?: string | null;
     addressStreet?: string | null;
     addressNumber?: string | null;
     addressPostalCode?: string | null;
@@ -143,6 +146,9 @@ export type EventData = {
     end: string;
     /** Monday 12:00 (Paris time) of the event week: later registrations need approval. */
     registrationDeadline?: string;
+    /** Cancelled without being deleted (#329): shown, takes no registration, never opens. */
+    cancelledAt?: string | null;
+    cancelReason?: string | null;
     roleSlots: EventRoleSlot[];
 };
 

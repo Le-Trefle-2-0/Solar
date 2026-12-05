@@ -2,22 +2,34 @@
 
 import {useCallback, useEffect, useState} from "react";
 import Link from "next/link";
-import {Clock, Ear, Hourglass, Megaphone, UserCheck} from "lucide-react";
+import {
+    AlertTriangle, Archive, ChevronDown, Clock, Ear, Hourglass, Megaphone, MessageSquareText, NotebookPen, PhoneCall,
+    ShieldCheck, UserCheck, UserRoundPlus,
+} from "lucide-react";
 import {toast} from "sonner";
+import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
 import {useConfirm} from "@/components/ui/confirm-dialog";
+import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
 import {Skeleton} from "@/components/ui/skeleton";
+import {PermanencePresence} from "@/components/permanence-presence";
+import {SpectatePanel, useSpectate} from "@/components/spectate-panel";
+import {LONG_CALL_MS} from "@/components/ticket-timers";
 import {useSocket} from "@/context/Socket";
 import {apiFetch} from "@/lib/api";
 import {cn} from "@/lib/utils";
 
 /**
- * The permanence in progress, for those who assign écoutes: who waits and for how long, who is
- * free, who is listening, who is expected but not there, and today's figures for those who may
- * see the statistics. Kept current by the socket (arrivals, écoutes opening and ending), the
- * waiting times move every 15 seconds. "Appeler du renfort" notifies the volunteers who are not
- * there (on their phones), as in the mobile app.
+ * "Suivi de permanence" (#338): the active manager runs the permanence from here, in the order a
+ * manager looks at it:
+ * 1. who is waiting for a volunteer, for how long, what they wrote, and the free volunteers to
+ *    give the écoute to in one click;
+ * 2. each volunteer in an écoute, with what needs a look first: the person waiting for an answer,
+ *    a long écoute or call, an écoute gone quiet; the last messages a click away;
+ * 3. beside it, who is free, the transmissions left to write, who is expected, today's figures.
+ * Kept current by the socket; the durations move every 15 seconds. A manager who is a listener
+ * today sees how to take the role, not the écoutes (#334).
  */
 
 type Present = {
@@ -28,31 +40,45 @@ type Present = {
 };
 
 type PresenceState = {
-    permanence: { id: string; title: string; start: string; end: string } | null;
+    permanence: { id: string; title: string; channelId: string; start: string; end: string } | null;
+    me: { present: boolean; manager?: boolean; canManage?: boolean };
+    managers?: { id: string; name: string }[];
     team: { present: Present[]; expected: { id: string; name: string }[] } | null;
     /** The reinforcement calls of this permanence (absent from an older server) */
     reinforcement?: { count: number; lastAt: string | null } | null;
 };
 
-type TicketRow = {
+/** GET /v1/permanence/board */
+type BoardTicket = {
     id: number;
-    channelId: string | null;
-    statusName: string;
-    assignedUserId: string | null;
-    source?: string | null;
+    reference: string;
+    channelId: string;
+    statusName: "waiting" | "started" | "closed" | string;
+    source: string;
     createdAt: string;
+    callStartedAt: string | null;
+    volunteer: { id: string; name: string } | null;
+    lastMessages: { id: number; at: string; author: "person" | "team" | "note"; name: string | null; content: string }[];
 };
 
 type Today = { volume: number; totalDuration: number };
 
 const TICK_MS = 15_000;
+/** A person waiting this long for a volunteer is shown in red. */
 const LONG_WAIT_MS = 10 * 60_000;
+/** A written écoute open this long is shown as long. */
+const LONG_TICKET_MS = 60 * 60_000;
+/** The person wrote last and nobody answered for this long. */
+const UNANSWERED_MS = 5 * 60_000;
+/** No message at all for this long in a written écoute. */
+const QUIET_MS = 15 * 60_000;
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"});
+const since = (iso: string, now: number) => now - new Date(iso).getTime();
 
 /** "45 min", "1 h 05" */
 function span(ms: number): string {
-    const minutes = Math.max(0, Math.round(ms / 60_000));
+    const minutes = Math.max(0, Math.floor(ms / 60_000));
     if (minutes < 60) return `${minutes} min`;
     const m = minutes % 60;
     return m ? `${Math.floor(minutes / 60)} h ${String(m).padStart(2, "0")}` : `${Math.floor(minutes / 60)} h`;
@@ -60,42 +86,293 @@ function span(ms: number): string {
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-function Figure({value, label, tone}: { value: string; label: string; tone?: "alert" | "good" }) {
+type Tone = "alert" | "warn" | "good" | undefined;
+const TONE: Record<Exclude<Tone, undefined>, string> = {
+    alert: "border-destructive/50 bg-destructive/10 text-destructive",
+    warn: "border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300",
+    good: "border-emerald-600/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
+};
+
+/** A figure in the header strip: "3 en attente" */
+function Stat({value, label, tone}: { value: string; label: string; tone?: Tone }) {
     return (
-        <Card className="gap-1 py-4">
-            <CardContent className="px-5">
-                <div className={cn("text-3xl font-semibold tabular-nums",
-                    tone === "alert" && "text-destructive",
-                    tone === "good" && "text-emerald-600 dark:text-emerald-400")}>{value}</div>
-                <div className="text-sm text-muted-foreground">{label}</div>
-            </CardContent>
-        </Card>
+        <div className={cn("flex items-baseline gap-1.5 rounded-md border px-3 py-1.5", tone ? TONE[tone] : "bg-background")}>
+            <span className="text-lg font-semibold tabular-nums">{value}</span>
+            <span className="text-sm">{label}</span>
+        </div>
     );
 }
 
-function Person({icon: Icon, name, detail, href, className}: {
-    icon: typeof Clock;
-    name: string;
-    detail?: string;
-    href?: string;
-    className?: string;
-}) {
-    const body = (
-        <>
-            <Icon className={cn("size-4 shrink-0", className)} aria-hidden="true"/>
-            <span className="flex-1 truncate">{name}</span>
-            {detail && <span className="text-sm text-muted-foreground tabular-nums">{detail}</span>}
-        </>
+/** A small timer or signal: "Ouverte 42 min", "Appel 50 min" */
+function Chip({icon: Icon, children, tone, title}: { icon: typeof Clock; children: React.ReactNode; tone?: Tone; title?: string }) {
+    return (
+        <span title={title} className={cn("inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs", tone ? TONE[tone] : "bg-background text-muted-foreground")}>
+            <Icon className="size-3.5" aria-hidden/>
+            {children}
+        </span>
     );
-    return href
-        ? <Link href={href} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-accent">{body}</Link>
-        : <div className="flex items-center gap-3 px-2 py-2">{body}</div>;
+}
+
+function Messages({messages, className}: { messages: BoardTicket["lastMessages"]; className?: string }) {
+    if (messages.length === 0) return <p className={cn("text-sm text-muted-foreground", className)}>Aucun message pour l&apos;instant.</p>;
+    return (
+        <ol className={cn("space-y-1.5 border-l-2 pl-3 text-sm", className)} aria-label="Derniers messages">
+            {messages.map(m => (
+                <li key={m.id} className={cn("break-words", m.author === "note" && "italic text-muted-foreground")}>
+                    <span className={cn("font-medium", m.author === "person" && "text-primary")}>
+                        {m.author === "person" ? "Personne écoutée" : m.author === "note" ? "Note de l'équipe" : m.name ?? "Bénévole"}
+                    </span>
+                    <span className="text-xs text-muted-foreground"> · {time(m.at)}</span>
+                    <span className="block text-foreground/90">{m.content}</span>
+                </li>
+            ))}
+        </ol>
+    );
+}
+
+type Signal = { tone: Tone; text: string; icon: typeof Clock };
+
+/** The one thing that needs the manager's eye on an écoute in progress, the most pressing. */
+function signal(ticket: BoardTicket, now: number): Signal | null {
+    const last = ticket.lastMessages.at(-1);
+    const call = ticket.callStartedAt ? since(ticket.callStartedAt, now) : null;
+    if (call !== null) {
+        return call >= LONG_CALL_MS ? {tone: call >= 2 * LONG_CALL_MS ? "alert" : "warn", icon: PhoneCall, text: "Appel long"} : null;
+    }
+    if (last && last.author === "person" && since(last.at, now) >= UNANSWERED_MS) {
+        return {tone: "alert", icon: Hourglass, text: `Sans réponse depuis ${span(since(last.at, now))}`};
+    }
+    if (last && since(last.at, now) >= QUIET_MS) {
+        return {tone: "warn", icon: AlertTriangle, text: `Silencieuse depuis ${span(since(last.at, now))}`};
+    }
+    if (since(ticket.createdAt, now) >= LONG_TICKET_MS) return {tone: "warn", icon: Clock, text: "Écoute longue"};
+    return null;
+}
+
+const severity = (s: Signal | null) => (s?.tone === "alert" ? 2 : s?.tone === "warn" ? 1 : 0);
+
+/** The free volunteers who may take this écoute (present, not in an écoute, 30-day rule). */
+function useCandidates(channelId: string, refreshKey: string, enabled = true) {
+    const [list, setList] = useState<{ id: string; name: string }[] | null>(null);
+    useEffect(() => {
+        if (!enabled) return;
+        let alive = true;
+        apiFetch(`/v1/events/getAvailable?channelID=${encodeURIComponent(channelId)}`)
+            .then((l: { id: string; name: string }[]) => alive && setList(Array.isArray(l) ? l : []), () => alive && setList([]));
+        return () => {
+            alive = false;
+        };
+    }, [channelId, refreshKey, enabled]);
+    return list;
+}
+
+async function assignTicket(ticket: BoardTicket, volunteer: { id: string; name: string }) {
+    try {
+        const res = await apiFetch("/v1/tickets/assign", {method: "POST", body: JSON.stringify({ticketID: ticket.id, assignmentID: volunteer.id})});
+        if (!res?.success) throw new Error(res?.error || "refused");
+        toast.success(`Écoute n°${ticket.reference} attribuée à ${volunteer.name}`);
+        return true;
+    } catch (e) {
+        const code = (e as Error).message;
+        toast.error(code === "busy" ? `${volunteer.name} est déjà en écoute.`
+            : code === "not_present" ? `${volunteer.name} n'est pas présent·e à la permanence.`
+                : "L'écoute n'a pas été attribuée");
+        return false;
+    }
+}
+
+/** 1. A person waiting for a volunteer: how long, what they wrote, and who can take it, in one click. */
+function WaitingTicket({ticket, now, refreshKey, onChanged, confirm}: {
+    ticket: BoardTicket;
+    now: number;
+    refreshKey: string;
+    onChanged: () => void;
+    confirm: ReturnType<typeof useConfirm>[0];
+}) {
+    const candidates = useCandidates(ticket.channelId, refreshKey);
+    const [busy, setBusy] = useState(false);
+    const waited = since(ticket.createdAt, now);
+    const assign = async (v: { id: string; name: string }) => {
+        setBusy(true);
+        if (await assignTicket(ticket, v)) onChanged();
+        setBusy(false);
+    };
+    const archive = async () => {
+        const ok = await confirm({
+            title: `Archiver l'écoute n°${ticket.reference} ?`,
+            description: "Personne ne l'a prise en charge : elle est fermée et archivée sans transmission, avec votre nom. La personne ne peut plus écrire.",
+            action: "Archiver",
+        });
+        if (!ok) return;
+        try {
+            const res = await apiFetch("/v1/tickets/close", {method: "POST", body: JSON.stringify({channelID: ticket.channelId, withoutTransmission: true})});
+            if (!res?.success) throw new Error(res?.error || "refused");
+            toast.success("Écoute archivée");
+            onChanged();
+        } catch {
+            toast.error("L'écoute n'a pas été archivée");
+        }
+    };
+
+    return (
+        <article aria-label={`Écoute n°${ticket.reference} en attente`}
+                 className={cn("rounded-lg border bg-card p-4", waited >= LONG_WAIT_MS ? "border-destructive/60" : "border-amber-500/50")}>
+            <div className="flex flex-wrap items-center gap-2">
+                <Link href={`/app/ticket/${ticket.channelId}`} className="font-semibold underline-offset-2 hover:underline">
+                    Écoute n°{ticket.reference}
+                </Link>
+                <span className="text-xs text-muted-foreground">{ticket.source === "discord" ? "Discord" : "Site"} · arrivée à {time(ticket.createdAt)}</span>
+                <Chip icon={Hourglass} tone={waited >= LONG_WAIT_MS ? "alert" : "warn"}>Attend depuis <strong className="tabular-nums">{span(waited)}</strong></Chip>
+                {ticket.volunteer && <Chip icon={Ear}>Proposée à {ticket.volunteer.name}</Chip>}
+            </div>
+            <Messages messages={ticket.lastMessages} className="mt-3"/>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-sm text-muted-foreground">Attribuer à :</span>
+                {candidates === null
+                    ? <Skeleton className="h-8 w-32"/>
+                    : candidates.length === 0
+                        ? <span className="text-sm text-muted-foreground">personne n&apos;est libre pour cette écoute.</span>
+                        : candidates.map(v => (
+                            <Button key={v.id} size="sm" disabled={busy} onClick={() => void assign(v)}>
+                                <UserCheck aria-hidden/> {v.name}
+                            </Button>
+                        ))}
+                <span className="flex-1"/>
+                <Button asChild variant="ghost" size="sm">
+                    <Link href={`/app/ticket/${ticket.channelId}`}><MessageSquareText aria-hidden/> Ouvrir</Link>
+                </Button>
+                {!ticket.volunteer && (
+                    <Button variant="ghost" size="sm" onClick={() => void archive()}><Archive aria-hidden/> Archiver</Button>
+                )}
+            </div>
+        </article>
+    );
+}
+
+/** Handing an écoute in progress to someone else: the free volunteers allowed to take it. */
+function ReassignButton({ticket, refreshKey, onAssigned}: { ticket: BoardTicket; refreshKey: string; onAssigned: () => void }) {
+    const [open, setOpen] = useState(false);
+    const [busy, setBusy] = useState(false);
+    // Asked only when the list is opened
+    const candidates = useCandidates(ticket.channelId, refreshKey, open);
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                <Button size="sm" variant="ghost"><UserRoundPlus aria-hidden/> Réattribuer</Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-64 p-1">
+                <p className="px-2 py-1.5 text-xs text-muted-foreground">Bénévoles présents et libres</p>
+                {candidates === null
+                    ? <Skeleton className="m-2 h-6"/>
+                    : candidates.length === 0
+                        ? <p className="px-2 py-2 text-sm text-muted-foreground">Personne n&apos;est libre pour cette écoute.</p>
+                        : candidates.map(v => (
+                            <button key={v.id} type="button" disabled={busy}
+                                    onClick={async () => {
+                                        setBusy(true);
+                                        if (await assignTicket(ticket, v)) {
+                                            setOpen(false);
+                                            onAssigned();
+                                        }
+                                        setBusy(false);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent disabled:opacity-50">
+                                <UserCheck className="size-4 text-emerald-600" aria-hidden/> {v.name}
+                            </button>
+                        ))}
+            </PopoverContent>
+        </Popover>
+    );
+}
+
+/**
+ * 2. A volunteer in an écoute, as one row: who and which écoute, the last message, then the
+ * durations, the one thing to look at, and the actions. The last messages open below.
+ */
+function VolunteerRow({name, ticket, now, refreshKey, onChanged}: {
+    name: string;
+    ticket: BoardTicket;
+    now: number;
+    refreshKey: string;
+    onChanged: () => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const call = ticket.callStartedAt ? since(ticket.callStartedAt, now) : null;
+    const opened = since(ticket.createdAt, now);
+    const flag = signal(ticket, now);
+    const level = severity(flag);
+    const last = ticket.lastMessages.at(-1);
+
+    return (
+        <li aria-label={`${name}, écoute n°${ticket.reference}`}
+            className={cn("border-l-4 px-4 py-3", level === 2 ? "border-l-destructive" : level === 1 ? "border-l-amber-500" : "border-l-transparent")}>
+            {/* Who, which écoute, how long, what to look at, and the actions */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+                        {call !== null ? <PhoneCall className="size-4 shrink-0 self-center text-primary" aria-label="En appel"/> : <Ear className="size-4 shrink-0 self-center text-primary" aria-hidden/>}
+                        <span className="truncate">{name}</span>
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">n°{ticket.reference} · {ticket.source === "discord" ? "Discord" : "Site"}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                    {flag && <Chip icon={flag.icon} tone={flag.tone}>{flag.text}</Chip>}
+                    <Chip icon={Clock} title={`Ouverte à ${time(ticket.createdAt)}`}>
+                        <strong className="tabular-nums">{span(opened)}</strong>
+                    </Chip>
+                    {call !== null && (
+                        <Chip icon={PhoneCall} title="Durée de l'appel"
+                              tone={call >= 2 * LONG_CALL_MS ? "alert" : call >= LONG_CALL_MS ? "warn" : undefined}>
+                            <strong className="tabular-nums">{span(call)}</strong>
+                        </Chip>
+                    )}
+                    <ReassignButton ticket={ticket} refreshKey={refreshKey} onAssigned={onChanged}/>
+                    <Button asChild size="sm" variant="outline">
+                        <Link href={`/app/ticket/${ticket.channelId}`}><MessageSquareText aria-hidden/> Ouvrir</Link>
+                    </Button>
+                </div>
+            </div>
+
+            {/* The last message; the last few open below */}
+            {last ? (
+                <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+                        title={open ? "Replier les messages" : "Voir les derniers messages"}
+                        className="mt-1.5 flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-sm hover:bg-muted">
+                    <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden/>
+                    {open ? <span className="flex-1 text-muted-foreground">Derniers messages</span> : (
+                        <span className="min-w-0 flex-1 truncate">
+                            <span className={cn("font-medium", last.author === "person" ? "text-primary" : "text-foreground")}>
+                                {last.author === "person" ? "Personne" : last.author === "note" ? "Note" : last.name ?? "Bénévole"}
+                            </span>
+                            <span className="text-muted-foreground"> : </span>
+                            {last.content}
+                        </span>
+                    )}
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">il y a {span(since(last.at, now))}</span>
+                </button>
+            ) : <p className="mt-1.5 px-1 text-sm text-muted-foreground">Aucun message pour l&apos;instant</p>}
+            {open && <Messages messages={ticket.lastMessages} className="ml-3 mt-2"/>}
+        </li>
+    );
+}
+
+function Side({title, count, description, children}: { title: string; count?: number; description?: string; children: React.ReactNode }) {
+    return (
+        <Card className="gap-3 py-4">
+            <CardHeader className="px-4">
+                <CardTitle className="text-base">{title}{count !== undefined && <span className="text-muted-foreground"> ({count})</span>}</CardTitle>
+                {description && <CardDescription>{description}</CardDescription>}
+            </CardHeader>
+            <CardContent className="px-4">{children}</CardContent>
+        </Card>
+    );
 }
 
 export function LiveView({mayStats}: { mayStats: boolean }) {
     const {socket} = useSocket();
     const [presence, setPresence] = useState<PresenceState | null>(null);
-    const [tickets, setTickets] = useState<TicketRow[]>([]);
+    const [tickets, setTickets] = useState<BoardTicket[]>([]);
+    const {state: spectate, reload: reloadSpectate} = useSpectate();
     const [today, setToday] = useState<Today | null>(null);
     const [now, setNow] = useState(() => Date.now());
     const [calling, setCalling] = useState(false);
@@ -103,9 +380,8 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
 
     const load = useCallback(() => Promise.all([
         apiFetch("/v1/permanence/presence").then(setPresence, () => undefined),
-        apiFetch("/v1/tickets").then(res => {
-            if (res?.success) setTickets(res.tickets ?? []);
-        }, () => undefined),
+        // The active managers only: anyone else gets nothing (#333)
+        apiFetch("/v1/permanence/board").then(res => setTickets(res?.tickets ?? []), () => setTickets([])),
     ]), []);
 
     useEffect(() => {
@@ -114,14 +390,30 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
         // The permanence may start or end while the page is open
         const refresh = setInterval(() => void load(), 60_000);
         const onChange = () => void load();
+        // A message in an écoute updates its last messages, at most every few seconds
+        let pending: ReturnType<typeof setTimeout> | null = null;
+        const onMessage = () => {
+            if (pending) return;
+            pending = setTimeout(() => {
+                pending = null;
+                void load();
+            }, 3000);
+        };
         socket?.on("presenceUpdate", onChange);
         socket?.on("updateRequest", onChange);
+        socket?.on("permissionsUpdate", onChange);
+        socket?.on("ticketVoice", onChange);
+        socket?.on("message", onMessage);
         return () => {
             clearTimeout(first);
             clearInterval(tick);
             clearInterval(refresh);
+            if (pending) clearTimeout(pending);
             socket?.off("presenceUpdate", onChange);
             socket?.off("updateRequest", onChange);
+            socket?.off("permissionsUpdate", onChange);
+            socket?.off("ticketVoice", onChange);
+            socket?.off("message", onMessage);
         };
     }, [socket, load]);
 
@@ -133,7 +425,12 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     }, [mayStats]);
 
     if (!presence) {
-        return <div className="grid gap-4 md:grid-cols-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-24"/>)}</div>;
+        return (
+            <div className="space-y-4">
+                <Skeleton className="h-12"/>
+                <div className="grid gap-4 lg:grid-cols-3"><Skeleton className="h-64 lg:col-span-2"/><Skeleton className="h-64"/></div>
+            </div>
+        );
     }
 
     const {permanence, team} = presence;
@@ -148,13 +445,38 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
         );
     }
 
-    const waiting = tickets.filter(t => t.statusName === "waiting");
-    const waits = waiting.map(t => now - new Date(t.createdAt).getTime());
-    const longest = waits.length ? Math.max(...waits) : 0;
-    const average = waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : 0;
-    const inProgress = tickets.filter(t => t.statusName === "started").length;
+    if (!presence.me?.manager) {
+        const managers = presence.managers ?? [];
+        return (
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2"><ShieldCheck className="size-5" aria-hidden/> Réservé au référent de la permanence</CardTitle>
+                    <CardDescription>
+                        {managers.length
+                            ? `${managers.map(m => m.name).join(" et ")} ${managers.length > 1 ? "tiennent" : "tient"} la permanence. Vous y êtes comme écoutant·e.`
+                            : "Personne ne tient le rôle de référent : les nouvelles écoutes attendent."}
+                        {" "}Le suivi des écoutes est pour le référent actif ; présent·e à la permanence, vous pouvez prendre le rôle.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent><PermanencePresence/></CardContent>
+            </Card>
+        );
+    }
+
+    const waiting = tickets.filter(t => t.statusName === "waiting").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const started = tickets.filter(t => t.statusName === "started");
+    const closed = tickets.filter(t => t.statusName === "closed").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const longest = waiting.length ? since(waiting[0].createdAt, now) : 0;
     const available = team?.present.filter(p => p.status === "available") ?? [];
-    const listening = team?.present.filter(p => p.status === "in_ticket") ?? [];
+    const remaining = new Date(permanence.end).getTime() - now;
+    // The free volunteers' list changes who may take an écoute: re-asked when it changes
+    const refreshKey = available.map(p => p.id).join(",");
+
+    // Volunteers in an écoute, the ones needing a look first, then the longest open
+    const inProgress = started
+        .map(t => ({ticket: t, name: t.volunteer?.name ?? "Bénévole", level: severity(signal(t, now))}))
+        .sort((a, b) => b.level - a.level || a.ticket.createdAt.localeCompare(b.ticket.createdAt));
+    const needLook = inProgress.filter(x => x.level > 0).length;
 
     const calls = presence.reinforcement ?? null;
     const callReinforcement = async () => {
@@ -183,99 +505,120 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
             setCalling(false);
         }
     };
+    // Reinforcement is the first action when people wait and nobody is free
+    const shortHanded = waiting.length > 0 && available.length === 0;
 
     return (
         <div className="space-y-6">
             {confirmDialog}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
-                    {permanence.title} · {time(permanence.start)} – {time(permanence.end)}
-                </p>
-                <div className="flex flex-col items-end gap-1">
-                    <Button variant={available.length === 0 ? "default" : "outline"} onClick={() => void callReinforcement()} disabled={calling}>
-                        <Megaphone aria-hidden="true"/>
-                        {calling ? "Envoi…" : "Appeler du renfort"}
-                    </Button>
-                    {calls && (
-                        <span className="text-xs text-muted-foreground">
-                            {calls.count === 0
-                                ? "Aucun appel à renfort pendant cette permanence"
-                                : `Renfort appelé ${calls.count} fois pendant cette permanence${calls.lastAt ? ` (dernier à ${time(calls.lastAt)})` : ""}`}
-                        </span>
-                    )}
+
+            {/* The state of the permanence in one line, and its actions */}
+            <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium">
+                        {permanence.title} · {time(permanence.start)} – {time(permanence.end)}
+                        <span className="text-muted-foreground"> · {remaining > 0 ? `fin dans ${span(remaining)}` : "se termine"}</span>
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <SpectatePanel channelId={permanence.channelId} state={spectate} reload={reloadSpectate}/>
+                        <PermanencePresence/>
+                        <Button size="sm" variant={shortHanded ? "default" : "outline"} onClick={() => void callReinforcement()} disabled={calling}
+                                title={calls?.count ? `Renfort appelé ${calls.count} fois${calls.lastAt ? `, dernier à ${time(calls.lastAt)}` : ""}` : undefined}>
+                            <Megaphone aria-hidden/>
+                            {calling ? "Envoi…" : calls?.count ? `Renfort (${calls.count})` : "Appeler du renfort"}
+                        </Button>
+                    </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    <Stat value={String(waiting.length)} label="en attente" tone={waiting.length ? (longest >= LONG_WAIT_MS ? "alert" : "warn") : undefined}/>
+                    {waiting.length > 0 && <Stat value={span(longest)} label="attente la plus longue" tone={longest >= LONG_WAIT_MS ? "alert" : undefined}/>}
+                    <Stat value={String(available.length)} label={available.length > 1 ? "libres" : "libre"} tone={available.length ? "good" : waiting.length ? "alert" : undefined}/>
+                    <Stat value={String(started.length)} label="en écoute"/>
+                    {needLook > 0 && <Stat value={String(needLook)} label="à surveiller" tone="warn"/>}
+                    {closed.length > 0 && <Stat value={String(closed.length)} label={closed.length > 1 ? "transmissions à rédiger" : "transmission à rédiger"}/>}
                 </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <Figure value={String(waiting.length)} label="en attente" tone={waiting.length ? "alert" : undefined}/>
-                <Figure value={waits.length ? span(longest) : "—"} label="attente la plus longue" tone={longest > LONG_WAIT_MS ? "alert" : undefined}/>
-                <Figure value={String(available.length)} label={available.length > 1 ? "disponibles" : "disponible"} tone={available.length ? "good" : undefined}/>
-                <Figure value={String(inProgress)} label="écoutes en cours"/>
-            </div>
-            {waits.length > 1 && <p className="-mt-3 text-sm text-muted-foreground">Attente moyenne : {span(average)}</p>}
+            <div className="grid gap-6 xl:grid-cols-3">
+                <div className="space-y-6 xl:col-span-2">
+                    {/* 1. Waiting for a volunteer */}
+                    <section aria-labelledby="board-waiting" className="space-y-3">
+                        <h2 id="board-waiting" className="text-lg font-semibold">
+                            À attribuer {waiting.length > 0 && <Badge variant="destructive" className="ml-1 align-middle">{waiting.length}</Badge>}
+                        </h2>
+                        {waiting.length === 0
+                            ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Personne n&apos;attend : toutes les écoutes ont un·e bénévole.</p>
+                            : waiting.map(t => <WaitingTicket key={t.id} ticket={t} now={now} refreshKey={refreshKey} onChanged={() => void load()} confirm={confirm}/>)}
+                    </section>
 
-            <div className="grid gap-6 lg:grid-cols-2">
-                <div className="space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>En attente ({waiting.length})</CardTitle>
-                            {waiting.length > 0 && <CardDescription>Ouvrez une écoute pour l&apos;attribuer.</CardDescription>}
-                        </CardHeader>
-                        <CardContent className="space-y-1">
-                            {waiting.length === 0
-                                ? <p className="text-sm text-muted-foreground">Aucune écoute n&apos;attend.</p>
-                                : waiting.map((t, i) => (
-                                    <Person key={t.id} icon={Hourglass} className="text-destructive"
-                                            name={`Écoute n°${t.id} · ${t.source === "discord" ? "Discord" : "Site"}`}
-                                            detail={span(waits[i])}
-                                            href={t.channelId ? `/app/ticket/${t.channelId}` : undefined}/>
-                                ))}
-                        </CardContent>
-                    </Card>
-                    {today && (
-                        <Card>
-                            <CardHeader><CardTitle>Aujourd&apos;hui</CardTitle></CardHeader>
-                            <CardContent className="grid grid-cols-2 gap-4">
-                                <div><div className="text-2xl font-semibold tabular-nums">{today.volume}</div><div className="text-sm text-muted-foreground">écoutes</div></div>
-                                <div><div className="text-2xl font-semibold tabular-nums">{span(today.totalDuration * 1000)}</div><div className="text-sm text-muted-foreground">durée totale</div></div>
-                            </CardContent>
-                        </Card>
-                    )}
+                    {/* 2. The volunteers in an écoute */}
+                    <section aria-labelledby="board-listening" className="space-y-3">
+                        <h2 id="board-listening" className="text-lg font-semibold">En écoute <span className="text-muted-foreground">({started.length})</span></h2>
+                        {inProgress.length === 0
+                            ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Aucune écoute en cours.</p>
+                            : (
+                                <ul className="divide-y overflow-hidden rounded-lg border bg-card">
+                                    {inProgress.map(({ticket, name}) => (
+                                        <VolunteerRow key={ticket.id} name={name} ticket={ticket} now={now} refreshKey={refreshKey} onChanged={() => void load()}/>
+                                    ))}
+                                </ul>
+                            )}
+                    </section>
                 </div>
 
-                <div className="space-y-6">
-                    <Card>
-                        <CardHeader><CardTitle>Disponibles ({available.length})</CardTitle></CardHeader>
-                        <CardContent className="space-y-1">
-                            {available.length === 0
-                                ? <p className="text-sm text-muted-foreground">{team?.present.length ? "Toute l'équipe présente est en écoute." : "Personne n'a encore rejoint la permanence."}</p>
-                                : available.map(p => <Person key={p.id} icon={UserCheck} className="text-emerald-600 dark:text-emerald-400" name={p.name}/>)}
-                        </CardContent>
-                    </Card>
-                    {listening.length > 0 && (
-                        <Card>
-                            <CardHeader><CardTitle>En écoute ({listening.length})</CardTitle></CardHeader>
-                            <CardContent className="space-y-1">
-                                {listening.map(p => (
-                                    <Person key={p.id} icon={Ear} className="text-primary" name={p.name}
-                                            detail={p.ticket ? `n°${p.ticket.reference}` : undefined}
-                                            href={p.ticket ? `/app/ticket/${p.ticket.channelId}` : undefined}/>
+                {/* 3. Beside: the team, the transmissions, the day */}
+                <aside className="grid content-start gap-4 sm:grid-cols-2 xl:grid-cols-1">
+                    <Side title="Libres" count={available.length}>
+                        {available.length === 0
+                            ? <p className="text-sm text-muted-foreground">{team?.present.length ? "Toute l'équipe présente est en écoute." : "Personne n'a encore rejoint la permanence."}</p>
+                            : (
+                                <ul className="space-y-1">
+                                    {available.map(p => (
+                                        <li key={p.id} className="flex items-center gap-2 py-1 text-sm">
+                                            <UserCheck className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden/> {p.name}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                    </Side>
+
+                    {closed.length > 0 && (
+                        <Side title="Transmissions à rédiger" count={closed.length} description="Écoutes terminées, en attente de leur transmission.">
+                            <ul className="space-y-1">
+                                {closed.map(t => (
+                                    <li key={t.id}>
+                                        <Link href={`/app/ticket/${t.channelId}`} className="flex items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-accent">
+                                            <NotebookPen className="size-4 shrink-0 text-sky-700 dark:text-sky-400" aria-hidden/>
+                                            <span className="flex-1 truncate">{t.volunteer?.name ?? "Bénévole"}</span>
+                                            <span className="text-xs text-muted-foreground tabular-nums">n°{t.reference}</span>
+                                        </Link>
+                                    </li>
                                 ))}
-                            </CardContent>
-                        </Card>
+                            </ul>
+                        </Side>
                     )}
+
                     {team && team.expected.length > 0 && (
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>Attendus ({team.expected.length})</CardTitle>
-                                <CardDescription>Inscrits à la permanence, pas encore arrivés.</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-1">
-                                {team.expected.map(p => <Person key={p.id} icon={Clock} className="text-muted-foreground" name={p.name}/>)}
-                            </CardContent>
-                        </Card>
+                        <Side title="Attendus" count={team.expected.length} description="Inscrits, pas encore arrivés.">
+                            <ul className="space-y-1">
+                                {team.expected.map(p => (
+                                    <li key={p.id} className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
+                                        <Clock className="size-4" aria-hidden/> {p.name}
+                                    </li>
+                                ))}
+                            </ul>
+                        </Side>
                     )}
-                </div>
+
+                    {today && (
+                        <Side title="Aujourd'hui">
+                            <div className="grid grid-cols-2 gap-3">
+                                <div><div className="text-xl font-semibold tabular-nums">{today.volume}</div><div className="text-sm text-muted-foreground">écoutes</div></div>
+                                <div><div className="text-xl font-semibold tabular-nums">{span(today.totalDuration * 1000)}</div><div className="text-sm text-muted-foreground">durée totale</div></div>
+                            </div>
+                        </Side>
+                    )}
+                </aside>
             </div>
         </div>
     );

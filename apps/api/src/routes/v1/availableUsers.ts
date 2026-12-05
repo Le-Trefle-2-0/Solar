@@ -1,6 +1,7 @@
 import type {FastifyInstance} from 'fastify';
 import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
+import {isActiveManager} from '../../lib/activeManagers.js';
 import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {requesterIdVariants} from '../../lib/pseudonym.js';
 import {ELIGIBILITY_WINDOW_DAYS} from '../../lib/requester.js';
@@ -15,6 +16,8 @@ export type IneligibleUser = PublicUser & {until: string};
 export interface AvailableUsersDeps {
     authenticate: (req: any) => Promise<string | null | undefined>;
     getPermissions: (userId: string) => Promise<string[]>;
+    /** lib/activeManagers.ts */
+    isActiveManager?: (userId: string, permissions: string[]) => Promise<boolean>;
     findTicketByChannelId: (channelId: string) => Promise<{discordUserID: string} | null>;
     /** Users who are not banned, public fields only. */
     findUsers: () => Promise<PublicUser[]>;
@@ -76,7 +79,8 @@ export async function registerAvailableUsersRoutes(app: FastifyInstance, deps: A
     app.get('/v1/events/getAvailable', async (req, reply) => {
         const userId = await deps.authenticate(req);
         if (!userId) return reply.status(401).send('unauthorized');
-        if (!hasPermission(await deps.getPermissions(userId), 'tickets.attribute')) {
+        // The picker of the active managers, who assign écoutes (#334)
+        if (!(await (deps.isActiveManager ?? isActiveManager)(userId, await deps.getPermissions(userId)))) {
             return reply.status(403).send('forbidden');
         }
 

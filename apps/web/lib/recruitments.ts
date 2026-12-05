@@ -22,3 +22,17 @@ export const recruitmentSchema = z.object({
 
 export type RecruitmentField = z.infer<typeof fieldSchema>;
 export type RecruitmentValues = z.infer<typeof recruitmentSchema>;
+
+/** How many people wait for a closed recruitment to open: each gets one e-mail when it does (#327). */
+export function waitingLabel(count: number): string {
+    if (count <= 0) return "Personne n'attend l'ouverture";
+    return count === 1 ? "1 personne attend l'ouverture" : `${count} personnes attendent l'ouverture`;
+}
+
+/** The confirmation before opening a recruitment: who will be e-mailed, and that it is at once. */
+export function openingWarning(count: number): string {
+    if (count <= 0) return "Personne n'est inscrit pour être prévenu : aucun e-mail ne partira.";
+    return count === 1
+        ? "1 personne inscrite pour être prévenue recevra aussitôt un e-mail de rappel."
+        : `${count} personnes inscrites pour être prévenues recevront aussitôt un e-mail de rappel.`;
+}

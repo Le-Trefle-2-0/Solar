@@ -12,7 +12,7 @@ import {startBot} from './bot.js';
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-loadEnv({path: path.resolve(here, '../../../.env')});
+loadEnv({path: path.resolve(here, '../../../.env'), quiet: true});
 
 const CHECK_MS = 30_000;
 /** A start that failed with the same credentials (Discord refused them, network) is retried after this. */

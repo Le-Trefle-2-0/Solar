@@ -199,6 +199,19 @@ deploy reload-env > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "reload-env"; }
 grep -q "pm2 reload /^solar-/ --update-env" "$STUB_LOG" || ko "services not reloaded"
 ok "reload-env"
 
+# 9b. Services started another way (the site through npm, without New Relic's preload) are replaced too
+preload="$SOLAR_HOME/current/scripts/newrelic/preload.mjs"
+cat > "$STUB_DIR/pm2.json" <<EOF
+[{"name":"solar-web","pm2_env":{"pm_cwd":"$SOLAR_HOME/current/apps/web","pm_exec_path":"/usr/bin/npm","node_args":[]}},
+ {"name":"solar-api","pm2_env":{"pm_cwd":"$SOLAR_HOME/current/apps/api","pm_exec_path":"$SOLAR_HOME/current/apps/api/dist/index.js","node_args":["--import","$preload"]}}]
+EOF
+: > "$STUB_LOG"
+deploy rollback > /dev/null 2>&1 || ko "rollback with an older pm2 setup"
+grep -q "pm2 delete solar-web" "$STUB_LOG" || ko "site started through npm kept"
+! grep -q "pm2 delete solar-api" "$STUB_LOG" || ko "up-to-date service restarted from scratch"
+rm -f "$STUB_DIR/pm2.json"
+ok "pm2 services started another way replaced, the others kept"
+
 # 10. A failure reported once (the trap is not run again by the steps' subshells)
 commit_four=$(new_commit four)
 touch "$STUB_DIR/fail-build"

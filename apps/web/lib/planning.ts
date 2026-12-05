@@ -158,3 +158,79 @@ export const STAFFING_DOT: Record<Staffing['tone'], string> = {
     partial: 'bg-orange-500',
     empty: 'bg-red-600',
 };
+
+const PARIS ='Europe/Paris';
+const PARIS_WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** Wall-clock parts of `date` in Paris. */
+function parisParts(date: Date) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: PARIS, hourCycle: 'h23', weekday: 'short',
+        year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+    }).formatToParts(date);
+    const get = (type: string) => parts.find(p => p.type === type)!.value;
+    return {
+        year: Number(get('year')), month: Number(get('month')), day: Number(get('day')),
+        hour: Number(get('hour')), minute: Number(get('minute')), second: Number(get('second')),
+        weekday: get('weekday'),
+    };
+}
+
+/**
+ * When registering for a permanence stops being free: Monday 12:00, Paris time, of its week,
+ * whatever the server's time zone. Same rule as the API's registrationDeadline (planningRules.ts),
+ * for pages read on the server that have no API response to take it from (the home).
+ */
+export function parisRegistrationDeadline(eventStart: Date): Date {
+    const p = parisParts(eventStart);
+    const monday = new Date(Date.UTC(p.year, p.month - 1, p.day - PARIS_WEEKDAYS.indexOf(p.weekday), 12, 0));
+    const wanted = monday.getTime();
+    const offsetAt = (ts: number) => {
+        const q = parisParts(new Date(ts));
+        return Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute, q.second) - ts;
+    };
+    let ts = wanted - offsetAt(wanted);
+    ts = wanted - offsetAt(ts); // settles around daylight saving time changes
+    return new Date(ts);
+}
+
+/** Monday first, as the planning shows the week: getDay() of each, and its initial. */
+export const WEEKDAYS = [
+    {day: 1, short: 'L', name: 'lundi'},
+    {day: 2, short: 'M', name: 'mardi'},
+    {day: 3, short: 'M', name: 'mercredi'},
+    {day: 4, short: 'J', name: 'jeudi'},
+    {day: 5, short: 'V', name: 'vendredi'},
+    {day: 6, short: 'S', name: 'samedi'},
+    {day: 0, short: 'D', name: 'dimanche'},
+] as const;
+
+/**
+ * The days of a series (#328): from `first` to `until` (both "yyyy-MM-dd", inclusive), only on
+ * the weekdays chosen (getDay() numbers). A single permanence when `until` is null.
+ */
+export function seriesDays(first: string, until: string | null, weekdays: readonly number[]): string[] {
+    if (!first) return [];
+    if (until === null) return [first];
+    const days: string[] = [];
+    const chosen = new Set(weekdays);
+    // Noon: a change of time zone offset never moves a day
+    for (let d = new Date(`${first}T12:00`); format(d, 'yyyy-MM-dd') <= until; d = addDays(d, 1)) {
+        if (chosen.has(d.getDay())) days.push(format(d, 'yyyy-MM-dd'));
+    }
+    return days;
+}
+
+/** A period of whole days, "yyyy-MM-dd" both included, as the API takes it: [from 00:00, the day after `to` 00:00). */
+export function periodBounds(from: string, to: string): { from: Date; to: Date } | null {
+    if (!from || !to || to < from) return null;
+    return {from: new Date(`${from}T00:00`), to: addDays(new Date(`${to}T00:00`), 1)};
+}
+
+/** What deleting a period would do, in one sentence (#328). */
+export function periodSummary({count, volunteers}: { count: number; volunteers: number }): string {
+    if (count === 0) return "Aucune permanence sur cette période.";
+    const permanences = `${count} permanence${count > 1 ? 's' : ''} ${count > 1 ? 'seront supprimées' : 'sera supprimée'}`;
+    if (volunteers === 0) return `${permanences}. Aucun·e bénévole n'y est inscrit·e.`;
+    return `${permanences}. ${volunteers > 1 ? `${volunteers} bénévoles inscrit·e·s seront prévenu·e·s` : '1 bénévole inscrit·e sera prévenu·e'}.`;
+}

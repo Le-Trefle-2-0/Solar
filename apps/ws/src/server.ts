@@ -46,6 +46,12 @@ export interface WsDeps {
     trustedProxies?: string[];
     /** How often volunteer sockets are checked again against the API (ms). */
     sessionCheckMs?: number;
+    /**
+     * How long a volunteer whose last tab disconnected still counts as online (ms): a reconnection
+     * within it (a network blip, a server-side close) is not shown to the others as offline then
+     * online again (#332).
+     */
+    offlineGraceMs?: number;
     log?: Pick<Console, 'log' | 'warn' | 'error'>;
 }
 
@@ -119,6 +125,10 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
     });
 
     const data = (socket: Socket) => socket.data as SocketData;
+
+    /** Volunteers whose last tab just disconnected: still online until their grace ends (#332). */
+    const goingOffline = new Map<string, {user: WsUser; timer: ReturnType<typeof setTimeout>}>();
+    const offlineGraceMs = deps.offlineGraceMs ?? 8000;
 
     async function accessFor(socket: Socket, room: string, fresh = false) {
         const d = data(socket);
@@ -283,15 +293,30 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
             socket.join([VOLUNTEERS, userRoom(d.userId!)]);
             if (d.readAll) socket.join(READERS);
             // Online = connected to Solar, whatever the page: announced on the first tab only
-            void io.in(userRoom(d.userId!)).fetchSockets().then(tabs => {
-                const user = publicUser(socket);
-                if (tabs.length === 1 && user) io.to(VOLUNTEERS).emit('userOnline', {user});
-            });
+            // Back within the grace of a disconnection: never shown offline, so not announced again
+            const pending = goingOffline.get(d.userId!);
+            if (pending) {
+                clearTimeout(pending.timer);
+                goingOffline.delete(d.userId!);
+            } else {
+                void io.in(userRoom(d.userId!)).fetchSockets().then(tabs => {
+                    const user = publicUser(socket);
+                    if (tabs.length === 1 && user) io.to(VOLUNTEERS).emit('userOnline', {user});
+                });
+            }
             socket.on('disconnect', async () => {
                 const user = publicUser(socket);
                 if (!user) return;
-                // Offline once the last tab is closed
-                if ((await io.in(userRoom(user.id)).fetchSockets()).length === 0) io.to(VOLUNTEERS).emit('userOffline', {user});
+                // Offline once the last tab is closed, and stays closed for the grace
+                if ((await io.in(userRoom(user.id)).fetchSockets()).length > 0 || goingOffline.has(user.id)) return;
+                const timer = setTimeout(() => {
+                    goingOffline.delete(user.id);
+                    void io.in(userRoom(user.id)).fetchSockets().then(tabs => {
+                        if (tabs.length === 0) io.to(VOLUNTEERS).emit('userOffline', {user});
+                    });
+                }, offlineGraceMs);
+                timer.unref?.();
+                goingOffline.set(user.id, {user, timer});
             });
             // Channels the API listed for this user (write rights are checked on first send)
             for (const room of ((socket as any).__initialChannels as string[] ?? []).filter(isChannelId)) {
@@ -334,6 +359,10 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
             const users = sockets
                 .map(s => (s.data as SocketData).user)
                 .filter((u): u is WsUser => !!u && !seen.has(u.id) && !!seen.add(u.id));
+            // Reconnecting (in their grace): still online
+            for (const {user} of goingOffline.values()) {
+                if (!seen.has(user.id) && seen.add(user.id)) users.push(user);
+            }
             ack(users);
         });
 
@@ -471,7 +500,11 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
     // without any other event (#276)
     const sessionCheck = setInterval(() => void refreshAllVolunteers(), deps.sessionCheckMs ?? 2 * 60_000);
     sessionCheck.unref();
-    httpServer.on('close', () => clearInterval(sessionCheck));
+    httpServer.on('close', () => {
+        clearInterval(sessionCheck);
+        for (const {timer} of goingOffline.values()) clearTimeout(timer);
+        goingOffline.clear();
+    });
 
     // ---- HTTP: health, bot status, server-to-server broadcast ----
     const send = (res: ServerResponse, status: number, body: unknown) => {

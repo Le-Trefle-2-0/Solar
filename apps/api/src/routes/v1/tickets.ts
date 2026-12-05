@@ -5,7 +5,8 @@ import {authenticate} from '../../auth.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {verifyWidgetSession} from '../../lib/widgetSession.js';
 import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
-import {canAccessTicket} from '../../lib/channelAccess.js';
+import {canAccessTicket, OBSERVABLE_TICKET_STATUSES} from '../../lib/channelAccess.js';
+import {activeManagerIds, canBeManager, watchingTraineeIds} from '../../lib/activeManagers.js';
 import {publicTicket} from '../../lib/publicTicket.js';
 import {limitPerMinute} from '../../lib/rateLimit.js';
 import {archiveNote, canArchiveWithoutTransmission, closeTicket, broadcastStatusUpdate} from '../../lib/ticketClosing.js';
@@ -14,19 +15,22 @@ import {assignmentContext} from './presence.js';
 import {pushTicketAssigned} from '../../lib/push.js';
 import {unreadEcoutes} from '../../lib/unread.js';
 
-async function canReadTicketsAll(userId: string): Promise<boolean> {
-    const perms = await getUserPermissions(userId);
-    return hasPermission(perms, 'tickets.read_all');
-}
-
-
 export interface TicketsRouteDeps {
     authenticate: (req: any) => Promise<string | null | undefined>;
     getPermissions: (userId: string) => Promise<string[]>;
     findTicketByChannelId: (channelId: string) => Promise<{assignedUserId: string | null} | null>;
     findTicketById: (id: number) => Promise<{assignedUserId: string | null; channelId: string | null; statusName: string} | null>;
     updateTicket: (id: number, data: {categories?: string[]; feedback?: object}) => Promise<unknown>;
+    /** Active managers of the permanence (lib/activeManagers.ts) */
+    managerIds?: () => Promise<string[]>;
+    /** An ended écoute (waiting for its transmission, or archived), for the history */
+    findEndedTicket?: (channelId: string) => Promise<{id: number; createdAt: Date; updatedAt: Date; discordUserID: string; metadata?: unknown; [key: string]: unknown} | null>;
 }
+
+const findEndedTicket = (channelId: string) => prisma.ticket.findFirst({
+    where: {channelId, statusName: {in: ['closed', 'commented']}},
+    include: {user: {select: {id: true, name: true, displayUsername: true}}},
+});
 
 const defaultDeps: TicketsRouteDeps = {
     authenticate,
@@ -40,26 +44,35 @@ const defaultDeps: TicketsRouteDeps = {
 
 
 export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsRouteDeps = defaultDeps) {
-    // GET /v1/tickets – list tickets depending on auth
+    const managerIds = deps.managerIds ?? (() => activeManagerIds());
+    /** Acting on an écoute (#333): its volunteer or an active manager. */
+    const mayAct = async (perms: string[], assignedUserId: string | null | undefined, userId: string) =>
+        canAccessTicket(perms, assignedUserId, userId, await managerIds());
+
+    // GET /v1/tickets – the écoutes this member may see (#333): every open one for the active
+    // managers; otherwise their own, and, read-only, those a trainee observes
     app.get('/v1/tickets', async (req, reply) => {
         const userId = await authenticate(req);
         if (!userId) return reply.status(401).send('unauthorized');
 
-        const canReadAll = await canReadTicketsAll(userId);
-
-        if (!canReadAll) {
+        const perms = await getUserPermissions(userId);
+        if (!canAccessTicket(perms, null, userId, await managerIds())) {
+            const watching = hasPermission(perms, 'tickets.spectate') && (await watchingTraineeIds()).includes(userId);
             const [tickets, observed] = await Promise.all([
-                prisma.ticket.findMany({
+                hasPermission(perms, 'tickets.send_message') ? prisma.ticket.findMany({
                     where: {
                         assignedUserId: userId,
                         statusName: {in: ['started', 'closed']},
                     },
-                }),
-                // Écoutes observed, read-only, by a volunteer in training: only what the list shows
-                hasPermission(await getUserPermissions(userId), 'tickets.spectate')
+                }) : Promise.resolve([]),
+                // Écoutes observed, read-only, by a volunteer in training: only what the list shows.
+                // In watch mode, every open écoute of the permanence (#335)
+                hasPermission(perms, 'tickets.spectate')
                     ? prisma.ticket.findMany({
-                        where: {statusName: 'started', spectators: {some: {userId, status: 'approved'}}},
-                        select: {id: true, channelId: true, statusName: true, voice: true},
+                        where: watching
+                            ? {statusName: {in: OBSERVABLE_TICKET_STATUSES}, channelId: {not: null}}
+                            : {statusName: {in: OBSERVABLE_TICKET_STATUSES}, spectators: {some: {userId, status: 'approved'}}},
+                        select: {id: true, channelId: true, statusName: true, voice: true, createdAt: true},
                     })
                     : Promise.resolve([]),
             ]);
@@ -84,9 +97,9 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
         const userId = await authenticate(req);
         if (!userId) return reply.status(401).send('unauthorized');
 
-        const canReadAll = await canReadTicketsAll(userId);
-
-        if (!canReadAll) return reply.status(403).send('forbidden');
+        // The ended écoutes with their transmission: never their conversation, which stays with
+        // the people of the écoute (#333)
+        if (!hasPermission(await getUserPermissions(userId), 'management.ticket_history')) return reply.status(403).send('forbidden');
 
         const tickets = await prisma.ticket.findMany({
             where: {statusName: {in: ['closed', 'commented']}},
@@ -113,11 +126,29 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
         return reply.send({success: true, tickets: history});
     });
 
+    // GET /v1/tickets/history/:channelId – one ended écoute with its transmission, for the
+    // history: never its conversation, which stays with the people of the écoute (#333)
+    app.get('/v1/tickets/history/:channelId', async (req, reply) => {
+        const userId = await deps.authenticate(req);
+        if (!userId) return reply.status(401).send('unauthorized');
+        if (!hasPermission(await deps.getPermissions(userId), 'management.ticket_history')) return reply.status(403).send('forbidden');
+        const {channelId} = req.params as {channelId: string};
+        if (typeof channelId !== 'string' || channelId.length > 64) return reply.status(400).send({error: 'invalid_channel'});
+        const ticket = await (deps.findEndedTicket ?? findEndedTicket)(channelId);
+        if (!ticket) return reply.status(404).send({success: false, error: 'not_found'});
+        return reply.send({
+            success: true,
+            ticket: {...publicTicket(ticket), duration: Math.floor((ticket.updatedAt.getTime() - ticket.createdAt.getTime()) / 1000)},
+        });
+    });
+
     // POST /v1/tickets/assign
     app.post('/v1/tickets/assign', async (req, reply) => {
         const userId = await deps.authenticate(req);
         if (!userId) return reply.status(401).send('unauthorized');
-        if (!hasPermission(await deps.getPermissions(userId), 'tickets.attribute')) {
+        // Assigning is for the active managers of the permanence (#334)
+        const perms = await deps.getPermissions(userId);
+        if (!canBeManager(perms) || !(await managerIds()).includes(userId)) {
             return reply.status(403).send('forbidden');
         }
 
@@ -204,7 +235,7 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
                 console.warn(`[api] No active ticket found for identifier(s) provided`);
                 return reply.status(404).send({success: false, error: 'Ticket not found or already closed'});
             }
-            if (!canAccessTicket(perms, ticket.assignedUserId, userId)) {
+            if (!(await mayAct(perms, ticket.assignedUserId, userId))) {
                 return reply.status(403).send('forbidden');
             }
 
@@ -262,7 +293,7 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
             if (!ticket) return reply.status(400).send({success: false, error: 'No ticket found'});
             // Only the assigned volunteer (or someone who may read every ticket), and only once
             // the ticket waits for its transmission: notes of other tickets stay untouched (#242)
-            if (!canAccessTicket(await deps.getPermissions(userId), ticket.assignedUserId, userId)) {
+            if (!(await mayAct(await deps.getPermissions(userId), ticket.assignedUserId, userId))) {
                 return reply.status(403).send('forbidden');
             }
             if (ticket.statusName !== 'closed') {
@@ -297,7 +328,7 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
     // Website écoutes open through /v1/widget/session only, which follows the widget switch and the planning
 
     // POST /v1/tickets/findBy/channelID
-    // Requires tickets.read_all, except for the user the ticket is assigned to.
+    // For the volunteer of the écoute and the active managers (#333).
     // Lookup is by channelId only: sequential numeric IDs must never be accepted here.
     app.post('/v1/tickets/findBy/channelID', async (req, reply) => {
         const userId = await deps.authenticate(req);
@@ -310,7 +341,7 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
             const ticket = await deps.findTicketByChannelId(channelID);
 
             // Same answer for "missing" and "not yours", so existence is not disclosed.
-            if (!canAccessTicket(perms, ticket?.assignedUserId, userId)) {
+            if (!(await mayAct(perms, ticket?.assignedUserId, userId))) {
                 return reply.status(403).send('forbidden');
             }
 
@@ -339,7 +370,10 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
         try {
             const {ticketID, categories} = bodySchema.parse((req.body ?? {}) as any);
             const ticket = await deps.findTicketById(ticketID);
-            if (!canAccessTicket(await deps.getPermissions(userId), ticket?.assignedUserId, userId)) return reply.status(403).send('forbidden');
+            const perms = await deps.getPermissions(userId);
+            // The history sorts ended écoutes by category, without reading them (#333)
+            const fromHistory = !!ticket && ['closed', 'commented'].includes(ticket.statusName) && hasPermission(perms, 'management.ticket_history');
+            if (!fromHistory && !(await mayAct(perms, ticket?.assignedUserId, userId))) return reply.status(403).send('forbidden');
             if (!ticket) return reply.status(404).send({success: false, error: 'No ticket found'});
 
             await deps.updateTicket(ticketID, {categories});
@@ -383,7 +417,7 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
             if (!isVisitor) {
                 userId ??= await deps.authenticate(req);
                 if (!userId) return reply.status(401).send('unauthorized');
-                if (!canAccessTicket(await deps.getPermissions(userId), ticket?.assignedUserId, userId)) return reply.status(403).send('forbidden');
+                if (!(await mayAct(await deps.getPermissions(userId), ticket?.assignedUserId, userId))) return reply.status(403).send('forbidden');
             }
             if (!ticket) return reply.status(404).send({success: false, error: 'No ticket found'});
             // The form is offered once the écoute has ended (#266)

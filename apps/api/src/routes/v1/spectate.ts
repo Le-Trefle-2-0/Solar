@@ -1,5 +1,4 @@
 import type {FastifyInstance} from 'fastify';
-import {z} from 'zod';
 import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
 import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
@@ -9,35 +8,42 @@ import {presenceDefaultDeps} from './presence.js';
 import type {PlanningEvent} from '../../lib/presence.js';
 import {isOpenRequest, requestRefusal, ticketReference, type SpectateRow} from '../../lib/spectate.js';
 import {pushSpectateApproved, pushSpectateRequested} from '../../lib/push.js';
+import {activeManagerIds, canBeManager} from '../../lib/activeManagers.js';
+import {SYSTEM_AUTHOR, SYSTEM_MARKER} from '../../lib/systemMessage.js';
 
 /**
- * "Observer une écoute": volunteers in training ask from the permanence's channel; a manager
- * (tickets.attribute) approves by choosing an écoute in progress, or refuses. The trainee then
- * reads that écoute, read-only, until it ends or someone stops the observation.
+ * "Observer les écoutes" (#335): volunteers in training ask from the permanence's channel; the
+ * active manager of the permanence approves once, or refuses. The trainee then reads every open
+ * écoute of the permanence, read-only, until they stop, a manager stops it, or the permanence
+ * ends. The permanence's chat says who observes, never the écoutes themselves.
  */
 
 export type SpectateRequestRow = SpectateRow & {userName: string; createdAt: Date};
-export type OngoingTicket = {id: number; channelId: string | null; statusName: string; assignedUserId: string | null; volunteerName: string | null};
 
 export interface SpectateDeps {
     authenticate: (req: any) => Promise<string | null | undefined>;
     getPermissions: (userId: string) => Promise<string[]>;
     currentPermanence: (now: Date) => Promise<PlanningEvent | null>;
+    /** Active managers of the permanence (lib/activeManagers.ts) */
+    managerIds: () => Promise<string[]>;
     /** The user's requests still pending or approved, newest first. */
     requestsOfUser: (userId: string) => Promise<SpectateRequestRow[]>;
     /** Requests still pending or approved, of every trainee, oldest first. */
     liveRequests: () => Promise<SpectateRequestRow[]>;
     findRequest: (id: string) => Promise<SpectateRequestRow | null>;
     create: (eventId: string, userId: string) => Promise<void>;
-    update: (id: string, data: {status: string; ticketId?: number; decidedById?: string; decidedAt?: Date; endedAt?: Date}) => Promise<void>;
-    /** Écoutes in progress with a volunteer: those a trainee can observe. */
-    ongoingTickets: () => Promise<OngoingTicket[]>;
-    findTicket: (id: number) => Promise<OngoingTicket | null>;
+    update: (id: string, data: {status: string; decidedById?: string; decidedAt?: Date; endedAt?: Date}) => Promise<void>;
+    /** How many écoutes are open now (waiting or in progress): what a trainee would observe. */
+    openTicketCount: () => Promise<number>;
     userName: (userId: string) => Promise<string | null>;
-    saveInternalNote: (ticket: {id: number; channelId: string}, userId: string, content: string) => Promise<{id: number; createdAt: Date}>;
-    notify: (room: string | null, event: string, data: unknown, audience?: 'staff') => Promise<void>;
+    /**
+     * A notice from Solar in the permanence's chat, for every member: not a message of the
+     * manager (`byId`) whose action it reports.
+     */
+    postInPermanence: (channelId: string, byId: string, content: string) => Promise<void>;
+    notify: (room: string | null, event: string, data: unknown) => Promise<void>;
     /** Phones: the managers on duty for a request, the trainee once approved */
-    push?: {requested: (name: string) => void; approved: (userId: string, reference: string, channelId: string) => void};
+    push?: {requested: (name: string) => void; approved: (userId: string, permanenceChannelId: string) => void};
 }
 
 const requestSelect = {
@@ -52,21 +58,18 @@ const toRow = (r: any): SpectateRequestRow => ({
     ticket: r.ticket,
 });
 
-const toOngoing = (t: any): OngoingTicket => ({
-    id: t.id, channelId: t.channelId, statusName: t.statusName, assignedUserId: t.assignedUserId,
-    volunteerName: t.user ? t.user.displayUsername || t.user.name : null,
-});
-
-const ticketSelect = {
-    id: true, channelId: true, statusName: true, assignedUserId: true,
-    user: {select: {name: true, displayUsername: true}},
-} as const;
+/** Pseudos only: the chat of a permanence is for every member. */
+const pseudo = async (userId: string) => {
+    const user = await prisma.user.findUnique({where: {id: userId}, select: {name: true, displayUsername: true}});
+    return user ? user.displayUsername || user.name : null;
+};
 
 export const spectateDefaultDeps: SpectateDeps = {
     push: {requested: pushSpectateRequested, approved: pushSpectateApproved},
     authenticate,
     getPermissions: getUserPermissions,
     currentPermanence: presenceDefaultDeps.currentPermanence,
+    managerIds: () => activeManagerIds(),
     requestsOfUser: async (userId) => (await prisma.spectateRequest.findMany({
         where: {userId, status: {in: ['pending', 'approved']}},
         orderBy: {createdAt: 'desc'},
@@ -87,30 +90,27 @@ export const spectateDefaultDeps: SpectateDeps = {
     update: async (id, data) => {
         await prisma.spectateRequest.update({where: {id}, data});
     },
-    ongoingTickets: async () => (await prisma.ticket.findMany({
-        where: {statusName: 'started', assignedUserId: {not: null}, channelId: {not: null}},
-        orderBy: {id: 'asc'},
-        select: ticketSelect,
-    })).map(toOngoing),
-    findTicket: async (id) => {
-        const t = await prisma.ticket.findUnique({where: {id}, select: ticketSelect});
-        return t ? toOngoing(t) : null;
+    openTicketCount: () => prisma.ticket.count({where: {statusName: {in: ['waiting', 'started']}}}),
+    userName: pseudo,
+    postInPermanence: async (channelId, _byId, content) => {
+        const saved = await prisma.message.create({
+            data: {userId: null, externalAuthor: SYSTEM_MARKER, channelId, content: Buffer.from(content, 'utf8'), createdAt: new Date()},
+            select: {id: true, createdAt: true},
+        });
+        await broadcast(channelId, 'message', {
+            id: saved.id,
+            author: {...SYSTEM_AUTHOR},
+            system: true,
+            content,
+            timestamp: saved.createdAt.getTime(),
+            channel: {id: channelId},
+            reactions: [],
+            replyID: null,
+            edited: false,
+        });
     },
-    userName: async (userId) => {
-        const user = await prisma.user.findUnique({where: {id: userId}, select: {name: true, displayUsername: true}});
-        return user ? user.displayUsername || user.name : null;
-    },
-    saveInternalNote: (ticket, userId, content) => prisma.message.create({
-        data: {
-            userId, channelId: ticket.channelId, ticketId: ticket.id, internal: true,
-            content: Buffer.from(content, 'utf8'), createdAt: new Date(),
-        },
-        select: {id: true, createdAt: true},
-    }),
-    notify: (room, event, data, audience) => broadcast(room, event, data, audience ? {audience} : {}),
+    notify: (room, event, data) => broadcast(room, event, data),
 };
-
-const approveSchema = z.object({ticketId: z.number().int().positive()});
 
 export async function registerSpectateRoutes(app: FastifyInstance, deps: SpectateDeps = spectateDefaultDeps) {
     async function actor(req: any, reply: any) {
@@ -122,12 +122,12 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
         return {userId, permissions: await deps.getPermissions(userId)};
     }
 
-    /** Approved requests whose écoute ended are over: closed as they are met. */
-    async function settle(rows: SpectateRequestRow[]) {
+    /** Requests of an earlier permanence, or approved on an écoute now ended, are over: closed as they are met. */
+    async function settle(rows: SpectateRequestRow[], currentEventId: string | null) {
         const open: SpectateRequestRow[] = [];
         for (const r of rows) {
-            if (isOpenRequest(r)) open.push(r);
-            else if (r.status === 'approved') await deps.update(r.id, {status: 'ended', endedAt: new Date()});
+            if (isOpenRequest(r, currentEventId)) open.push(r);
+            else await deps.update(r.id, {status: 'ended', endedAt: new Date()});
         }
         return open;
     }
@@ -137,30 +137,24 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
         status: r.status,
         user: {id: r.userId, name: r.userName},
         createdAt: r.createdAt.toISOString(),
+        // Older approvals: one écoute; otherwise every open écoute of the permanence
         ticket: r.ticket?.channelId ? {channelId: r.ticket.channelId, reference: ticketReference(r.ticket.id)} : null,
     });
 
-    /** A team note in the écoute's transcript (never shown to the person listened to). */
-    async function note(ticket: {id: number; channelId: string | null}, authorId: string, text: string) {
-        if (!ticket.channelId) return;
-        const content = neutralizeHtml(text);
-        const saved = await deps.saveInternalNote({id: ticket.id, channelId: ticket.channelId}, authorId, content);
-        await deps.notify(ticket.channelId, 'message', {
-            id: saved.id,
-            author: {id: authorId, name: (await deps.userName(authorId)) ?? 'Solar', image: null, role: null},
-            content,
-            timestamp: saved.createdAt.getTime(),
-            channel: {id: ticket.channelId},
-            reactions: [],
-            replyID: null,
-            internal: true,
-        }, 'staff');
+    /** An active manager of the permanence, with a role that still lets them assign écoutes. */
+    const isManager = async (me: {userId: string; permissions: string[]}) =>
+        canBeManager(me.permissions) && (await deps.managerIds()).includes(me.userId);
+
+    /** In the permanence's chat (#335), so the volunteers listening are not disturbed. */
+    async function announce(permanence: PlanningEvent | null, authorId: string, text: string) {
+        if (!permanence) return;
+        await deps.postInPermanence(permanence.channelID, authorId, neutralizeHtml(text));
     }
 
-    async function changed(channelId?: string | null) {
+    async function changed(followed = false) {
         await deps.notify(null, 'spectateUpdate', {});
-        // Followed channels change: sockets and sidebars sync again
-        if (channelId) await deps.notify(null, 'updateRequest', {channelId});
+        // The trainee follows every open écoute, or no longer: sockets and sidebars sync again
+        if (followed) await deps.notify(null, 'permissionsUpdate', {});
     }
 
     app.get('/v1/permanence/spectate', async (req, reply) => {
@@ -168,25 +162,19 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
         if (!me) return;
         const permanence = await deps.currentPermanence(new Date());
         const canRequest = hasPermission(me.permissions, 'tickets.spectate');
-        const mine = canRequest ? (await settle(await deps.requestsOfUser(me.userId)))[0] ?? null : null;
+        const mine = canRequest ? (await settle(await deps.requestsOfUser(me.userId), permanence?.id ?? null))[0] ?? null : null;
         const body = {
             permanence: permanence ? {id: permanence.id, channelId: permanence.channelID} : null,
             me: {canRequest, request: mine ? describe(mine) : null},
             manage: null as unknown,
         };
-        if (!hasPermission(me.permissions, 'tickets.attribute')) return reply.send(body);
+        if (!(await isManager(me))) return reply.send(body);
 
-        const [requests, tickets] = await Promise.all([deps.liveRequests().then(settle), deps.ongoingTickets()]);
-        body.manage = {
-            requests: requests.map(describe),
-            tickets: tickets.filter(t => t.channelId).map(t => ({
-                id: t.id,
-                reference: ticketReference(t.id),
-                channelId: t.channelId,
-                volunteer: t.volunteerName,
-                observers: requests.filter(r => r.status === 'approved' && r.ticket?.id === t.id).length,
-            })),
-        };
+        const [requests, openTickets] = await Promise.all([
+            deps.liveRequests().then(rows => settle(rows, permanence?.id ?? null)),
+            deps.openTicketCount(),
+        ]);
+        body.manage = {requests: requests.map(describe), openTickets};
         return reply.send(body);
     });
 
@@ -195,7 +183,7 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
         const me = await actor(req, reply);
         if (!me) return;
         const permanence = await deps.currentPermanence(new Date());
-        const open = await settle(await deps.requestsOfUser(me.userId));
+        const open = await settle(await deps.requestsOfUser(me.userId), permanence?.id ?? null);
         const refusal = requestRefusal({
             permissions: me.permissions,
             permanenceChannelId: permanence?.channelID ?? null,
@@ -210,36 +198,33 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
         return reply.send({success: true});
     });
 
+    // Approved once: every open écoute of the permanence, read-only (#335)
     app.post('/v1/permanence/spectate/:id/approve', async (req, reply) => {
         const me = await actor(req, reply);
         if (!me) return;
-        if (!hasPermission(me.permissions, 'tickets.attribute')) return reply.status(403).send({error: 'forbidden'});
-        const parsed = approveSchema.safeParse(req.body ?? {});
-        if (!parsed.success) return reply.status(400).send({error: 'ticket_required'});
+        if (!(await isManager(me))) return reply.status(403).send({error: 'forbidden'});
+        const permanence = await deps.currentPermanence(new Date());
         const request = await deps.findRequest((req.params as {id: string}).id);
-        if (!request || request.status !== 'pending') return reply.status(409).send({error: 'not_pending'});
+        if (!request || request.status !== 'pending' || !isOpenRequest(request, permanence?.id ?? null)) {
+            return reply.status(409).send({error: 'not_pending'});
+        }
         // The trainee may have lost the permission since asking
         if (!hasPermission(await deps.getPermissions(request.userId), 'tickets.spectate')) {
             return reply.status(409).send({error: 'not_allowed'});
         }
-        const ticket = await deps.findTicket(parsed.data.ticketId);
-        if (!ticket || ticket.statusName !== 'started' || !ticket.assignedUserId || !ticket.channelId) {
-            return reply.status(409).send({error: 'ticket_not_ongoing'});
-        }
-        if (ticket.assignedUserId === request.userId) return reply.status(409).send({error: 'own_ticket'});
 
-        await deps.update(request.id, {status: 'approved', ticketId: ticket.id, decidedById: me.userId, decidedAt: new Date()});
-        const manager = (await deps.userName(me.userId)) ?? 'un responsable';
-        await changed(ticket.channelId);
-        await note(ticket, me.userId, `${request.userName} (bénévole en formation) observe cette écoute en lecture seule, avec l'accord de ${manager}.`);
-        deps.push?.approved(request.userId, ticketReference(ticket.id), ticket.channelId);
+        await deps.update(request.id, {status: 'approved', decidedById: me.userId, decidedAt: new Date()});
+        await changed(true);
+        const manager = (await deps.userName(me.userId)) ?? 'un·e référent·e';
+        await announce(permanence, me.userId, `${request.userName} (bénévole en formation) observe les écoutes de la permanence en lecture seule, avec l'accord de ${manager}.`);
+        if (permanence) deps.push?.approved(request.userId, permanence.channelID);
         return reply.send({success: true});
     });
 
     app.post('/v1/permanence/spectate/:id/refuse', async (req, reply) => {
         const me = await actor(req, reply);
         if (!me) return;
-        if (!hasPermission(me.permissions, 'tickets.attribute')) return reply.status(403).send({error: 'forbidden'});
+        if (!(await isManager(me))) return reply.status(403).send({error: 'forbidden'});
         const request = await deps.findRequest((req.params as {id: string}).id);
         if (!request || request.status !== 'pending') return reply.status(409).send({error: 'not_pending'});
         await deps.update(request.id, {status: 'refused', decidedById: me.userId, decidedAt: new Date()});
@@ -247,24 +232,24 @@ export async function registerSpectateRoutes(app: FastifyInstance, deps: Spectat
         return reply.send({success: true});
     });
 
-    // Cancelling a request, or stopping an observation: the trainee, or a manager
+    // Cancelling a request, or stopping an observation: the trainee, or an active manager
     app.post('/v1/permanence/spectate/:id/end', async (req, reply) => {
         const me = await actor(req, reply);
         if (!me) return;
         const request = await deps.findRequest((req.params as {id: string}).id);
-        const manager = hasPermission(me.permissions, 'tickets.attribute');
         // Same answer for "missing" and "not yours"
-        if (!request || (request.userId !== me.userId && !manager)) return reply.status(404).send({error: 'not_found'});
-        if (!isOpenRequest(request)) {
-            if (request.status === 'approved') await deps.update(request.id, {status: 'ended', endedAt: new Date()});
+        if (!request || (request.userId !== me.userId && !(await isManager(me)))) return reply.status(404).send({error: 'not_found'});
+        const permanence = await deps.currentPermanence(new Date());
+        if (!isOpenRequest(request, permanence?.id ?? null)) {
+            if (request.status === 'approved' || request.status === 'pending') await deps.update(request.id, {status: 'ended', endedAt: new Date()});
             return reply.status(409).send({error: 'not_open'});
         }
-        const observed = request.status === 'approved' ? request.ticket : null;
+        const observing = request.status === 'approved';
         await deps.update(request.id, {status: 'ended', endedAt: new Date()});
-        await changed(observed?.channelId);
-        if (observed) {
-            const by = request.userId === me.userId ? '' : `, arrêtée par ${(await deps.userName(me.userId)) ?? 'un responsable'}`;
-            await note(observed, me.userId, `${request.userName} n'observe plus cette écoute${by}.`);
+        await changed(observing);
+        if (observing) {
+            const by = request.userId === me.userId ? '' : ` (arrêté par ${(await deps.userName(me.userId)) ?? 'un·e référent·e'})`;
+            await announce(permanence, me.userId, `${request.userName} n'observe plus les écoutes de la permanence${by}.`);
         }
         return reply.send({success: true});
     });

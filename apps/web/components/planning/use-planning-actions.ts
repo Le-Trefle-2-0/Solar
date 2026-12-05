@@ -35,7 +35,7 @@ export function usePlanningActions(onChanged: () => void | Promise<void>) {
             slotId,
             () => post(`/v1/events/${eventId}/register`, {roleSlotId: slotId, ...(user ? {userId: user.id} : {})}),
             res => user ? `${user.name} est inscrit·e`
-                : res.registration?.status === 'pending' ? "Demande envoyée aux responsables" : "Vous êtes inscrit·e",
+                : res.registration?.status === 'pending' ? "Demande envoyée aux référents" : "Vous êtes inscrit·e",
         ),
         /** Myself (a request after the deadline), or someone else. */
         unregister: (eventId: string, slotId: string, user?: { id: string; name: string }) => run(
@@ -56,6 +56,17 @@ export function usePlanningActions(onChanged: () => void | Promise<void>) {
             () => post(`/v1/events/registrations/${registrationId}/withdrawal`, {decision}),
             decision === 'approve' ? "Désinscription acceptée"
                 : decision === 'refuse' ? "Demande refusée : la personne reste inscrite" : "Demande retirée",
+        ),
+        /** Cancelled without being deleted, its volunteers told (#329). */
+        cancelEvent: (eventId: string, reason: string) => run(
+            eventId,
+            () => post(`/v1/events/${eventId}/cancel`, {reason: reason.trim() || null}),
+            "Permanence annulée : ses bénévoles sont prévenu·e·s",
+        ),
+        restoreEvent: (eventId: string) => run(
+            eventId,
+            () => post(`/v1/events/${eventId}/restore`, {}),
+            "Permanence rétablie : ses bénévoles sont prévenu·e·s",
         ),
         deleteEvent: (eventId: string) => run(
             eventId,

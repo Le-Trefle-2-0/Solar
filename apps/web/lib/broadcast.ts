@@ -10,8 +10,6 @@ export async function broadcast(room: string | null, event: string, data: any, o
             return;
         }
 
-        console.log(`[web] Broadcasting event "${event}" to room "${room}"`);
-
         const response = await fetch(`${base}/broadcast`, {
             method: 'POST',
             headers: {
@@ -26,10 +24,9 @@ export async function broadcast(room: string | null, event: string, data: any, o
             }),
         });
 
+        // Only failures are logged: a broadcast goes out with every message, read, presence…
         if (!response.ok) {
             console.warn(`[web] Broadcast failed with status ${response.status}: ${await response.text()}`);
-        } else {
-            console.log(`[web] Broadcast of "${event}" successful`);
         }
     } catch (err) {
         console.warn('[web] Failed to broadcast:', err);

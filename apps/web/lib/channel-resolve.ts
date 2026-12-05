@@ -1,7 +1,8 @@
 import prisma from "@/lib/prisma";
-import {can, type Access} from "@/lib/userPermissions";
+import {type Access} from "@/lib/userPermissions";
 import {PUBLIC_CHANNEL_ID, VOLUNTEERS_CHANNEL_ID} from "@/lib/security/channelAccess";
 import {isDirectChannel} from "@/lib/direct-channel";
+import {mayReadTicket, ticketPeople} from "@/lib/security/ticketPeople";
 import type {ChannelRef} from "@/lib/channel-mentions";
 
 /**
@@ -24,9 +25,9 @@ const permanenceName = (start: Date) =>
  */
 export async function chatPermanenceId(now: Date): Promise<string | null> {
     const select = {channelID: true} as const;
-    const event = await prisma.event.findFirst({where: {start: {lte: now}, end: {gte: now}}, orderBy: {start: "asc"}, select})
-        ?? await prisma.event.findFirst({where: {end: {lte: now, gte: new Date(now.getTime() - CHAT_AFTER_END_MS)}}, orderBy: {end: "desc"}, select})
-        ?? await prisma.event.findFirst({where: {start: {gt: now}}, orderBy: {start: "asc"}, select});
+    const event = await prisma.event.findFirst({where: {start: {lte: now}, end: {gte: now}, cancelledAt: null}, orderBy: {start: "asc"}, select})
+        ?? await prisma.event.findFirst({where: {end: {lte: now, gte: new Date(now.getTime() - CHAT_AFTER_END_MS)}, cancelledAt: null}, orderBy: {end: "desc"}, select})
+        ?? await prisma.event.findFirst({where: {start: {gt: now}, cancelledAt: null}, orderBy: {start: "asc"}, select});
     return event?.channelID ?? null;
 }
 
@@ -49,6 +50,7 @@ export async function resolveChannels(access: Access, ids: string[]): Promise<Ch
         chatPermanenceId(now),
     ]);
     const ticketOf = new Map(tickets.map(t => [t.channelId!, t]));
+    const people = tickets.length ? await ticketPeople(now) : null;
     const eventOf = new Map(events.map(e => [e.channelID, e]));
     const directOf = new Map(directs.map(d => [d.channelId, d]));
     const others = await prisma.user.findMany({
@@ -68,9 +70,7 @@ export async function resolveChannels(access: Access, ids: string[]): Promise<Ch
         }
         const ticket = ticketOf.get(id);
         if (ticket) {
-            const allowed = can(access.permissions, "tickets.read_all")
-                || (ticket.assignedUserId === access.userId && can(access.permissions, "tickets.send_message"))
-                || (ticket.statusName === "started" && ticket.spectators.length > 0 && can(access.permissions, "tickets.spectate"));
+            const allowed = !!people && mayReadTicket(access, {...ticket, approvedSpectator: ticket.spectators.length > 0}, people);
             if (!allowed) return {id, locked: true};
             return {id, locked: false, name: `Écoute ${String(ticket.id).padStart(5, "0")}`, href: `/app/ticket/${id}`};
         }

@@ -16,6 +16,7 @@ export const userAdditionalFields = {
     firstName: {type: "string", required: false},
     lastName: {type: "string", required: false},
     birthDate: {type: "date", required: false},
+    phoneNumber: {type: "string", required: false},
     addressStreet: {type: "string", required: false},
     addressNumber: {type: "string", required: false},
     addressPostalCode: {type: "string", required: false},

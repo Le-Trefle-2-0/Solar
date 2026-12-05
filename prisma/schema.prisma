@@ -64,6 +64,8 @@ model User {
   addressPostalCode      String?             @db.Text
   addressStreet          String?             @db.Text
   birthDate              DateTime?
+  /// Given with the membership documents, to reach the volunteer
+  phoneNumber            String?             @db.VarChar(40)
   casierFileId           String?
   casierRejectReason     String?             @db.Text
   casierStatus           String?             @default("missing")
@@ -103,6 +105,7 @@ model User {
   channelReads           UserChannelRead[]
   vigilances             Vigilance[]
   permanencePresences    PermanencePresence[]
+  permanenceManagers     PermanenceManager[]
   spectateRequests       SpectateRequest[]
   notificationPreference NotificationPreference?
   pushDevices            PushDevice[]
@@ -367,6 +370,11 @@ model Event {
   description   String?
   start         DateTime
   end           DateTime
+  /// Cancelled without being deleted (#329): still shown on the planning, never opens, takes no
+  /// new registration. Null while it takes place; setting it back to null restores it.
+  cancelledAt   DateTime?
+  /// Why it was cancelled, shown to volunteers (optional)
+  cancelReason  String?             @db.Text
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
   userId        String
@@ -376,6 +384,7 @@ model Event {
   registrations EventRegistration[]
   roleSlots     RoleSlot[]
   presences     PermanencePresence[]
+  managers      PermanenceManager[]
   spectateRequests SpectateRequest[]
   liveActivities   LiveActivityToken[]
 
@@ -400,9 +409,29 @@ model PermanencePresence {
   @@map("permanence_presence")
 }
 
-/// A volunteer in training asking, from a permanence's channel, to observe an écoute. A manager
-/// approves it by choosing an ongoing écoute, read-only for the trainee until it ends, or refuses it.
-/// status: pending | approved | refused | ended (cancelled, stopped, or the écoute ended).
+/// The active manager of a permanence (#334): the one who runs it, usually one person, two while
+/// a new manager trains. Other managers present are listeners like the rest of the team. Only the
+/// active managers hold a manager's rights on the écoutes; once the permanence ended, its last
+/// active managers (until null) keep them on the écoutes still open, until the next permanence.
+model PermanenceManager {
+  id      String    @id @default(cuid())
+  eventId String
+  userId  String
+  since   DateTime  @default(now())
+  /// Handed over, stepped down, or left the permanence
+  until   DateTime?
+  event   Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, until])
+  @@index([userId])
+  @@map("permanence_manager")
+}
+
+/// A volunteer in training asking, from a permanence's channel, to observe the écoutes. The active
+/// manager approves it once: the trainee then reads, never writes, every open écoute of that
+/// permanence until they stop or it ends (#335); or refuses it. ticketId: older approvals, made
+/// for one écoute. status: pending | approved | refused | ended (cancelled, stopped, or over).
 model SpectateRequest {
   id          String    @id @default(cuid())
   eventId     String
@@ -473,6 +502,8 @@ model Ticket {
   observations   String?
   problematic    String?
   voice          Boolean      @default(false)
+  /// When the écoute last switched to a voice call: how long it has lasted (#336)
+  voiceStartedAt DateTime?
   metadata       Json?
   source         String       @default("discord")
   categories     Json?
@@ -820,4 +851,273 @@ model MembershipRecord {
 
   @@index([purgeAfter])
   @@map("membership_record")
+}
+
+/// An article of the shop (/boutique). HelloAsso only takes the payment: catalogue, stock and orders live here.
+model ShopProduct {
+  id          String               @id @default(cuid())
+  /// Address of its page: /boutique/<slug>
+  slug        String               @unique @db.VarChar(120)
+  name        String               @db.VarChar(200)
+  description String               @db.Text
+  /// Shown in the shop only when true
+  active      Boolean              @default(false)
+  order       Int                  @default(0)
+  variants    ShopProductVariant[]
+  images      ShopProductImage[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  @@map("shop_product")
+}
+
+/// What a buyer picks (size, colour…). A product without choice has one variant with an empty name.
+model ShopProductVariant {
+  id         String          @id @default(cuid())
+  productId  String
+  name       String          @default("") @db.VarChar(120)
+  /// Price in cents
+  priceCents Int
+  /// Units left; null: not counted
+  stock      Int?
+  order      Int             @default(0)
+  product    ShopProduct     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderItems ShopOrderItem[]
+
+  @@index([productId])
+  @@map("shop_product_variant")
+}
+
+/// A photo of a product, kept by the storage service; served to anyone by /api/boutique/images/<fileId>
+model ShopProductImage {
+  id        String      @id @default(cuid())
+  productId String
+  fileId    String      @unique
+  alt       String      @default("") @db.VarChar(200)
+  order     Int         @default(0)
+  product   ShopProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("shop_product_image")
+}
+
+enum ShopOrderStatus {
+  /// Sent to HelloAsso, not paid yet
+  PENDING
+  PAID
+  /// Posted, or ready to be collected
+  SHIPPED
+  COMPLETED
+  CANCELLED
+}
+
+enum ShopDelivery {
+  SHIPPING
+  PICKUP
+}
+
+model ShopOrder {
+  id                String          @id @default(cuid())
+  /// Short reference given to the buyer (e.g. B-7K3Q9X)
+  reference         String          @unique @db.VarChar(16)
+  /// Secret of the order's page, sent back by HelloAsso in the return address
+  accessToken       String          @db.VarChar(64)
+  status            ShopOrderStatus @default(PENDING)
+  email             String          @db.VarChar(255)
+  firstName         String          @db.VarChar(100)
+  lastName          String          @db.VarChar(100)
+  phone             String?         @db.VarChar(40)
+  delivery          ShopDelivery
+  addressLine1      String?         @db.VarChar(255)
+  addressLine2      String?         @db.VarChar(255)
+  postalCode        String?         @db.VarChar(20)
+  city              String?         @db.VarChar(120)
+  country           String?         @db.VarChar(80)
+  /// Left by the buyer
+  comment           String?         @db.Text
+  /// Kept by the shop team, never shown to the buyer
+  internalNote      String?         @db.Text
+  itemsCents        Int
+  shippingCents     Int
+  /// Taken off by a promotion code
+  discountCents     Int             @default(0)
+  /// A donation the buyer added to the purchase: paid with it, left out of the invoice
+  donationCents     Int             @default(0)
+  /// What HelloAsso charged: items + shipping - discount + donation
+  totalCents        Int
+  promoCodeId       String?
+  /// The code as typed, kept if the code is deleted later
+  promoCode         String?         @db.VarChar(40)
+  promo             ShopPromoCode?  @relation(fields: [promoCodeId], references: [id], onDelete: SetNull)
+  helloassoIntentId Int?            @unique
+  helloassoOrderId  Int?
+  paidAt            DateTime?
+  shippedAt         DateTime?
+  items             ShopOrderItem[]
+  donation          Donation?
+  invoices          Invoice[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([status, createdAt])
+  @@index([promoCodeId])
+  @@map("shop_order")
+}
+
+/// A line of an order, with the name and price as they were when it was placed
+model ShopOrderItem {
+  id             String              @id @default(cuid())
+  orderId        String
+  variantId      String?
+  productName    String              @db.VarChar(200)
+  variantName    String              @default("") @db.VarChar(120)
+  unitPriceCents Int
+  quantity       Int
+  order          ShopOrder           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variant        ShopProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([variantId])
+  @@map("shop_order_item")
+}
+
+enum ShopDiscountKind {
+  /// value: cents taken off
+  AMOUNT
+  /// value: percentage taken off (1 to 100)
+  PERCENT
+}
+
+/// A promotion code buyers type in their cart
+model ShopPromoCode {
+  id               String           @id @default(cuid())
+  /// Upper case, as compared
+  code             String           @unique @db.VarChar(40)
+  kind             ShopDiscountKind
+  value            Int
+  /// The discount applies to the postage too
+  includesShipping Boolean          @default(false)
+  /// Usable from / until (included); null: no limit
+  startsAt         DateTime?
+  endsAt           DateTime?
+  /// Paid orders it may be used for; null: no limit
+  maxUses          Int?
+  active           Boolean          @default(true)
+  orders           ShopOrder[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@map("shop_promo_code")
+}
+
+// ─── Donations, invoices and tax receipts ─────────────────────────────────────
+
+enum DonationStatus {
+  /// Sent to HelloAsso, not paid (yet)
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum DonationSource {
+  /// From the donation page
+  DIRECT
+  /// Added to a shop order
+  SHOP
+}
+
+/// A gift paid through HelloAsso: from the donation page, or added to a shop order
+model Donation {
+  id                String         @id @default(cuid())
+  amountCents       Int
+  /// Chosen as a monthly gift on the donation page
+  recurring         Boolean        @default(false)
+  source            DonationSource @default(DIRECT)
+  status            DonationStatus @default(PENDING)
+  shopOrderId       String?        @unique
+  shopOrder         ShopOrder?     @relation(fields: [shopOrderId], references: [id], onDelete: SetNull)
+  helloassoIntentId Int?           @unique
+  helloassoOrderId  Int?
+  /// The donor as HelloAsso knows them, filled once paid (their address is needed for a tax receipt)
+  email             String?        @db.VarChar(255)
+  firstName         String?        @db.VarChar(100)
+  lastName          String?        @db.VarChar(100)
+  address           String?        @db.VarChar(255)
+  postalCode        String?        @db.VarChar(20)
+  city              String?        @db.VarChar(120)
+  country           String?        @db.VarChar(80)
+  paidAt            DateTime?
+  receipts          TaxReceipt[]
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@index([status, createdAt])
+  @@map("donation")
+}
+
+/// A tax receipt (reçu fiscal), numbered without gaps per year. What it says is frozen at issue.
+model TaxReceipt {
+  id           String    @id @default(cuid())
+  /// "RF-2026-0001"
+  number       String    @unique @db.VarChar(40)
+  year         Int
+  sequence     Int
+  donationId   String?
+  donation     Donation? @relation(fields: [donationId], references: [id], onDelete: SetNull)
+  amountCents  Int
+  donorName    String    @db.VarChar(255)
+  /// Everything printed on it (association, donor, amount, legal mentions), as issued
+  content      Json
+  issuedAt     DateTime  @default(now())
+  emailedAt    DateTime?
+  /// Cancelled receipts keep their number; a new one is issued if needed
+  cancelledAt  DateTime?
+  cancelReason String?   @db.VarChar(255)
+
+  @@unique([year, sequence])
+  @@index([donationId])
+  @@index([issuedAt])
+  @@map("tax_receipt")
+}
+
+enum InvoiceKind {
+  INVOICE
+  /// Cancels an invoice (an order cancelled after payment)
+  CREDIT_NOTE
+}
+
+/// An invoice or credit note for a shop order, numbered without gaps per year. Frozen at issue,
+/// kept even if the order is deleted.
+model Invoice {
+  id          String      @id @default(cuid())
+  kind        InvoiceKind @default(INVOICE)
+  /// "F-2026-0001" or "AV-2026-0001"
+  number      String      @unique @db.VarChar(40)
+  year        Int
+  sequence    Int
+  shopOrderId String?
+  shopOrder   ShopOrder?  @relation(fields: [shopOrderId], references: [id], onDelete: SetNull)
+  /// The invoice a credit note cancels
+  creditsId   String?     @unique
+  credits     Invoice?    @relation("CreditNote", fields: [creditsId], references: [id], onDelete: Restrict)
+  creditNote  Invoice?    @relation("CreditNote")
+  totalCents  Int
+  buyerName   String      @db.VarChar(255)
+  /// Everything printed on it (seller, buyer, lines, mentions), as issued
+  content     Json
+  issuedAt    DateTime    @default(now())
+  emailedAt   DateTime?
+
+  @@unique([kind, year, sequence])
+  @@index([shopOrderId])
+  @@index([issuedAt])
+  @@map("invoice")
+}
+
+/// The next number of each numbered series ("invoice-2026", "receipt-2026"…)
+model DocumentCounter {
+  key  String @id @db.VarChar(40)
+  next Int    @default(1)
+
+  @@map("document_counter")
 }

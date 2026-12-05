@@ -4,6 +4,7 @@ import {format} from 'date-fns';
 import {EventInput} from './types.js';
 import {hasPermission} from './permissions.js';
 import {splitRoles} from './roleAssignment.js';
+import {notifyPlanningChange, registeredOn} from './planningNotices.js';
 import {
     canActOnOthers,
     planSlotChanges,
@@ -259,8 +260,9 @@ export async function registerUserToEvent(
     if (self && !hasPermission(actor.permissions, 'permanence.register')) {
         throw new Error("Vous n'avez pas la permission de vous inscrire au planning.");
     }
-    const event = await prisma.event.findUnique({where: {id: target.eventId}, select: {start: true}});
+    const event = await prisma.event.findUnique({where: {id: target.eventId}, select: {start: true, cancelledAt: true}});
     if (!event) throw new Error("Permanence introuvable.");
+    if (event.cancelledAt) throw new Error("Cette permanence est annulée : elle ne prend plus d'inscription.");
 
     const user = await findTarget(target.targetUserId);
     const slot = await resolveSlot(target, user.roles, true);
@@ -357,7 +359,7 @@ export async function answerWithdrawal(registrationId: string, decision: 'approv
         throw new Error("Permissions insuffisantes pour traiter les demandes de ce créneau.");
     } else if (decision === 'approve' && registration.userId === actor.id && !hasPermission(actor.permissions, 'admin.sudo')) {
         // Someone else must agree: that is what tells the team
-        throw new Error("Un·e autre responsable doit accepter votre désinscription.");
+        throw new Error("Un·e autre référent·e doit accepter votre désinscription.");
     }
     if (decision === 'approve') {
         await prisma.eventRegistration.delete({where: {id: registrationId}});
@@ -392,7 +394,8 @@ export async function findPlanningRequests(actor: PlanningActor, now = new Date(
     const rows = await prisma.eventRegistration.findMany({
         where: {
             OR: [{status: 'pending'}, {withdrawalRequestedAt: {not: null}}],
-            roleSlot: {event: {end: {gte: now}}},
+            // A cancelled permanence asks nothing of its managers (#329)
+            roleSlot: {event: {end: {gte: now}, cancelledAt: null}},
         },
         include: {
             user: {select: {id: true, name: true, image: true}},
@@ -442,6 +445,10 @@ export async function updateRegistrationStatus(registrationId: string, status: '
         throw new Error("Permissions insuffisantes pour traiter les demandes de ce créneau.");
     }
     if (registration.status !== 'pending') throw new Error("Cette inscription n'est plus en attente.");
+    if (status === 'confirmed'
+        && (await prisma.event.findUnique({where: {id: registration.roleSlot.eventId}, select: {cancelledAt: true}}))?.cancelledAt) {
+        throw new Error("Cette permanence est annulée : elle ne prend plus d'inscription.");
+    }
 
     if (status === 'rejected') {
         return prisma.eventRegistration.delete({where: {id: registrationId}});
@@ -477,4 +484,68 @@ export async function findSlotCandidates(eventId: string, roleSlotId: string, ac
     return users
         .filter(u => splitRoles(u.role).includes(slot.role) && !taken.has(u.id))
         .map(u => ({id: u.id, name: u.name}));
+}
+
+/** A reason given when cancelling: at most this long. */
+export const CANCEL_REASON_MAX = 500;
+
+/**
+ * Cancels a permanence without deleting it (#329): it stays on the planning, marked, keeps its
+ * registrations (for a restore) but takes no new one, never opens, and leaves the reminders and
+ * the permanences to fill. Its volunteers are told, with the reason when there is one.
+ */
+export async function cancelEvent(eventId: string, reason: string | null, now = new Date()) {
+    const event = await prisma.event.findUnique({where: {id: eventId}, select: {end: true, cancelledAt: true}});
+    if (!event) return null;
+    if (event.cancelledAt) throw new Error("Cette permanence est déjà annulée.");
+    if (event.end <= now) throw new Error("Cette permanence est terminée.");
+    const cancelReason = reason?.trim().slice(0, CANCEL_REASON_MAX) || null;
+    const updated = await prisma.event.update({where: {id: eventId}, data: {cancelledAt: now, cancelReason}});
+    notifyPlanningChange('cancelled', await registeredOn([eventId], now), cancelReason);
+    return updated;
+}
+
+/** Undoes a cancellation: the permanence takes place again, with the registrations it had. */
+export async function restoreEvent(eventId: string, now = new Date()) {
+    const event = await prisma.event.findUnique({where: {id: eventId}, select: {end: true, cancelledAt: true}});
+    if (!event) return null;
+    if (!event.cancelledAt) throw new Error("Cette permanence n'est pas annulée.");
+    if (event.end <= now) throw new Error("Cette permanence est terminée.");
+    const updated = await prisma.event.update({where: {id: eventId}, data: {cancelledAt: null, cancelReason: null}});
+    notifyPlanningChange('restored', await registeredOn([eventId], now));
+    return updated;
+}
+
+/** What deleting a period would remove (#328): its permanences, and how many volunteers are told. */
+export type PeriodPreview = {count: number; volunteers: number};
+
+/** The permanences starting in [from, to). */
+const inPeriod = (from: Date, to: Date) => ({start: {gte: from, lt: to}});
+
+export async function previewPeriod(from: Date, to: Date, now = new Date()): Promise<PeriodPreview> {
+    const ids = (await prisma.event.findMany({where: inPeriod(from, to), select: {id: true}})).map(e => e.id);
+    const registered = await registeredOn(ids, now);
+    return {count: ids.length, volunteers: new Set(registered.flatMap(e => e.userIds)).size};
+}
+
+/**
+ * Deletes the permanences starting in [from, to), only when there are still `expected` of them
+ * (what the manager confirmed), then tells their volunteers, one notice each. Null when the
+ * planning changed since the preview.
+ */
+export async function deletePeriod(from: Date, to: Date, expected: number, now = new Date()): Promise<{count: number} | null> {
+    const ids = (await prisma.event.findMany({where: inPeriod(from, to), select: {id: true}})).map(e => e.id);
+    if (ids.length !== expected) return null;
+    const registered = await registeredOn(ids, now);
+    const {count} = await prisma.event.deleteMany({where: {id: {in: ids}}});
+    notifyPlanningChange('deleted', registered);
+    return {count};
+}
+
+/** Deletes one permanence, telling its volunteers. False when there was none. */
+export async function deleteEvent(eventId: string, now = new Date()): Promise<boolean> {
+    const registered = await registeredOn([eventId], now);
+    const {count} = await prisma.event.deleteMany({where: {id: eventId}});
+    if (count) notifyPlanningChange('deleted', registered);
+    return count > 0;
 }

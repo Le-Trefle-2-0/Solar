@@ -57,7 +57,7 @@ function Figure({ value, label, tone }: { value: string; label: string; tone?: '
 export function Dashboard() {
   const router = useRouter();
   const { can } = useSession();
-  const { presence, waiting, others, mine, refresh } = useEcoutes();
+  const { presence, waiting, others, mine, refresh, manager } = useEcoutes();
   const now = useNow();
   const { width } = useWindowDimensions();
   const [refreshing, setRefreshing] = useState(false);
@@ -120,7 +120,7 @@ export function Dashboard() {
             ))}
           </View>
           {waits.length > 1 && <Text style={styles.note}>{`Attente moyenne : ${formatSpan(average / 1000)}`}</Text>}
-          {can('tickets.attribute') && (
+          {manager && (
             <View style={styles.reinforce}>
               <ReinforcementButton waiting={waiting.length} available={available.length} />
             </View>
@@ -131,7 +131,7 @@ export function Dashboard() {
       <View style={twoColumns ? styles.columns : undefined}>
         <View style={twoColumns ? styles.column : undefined}>
       {waiting.length > 0 && (
-        <Section title="En attente" footer={can('tickets.attribute') ? 'Touchez une écoute pour l’attribuer.' : undefined}>
+        <Section title="En attente" footer={manager ? 'Touchez une écoute pour l’attribuer.' : undefined}>
           {waiting.map((t, i) => (
             <Row
               key={t.id}
@@ -139,7 +139,7 @@ export function Dashboard() {
               subtitle={t.source === 'discord' ? 'Discord' : 'Site'}
               detail={formatSpan(waits[i] / 1000)}
               icon={{ ios: 'hourglass', android: 'hourglass_top', color: colors.danger }}
-              onPress={t.channelId && can('tickets.attribute') ? () => router.push({ pathname: '/attribuer/[channelId]', params: { channelId: t.channelId! } }) : undefined}
+              onPress={t.channelId && manager ? () => router.push({ pathname: '/attribuer/[channelId]', params: { channelId: t.channelId! } }) : undefined}
             />
           ))}
         </Section>

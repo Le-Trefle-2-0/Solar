@@ -17,7 +17,8 @@ const LEAVE_ERRORS: Record<string, string> = {
 
 /**
  * The permanence in progress: join it to receive écoutes ("Rejoindre la permanence"), or leave it.
- * Managers also see who is there.
+ * Everyone sees who runs it, its active manager (#334); a manager present takes the role when
+ * nobody holds it, or as a second one. The active managers also see who is there.
  */
 export function PresenceCard() {
   const { presence, waiting, refresh } = useEcoutes();
@@ -49,6 +50,20 @@ export function PresenceCard() {
     }
   };
 
+  const manage = async (action: 'take' | 'release') => {
+    setBusy(true);
+    try {
+      await api('/v1/permanence/managers', { method: 'POST', body: { action } });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      await refresh();
+    } catch {
+      Alert.alert(action === 'take' ? 'Impossible de prendre la main' : 'Impossible de quitter le rôle', 'Réessayez dans un instant.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const managers = presence.managers;
+
   const available = team?.present.filter(p => p.status === 'available').length ?? 0;
   const inTicket = team?.present.filter(p => p.status === 'in_ticket').length ?? 0;
 
@@ -57,6 +72,17 @@ export function PresenceCard() {
       <Text style={styles.eyebrow}>Permanence en cours</Text>
       <Text style={styles.title}>{permanence.title}</Text>
       <Text style={styles.text}>{formatRange(permanence.start, permanence.end)}</Text>
+      {managers && (
+        <Text style={managers.length ? styles.text : styles.warning}>
+          {managers.length
+            ? `Référent : ${managers.map(m => m.name).join(' et ')}`
+            : 'Aucun référent actif : les nouvelles écoutes attendent.'}
+        </Text>
+      )}
+      {me.canManage && me.present && !me.manager && (
+        <TextButton title={managers?.length ? 'Être aussi référent' : 'Prendre la main'} onPress={() => void manage('take')} />
+      )}
+      {me.manager && <TextButton title="Quitter le rôle de référent" onPress={() => void manage('release')} destructive />}
 
       {team && (
         <Text style={styles.text}>
@@ -116,6 +142,11 @@ const styles = StyleSheet.create({
   actions: {
     marginTop: 12,
     gap: 8,
+  },
+  warning: {
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.danger,
   },
   present: {
     fontSize: 15,

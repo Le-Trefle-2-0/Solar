@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http2 from 'node:http2';
 import tls from 'node:tls';
 import {prisma} from '../prisma.js';
+import {activeManagerIds, canBeManager} from './activeManagers.js';
 import {getUserPermissions, hasPermission} from './permissions.js';
 
 /**
@@ -205,8 +206,10 @@ export async function syncLiveActivities(now = new Date()) {
         const busy = new Set(started.map(t => t.assignedUserId!));
         const presentBy = new Map<string, string[]>();
         for (const p of presences) presentBy.set(p.eventId, [...(presentBy.get(p.eventId) ?? []), p.userId]);
+        // Kept up to date for the active managers of the permanence only (#334)
+        const active = await activeManagerIds(now);
         const managers = new Map<string, boolean>();
-        for (const id of new Set(rows.map(r => r.userId))) managers.set(id, hasPermission(await getUserPermissions(id), 'tickets.attribute'));
+        for (const id of new Set(rows.map(r => r.userId))) managers.set(id, active.includes(id) && canBeManager(await getUserPermissions(id)));
 
         for (const row of rows) {
             const present = presentBy.get(row.eventId) ?? [];

@@ -7,6 +7,8 @@ import {isSessionActive} from '../../lib/sessions.js';
 import {canReadChannel, canWriteChannel, describeChannel, findTicketAccess, isPermanenceChannel, PUBLIC_CHANNEL_ID, type TicketAccessRow} from '../../lib/channelAccess.js';
 import {isTicketWritable} from '../../lib/ticketWrites.js';
 import {isWidgetEnabled} from '../../lib/widgetSwitch.js';
+import {activeManagerIds, watchingTraineeIds} from '../../lib/activeManagers.js';
+import {isBotAccount} from '../../lib/accountStanding.js';
 
 /**
  * Service-to-service routes for the WebSocket service (Authorization: Bearer INTERNAL_API_SECRET).
@@ -23,8 +25,10 @@ export interface InternalWsDeps {
     isPermanenceChannel: (channelId: string) => Promise<boolean>;
     /** Channels of the tickets assigned to the user that are still in progress. */
     findAssignedChannelIds: (userId: string) => Promise<string[]>;
-    /** Channels of the écoutes in progress the user was allowed to observe. */
+    /** Channels of the open écoutes the user observes (watch mode, or older approvals). */
     findSpectatedChannelIds: (userId: string) => Promise<string[]>;
+    /** Active managers of the permanence (lib/activeManagers.ts). */
+    managerIds?: () => Promise<string[]>;
     /** Channels of the permanences running now or starting within a day. */
     findCurrentPermanenceChannelIds: () => Promise<string[]>;
     /**
@@ -66,16 +70,25 @@ const defaultDeps: InternalWsDeps = {
         return tickets.map(t => t.channelId!).filter(Boolean);
     },
     findSpectatedChannelIds: async (userId) => {
+        // Watch mode (#335): every open écoute of the permanence
+        if ((await watchingTraineeIds()).includes(userId)) {
+            const open = await prisma.ticket.findMany({
+                where: {statusName: {in: ['waiting', 'started']}, channelId: {not: null}},
+                select: {channelId: true},
+            });
+            return open.map(t => t.channelId!).filter(Boolean);
+        }
         const requests = await prisma.spectateRequest.findMany({
-            where: {userId, status: 'approved', ticket: {statusName: 'started', channelId: {not: null}}},
+            where: {userId, status: 'approved', ticket: {statusName: {in: ['waiting', 'started']}, channelId: {not: null}}},
             select: {ticket: {select: {channelId: true}}},
         });
         return requests.map(r => r.ticket?.channelId).filter((id): id is string => !!id);
     },
+    managerIds: () => activeManagerIds(),
     findCurrentPermanenceChannelIds: async () => {
         const now = Date.now();
         const events = await prisma.event.findMany({
-            where: {end: {gte: new Date(now - 2 * 3600_000)}, start: {lte: new Date(now + 24 * 3600_000)}},
+            where: {end: {gte: new Date(now - 2 * 3600_000)}, start: {lte: new Date(now + 24 * 3600_000)}, cancelledAt: null},
             select: {channelID: true},
         });
         return events.map(e => e.channelID);
@@ -92,7 +105,8 @@ export async function registerInternalRoutes(app: FastifyInstance, deps: Interna
     };
 
     // Who a volunteer socket is: identity built from the database (never from the client),
-    // whether it may read every ticket, and the channels it may follow from the start.
+    // whether it follows every écoute (an active manager, #333; the bot), and the channels it may
+    // follow from the start. Taking or handing over the role re-checks every socket.
     app.post('/v1/internal/ws/session', async (req, reply) => {
         if (!deps.isInternal(req)) return reply.status(401).send({error: 'unauthorized'});
         const userId = readUserId(req.body);
@@ -102,7 +116,8 @@ export async function registerInternalRoutes(app: FastifyInstance, deps: Interna
         const [user, actor, open] = await Promise.all([deps.findUser(userId), deps.getActor(userId), deps.isSessionActive(sid, userId)]);
         if (!user || !actor || user.banned || !open) return reply.status(404).send({error: 'not_found'});
 
-        const readAll = hasPermission(actor.permissions, 'tickets.read_all');
+        const readAll = (isBotAccount(userId) && hasPermission(actor.permissions, 'tickets.read_all'))
+            || (hasPermission(actor.permissions, 'tickets.attribute') && (await (deps.managerIds ?? activeManagerIds)()).includes(userId));
         // Open channels (shared channel, current permanences) for everyone, plus assigned tickets
         const channels = [
             PUBLIC_CHANNEL_ID,

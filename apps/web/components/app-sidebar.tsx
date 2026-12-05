@@ -9,6 +9,7 @@ import {
     History,
     Eye,
     Gauge,
+    HandHeart,
     Hourglass,
     House,
     type LucideIcon,
@@ -18,7 +19,7 @@ import {
     NotebookPen,
     Phone,
     Settings,
-    Shield,
+    ShoppingBag,
     ShieldUser,
     Users,
 } from "lucide-react"
@@ -49,6 +50,7 @@ import {UserButton} from "@/components/user-button";
 import {DirectMessagesNav} from "@/components/direct-messages-nav";
 import {chatPermanenceChannelAction} from "@/app/actions/permanence-chat";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
+import {SETTINGS_SECTIONS} from "@/lib/settings-sections";
 
 /**
  * Where an open écoute stands, from the viewer's side: waiting for a volunteer, assigned to
@@ -243,6 +245,18 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             permission: "recruitments.manage",
         },
         {
+            name: "Boutique",
+            url: "/app/boutique",
+            icon: ShoppingBag,
+            permission: "shop.manage",
+        },
+        {
+            name: "Dons et factures",
+            url: "/app/dons",
+            icon: HandHeart,
+            permission: "finance.manage",
+        },
+        {
             name: "Historique",
             url: "/app/admin/history",
             icon: History,
@@ -262,16 +276,11 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             permission: "management.view_stats",
         },
         {
-            name: "Rôles",
-            url: "/app/admin/roles",
-            icon: Shield,
-            permission: "roles.manage",
-        },
-        {
-            name: "Paramètres",
+            // Every shared setting (roles, shop, newsletter… included): open to whoever may change one
+            name: "Configuration",
             url: "/app/admin/settings",
             icon: Settings,
-            permission: "settings.manage",
+            anyPermission: SETTINGS_SECTIONS.map(section => section.permission),
         },
         {
             name: "Newsletter",
@@ -299,6 +308,8 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
 
         return baseData.filter(item => {
             const required = (item as any).permission as string | undefined;
+            const anyOf = (item as any).anyPermission as readonly string[] | undefined;
+            if (anyOf) return anyOf.some(can);
             return !required || can(required);
         }).map(item => {
             if (item.name === "Discussion BE libre") {
@@ -345,8 +356,11 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
     useEffect(() => {
         if (!socket) return;
         socket.on('updateRequest', loadTickets);
+        // Taking or handing over the manager's role, watch mode: the écoutes one sees change (#334, #335)
+        socket.on('permissionsUpdate', loadTickets);
         return () => {
             socket.off('updateRequest', loadTickets);
+            socket.off('permissionsUpdate', loadTickets);
         };
     }, [socket, loadTickets]);
 

@@ -101,9 +101,66 @@ FORCE=1 solar-deploy deploy      # reconstruire la même version (après un chan
 pm2 logs --lines 100             # les journaux des services
 ```
 
+### Les journaux
+
+pm2 garde un fichier par service dans `~/.pm2/logs` (`solar-api-out.log`, `solar-api-error.log`…), tournés par
+pm2-logrotate. L'API et le stockage écrivent une ligne JSON par requête ; les requêtes de routine (le bot et le
+serveur temps réel qui vérifient, les rafraîchissements du site, les `OPTIONS`, `/health`) n'y figurent que si
+elles échouent ou sont lentes (plus d'une seconde). Pour les lire :
+
+```bash
+pm2 logs solar-api --raw | node ~/solar/current/scripts/logs/view.mjs                 # en direct, lisible
+node ~/solar/current/scripts/logs/view.mjs --level warn ~/.pm2/logs/solar-api-out.log  # avertissements et erreurs
+```
+
+Pour tout voir, routine comprise : `LOG_LEVEL=debug` dans `~/solar/shared/.env`, puis `solar-deploy reload-env`.
+
+En local, `npm run dev:all` et `npm run start:all` lancent les services ensemble : à l'écran, une colonne par
+service ; dans `logs/dev/` (ou `logs/start/`), un fichier par service et `all.log`, la session précédente gardée
+en `.prev.log`. `-- --only api,web` n'en lance que certains, `-- --hide bot,ws` les lance sans les afficher.
+`npm run logs -- logs/dev/api.log` relit un fichier.
+
 La configuration se change dans `~/solar/shared/.env`, puis :
 
 - `solar-deploy reload-env` : copiée dans la version en service, services relancés (secrets, adresses internes…) ;
 - `FORCE=1 solar-deploy deploy` pour les `NEXT_PUBLIC_*`, que le site lit à la construction.
 
 Tests du script, sans serveur (Linux ou WSL, et dans chaque pull request) : `bash scripts/deploy/test-deploy.sh`.
+
+### New Relic
+
+Les services envoient à New Relic leurs temps de réponse, leur débit, leurs erreurs et la durée de leurs appels
+(base de données, Discord, Apple…) : des nombres et des noms de code, **jamais une donnée personnelle ou
+médicale**. Rien n'est envoyé tant que `NEW_RELIC_LICENSE_KEY` est vide.
+
+Mise en route, une fois :
+
+1. Un compte New Relic dans la **région européenne** (les données restent dans l'UE).
+2. **High Security Mode** activé sur le compte (Administration → paramètres du compte). Sans lui, New Relic
+   refuse la connexion des services : c'est voulu, l'agent ne démarre que dans ce mode.
+3. La clé de licence (« ingest – license », elle commence par `eu01x`) dans `~/solar/shared/.env` :
+   `NEW_RELIC_LICENSE_KEY=…`, puis `solar-deploy reload-env`. Les services apparaissent sous « Solar API »,
+   « Solar Site », « Solar WebSocket », « Solar Voice », « Solar Storage », « Solar Bot ».
+4. Pour l'agent d'infrastructure (CPU, mémoire, disque du serveur, MySQL), s'il est installé : **pas de transfert
+   des journaux** (`enable_process_metrics` oui, mais aucun bloc `logs`), ils contiennent des adresses IP et des
+   chemins ; pour MySQL, un utilisateur en lecture seule sur `performance_schema`, sans accès aux tables de Solar.
+
+Ce qui garantit que rien de personnel ne part (`scripts/newrelic/`) :
+
+- `newrelic.cjs` : aucun attribut (ni URL, ni en-tête, ni paramètre, ni valeur), aucun message d'erreur, aucune
+  trace de requête, aucune requête SQL, aucun journal, aucun événement personnalisé ; un appel sortant n'est nommé
+  que par son hôte (les jetons des webhooks Discord et des appareils Apple restent ici).
+- `preload.mjs`, chargé par pm2 avant chaque service : seuls `NEW_RELIC_LICENSE_KEY` et `NEW_RELIC_APP_NAME` sont
+  lus dans l'environnement (toute autre variable `NEW_RELIC_*` est ignorée), et l'agent ne démarre pas si un
+  seul réglage diffère de la liste de `guard.cjs`.
+- `guard.cjs`, devant la seule sortie de l'agent : chaque envoi revérifie les réglages, ne garde que les
+  métriques, les événements de transaction et les erreurs, en ôte tout texte qui n'est pas un nom de code, et
+  ignore ce que la réponse de New Relic voudrait rallumer.
+- La preuve : `npm run newrelic:leak-check` fait passer de fausses données personnelles et médicales par tous les
+  chemins (adresse, paramètres, en-têtes, corps, journaux, erreurs, appels sortants, API de New Relic), avec un
+  environnement et un « New Relic » qui tentent de tout rallumer, et vérifie qu'aucune n'est dans ce qui partirait
+  (`-- --show` affiche tout). Il tourne avec les tests des scripts, dans chaque pull request. Avec les réglages
+  par défaut de New Relic, il trouve les noms, la maladie, l'adresse e-mail et le jeton.
+
+Le code de Solar n'appelle pas l'API de New Relic (un test le vérifie) : un nom de transaction ou un attribut
+ajouté à la main pourrait contenir ce qu'on lui donne.

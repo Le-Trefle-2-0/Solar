@@ -97,3 +97,105 @@ test('answering a withdrawal: 401 signed out, 400 on an unknown decision', async
         method: 'POST', url: '/v1/events/registrations/r1/withdrawal', payload: {decision: 'maybe'},
     })).statusCode, 400);
 });
+
+/** Records what reached the planning changes, answering as told. */
+function planningApp(permissions: string[], answers: Partial<import('./events.js').PlanningChanges> = {}, authedAs: string | null = 'm1') {
+    const calls: Array<{op: string; args: unknown[]}> = [];
+    const record = <T>(op: string, value: T) => async (...args: unknown[]) => {
+        calls.push({op, args});
+        return value;
+    };
+    const app = Fastify();
+    void registerEventsRoutes(app, {
+        authenticate: async () => authedAs,
+        getActor: async (id) => ({id, roles: [], permissions}),
+        planning: {
+            cancel: answers.cancel ?? record('cancel', {id: 'e1', cancelledAt: new Date()}),
+            restore: answers.restore ?? record('restore', {id: 'e1', cancelledAt: null}),
+            deleteOne: answers.deleteOne ?? record('deleteOne', true),
+            previewPeriod: answers.previewPeriod ?? record('previewPeriod', {count: 4, volunteers: 3}),
+            deletePeriod: answers.deletePeriod ?? record('deletePeriod', {count: 4}),
+        },
+    });
+    return {app, calls};
+}
+
+const period = {from: '2026-12-21T00:00:00Z', to: '2027-01-04T00:00:00Z'};
+
+test('cancelling a permanence (#329): permanence.close, an optional reason of 500 characters at most', async () => {
+    const post = async (perms: string[], payload: object, authedAs: string | null = 'm1') => {
+        const {app, calls} = planningApp(perms, {}, authedAs);
+        const res = await app.inject({method: 'POST', url: '/v1/events/e1/cancel', payload});
+        return {status: res.statusCode, calls};
+    };
+    assert.equal((await post(['permanence.close'], {}, null)).status, 401);
+    assert.equal((await post(['permanence.open', 'permanence.register'], {})).status, 403);
+    assert.equal((await post(['permanence.close'], {reason: 'x'.repeat(501)})).status, 400);
+
+    const withReason = await post(['permanence.close'], {reason: 'Pas assez de bénévoles'});
+    assert.equal(withReason.status, 200);
+    assert.deepEqual(withReason.calls, [{op: 'cancel', args: ['e1', 'Pas assez de bénévoles']}]);
+    const without = await post(['permanence.close'], {});
+    assert.deepEqual(without.calls, [{op: 'cancel', args: ['e1', null]}]);
+});
+
+test('cancelling or restoring: 404 for an unknown permanence, 400 with the reason it cannot be done', async () => {
+    const missing = planningApp(['permanence.close'], {cancel: async () => null, restore: async () => null}).app;
+    assert.equal((await missing.inject({method: 'POST', url: '/v1/events/nope/cancel', payload: {}})).statusCode, 404);
+    assert.equal((await missing.inject({method: 'POST', url: '/v1/events/nope/restore'})).statusCode, 404);
+
+    const already = planningApp(['permanence.close'], {cancel: async () => { throw new Error('Cette permanence est déjà annulée.'); }}).app;
+    const res = await already.inject({method: 'POST', url: '/v1/events/e1/cancel', payload: {}});
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.json().message, 'Cette permanence est déjà annulée.');
+
+    const {app, calls} = planningApp(['admin.sudo']);
+    assert.equal((await app.inject({method: 'POST', url: '/v1/events/e1/restore'})).statusCode, 200);
+    assert.deepEqual(calls, [{op: 'restore', args: ['e1']}]);
+});
+
+test('deleting a period (#328): preview and delete need permanence.close', async () => {
+    const {app, calls} = planningApp(['permanence.open']);
+    assert.equal((await app.inject({method: 'GET', url: `/v1/events/period?from=${period.from}&to=${period.to}`})).statusCode, 403);
+    assert.equal((await app.inject({method: 'POST', url: '/v1/events/period/delete', payload: {...period, expected: 4}})).statusCode, 403);
+    assert.equal(calls.length, 0);
+});
+
+test('deleting a period: the preview says how many permanences and volunteers', async () => {
+    const {app, calls} = planningApp(['permanence.close']);
+    const res = await app.inject({method: 'GET', url: `/v1/events/period?from=${period.from}&to=${period.to}`});
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.json(), {success: true, count: 4, volunteers: 3});
+    assert.equal((calls[0].args[0] as Date).toISOString(), '2026-12-21T00:00:00.000Z');
+});
+
+test('deleting a period: 400 when it ends before it starts or spans more than a year', async () => {
+    const {app, calls} = planningApp(['permanence.close']);
+    const get = (from: string, to: string) => app.inject({method: 'GET', url: `/v1/events/period?from=${from}&to=${to}`});
+    assert.equal((await get(period.to, period.from)).statusCode, 400);
+    assert.equal((await get('2026-01-01T00:00:00Z', '2027-06-01T00:00:00Z')).statusCode, 400);
+    assert.equal((await get('nonsense', period.to)).statusCode, 400);
+    assert.equal(calls.length, 0);
+});
+
+test('deleting a period: only with the confirmed count, 409 when the planning changed since', async () => {
+    const {app, calls} = planningApp(['permanence.close']);
+    assert.equal((await app.inject({method: 'POST', url: '/v1/events/period/delete', payload: period})).statusCode, 400);
+    assert.equal((await app.inject({method: 'POST', url: '/v1/events/period/delete', payload: {...period, expected: 0}})).statusCode, 400);
+    const ok = await app.inject({method: 'POST', url: '/v1/events/period/delete', payload: {...period, expected: 4}});
+    assert.equal(ok.statusCode, 200);
+    assert.equal(ok.json().deleted, 4);
+    assert.equal(calls.at(-1)?.args[2], 4);
+
+    const changed = planningApp(['permanence.close'], {deletePeriod: async () => null}).app;
+    const res = await changed.inject({method: 'POST', url: '/v1/events/period/delete', payload: {...period, expected: 4}});
+    assert.equal(res.statusCode, 409);
+});
+
+test('deleting one permanence goes through the same notice to its volunteers', async () => {
+    const {app, calls} = planningApp(['permanence.close']);
+    assert.equal((await app.inject({method: 'DELETE', url: '/v1/events/e1'})).statusCode, 200);
+    assert.deepEqual(calls, [{op: 'deleteOne', args: ['e1']}]);
+    const missing = planningApp(['permanence.close'], {deleteOne: async () => false}).app;
+    assert.equal((await missing.inject({method: 'DELETE', url: '/v1/events/e1'})).statusCode, 404);
+});

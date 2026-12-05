@@ -5,7 +5,7 @@ import {execSync} from "child_process";
 import {version} from "./package.json";
 
 // Load .env from project root
-config({path: path.resolve(__dirname, "../../.env")});
+config({path: path.resolve(__dirname, "../../.env"), quiet: true});
 
 /** The commit the site is built from, for the settings' "À propos" (empty outside a git checkout). */
 function commit(): string {

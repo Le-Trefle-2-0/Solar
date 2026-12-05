@@ -10,7 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Load .env from project root
-config({path: path.resolve(__dirname, '../../../.env')});
+config({path: path.resolve(__dirname, '../../../.env'), quiet: true});
 
 // Fail closed: guest signatures, API calls and /broadcast depend on these
 const missingSecrets = ['WS_GUEST_SECRET', 'INTERNAL_API_SECRET', 'WS_BROADCAST_SECRET'].filter(name => !process.env[name]);

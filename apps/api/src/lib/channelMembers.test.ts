@@ -23,9 +23,12 @@ const users = [
 ];
 const ids = (channel: Parameters<typeof membersWhoCanRead>[1]) => membersWhoCanRead(users, channel, 'owner', roles).map(m => m.id);
 
-test('members of an écoute: its volunteer and those who may read every écoute', () => {
-    assert.deepEqual(ids({channelId: 'chan42', assignedUserId: 'vol', isPermanence: false}), ['vol', 'ref', 'owner']);
-    assert.deepEqual(ids({channelId: 'chan43', assignedUserId: null, isPermanence: false}), ['ref', 'owner']);
+test('members of an écoute (#333): its volunteer and the active managers, not the other managers nor the owner', () => {
+    assert.deepEqual(ids({channelId: 'chan42', assignedUserId: 'vol', isPermanence: false}), ['vol']);
+    assert.deepEqual(ids({channelId: 'chan42', assignedUserId: 'vol', isPermanence: false, managerIds: ['ref']}), ['vol', 'ref']);
+    assert.deepEqual(ids({channelId: 'chan43', assignedUserId: null, isPermanence: false, managerIds: ['ref']}), ['ref']);
+    // Observing needs the trainee's permission (tickets.spectate)
+    assert.deepEqual(ids({channelId: 'chan43', assignedUserId: null, isPermanence: false, spectatorIds: ['vol2']}), []);
 });
 
 test('members of open channels: every active account, never banned, blocked or bot accounts', () => {

@@ -26,6 +26,7 @@ import {splitRoles, staffing, STAFFING_DOT, TARGET_EXPLANATION, weekDeadline, we
 import {PermanenceCard, type PlanningViewer} from '@/components/planning/permanence-card';
 import {GapsPanel, MinePanel, RequestsPanel, upcomingGaps} from '@/components/planning/requests-panel';
 import {CreateEventDialog} from '@/components/planning/create-event-dialog';
+import {DeletePeriodDialog} from '@/components/planning/delete-period-dialog';
 import {usePlanningActions} from '@/components/planning/use-planning-actions';
 
 type View = 'week' | 'month';
@@ -63,7 +64,7 @@ function WeekStatus({weekStart, now, mine}: { weekStart: Date; now: number; mine
             <p>
                 {open
                     ? <>Inscriptions libres jusqu&apos;au <strong>{format(deadline, "EEEE d MMMM 'à' HH'h'mm", {locale: fr})}</strong>.</>
-                    : <>Inscriptions closes depuis lundi 12h : chaque inscription ou désinscription est une demande qu&apos;un·e responsable valide.</>}
+                    : <>Inscriptions closes depuis lundi 12h : chaque inscription ou désinscription est une demande qu&apos;un·e référent·e valide.</>}
                 {mine > 0 && <> Vous êtes inscrit·e à {mine} permanence{mine > 1 ? 's' : ''} cette semaine.</>}
             </p>
         </div>
@@ -179,10 +180,12 @@ export function PlanningView() {
         return map;
     }, [events]);
 
-    const gaps = useMemo(() => upcomingGaps(upcoming, now, manages ? null : viewer), [upcoming, now, manages, viewer]);
+    // A cancelled permanence needs nobody, and nobody goes to it (#329)
+    const takingPlace = useMemo(() => upcoming.filter(e => !e.cancelledAt), [upcoming]);
+    const gaps = useMemo(() => upcomingGaps(takingPlace, now, manages ? null : viewer), [takingPlace, now, manages, viewer]);
 
     const mineThisWeek = view === 'week'
-        ? (events ?? []).filter(e => e.roleSlots.some(s => s.registrations?.some(r => r.userId === viewer.id))).length
+        ? (events ?? []).filter(e => !e.cancelledAt && e.roleSlots.some(s => s.registrations?.some(r => r.userId === viewer.id))).length
         : 0;
     const today = new Date(now);
 
@@ -218,6 +221,9 @@ export function PlanningView() {
                                 <TabsTrigger value="month">Mois</TabsTrigger>
                             </TabsList>
                         </Tabs>
+                        {can('permanence.close') && (
+                            <DeletePeriodDialog defaultFrom={view === 'week' ? week.start : monthStart} onDeleted={() => void load()}/>
+                        )}
                         {canCreate && (
                             <CreateEventDialog defaultSlots={defaultSlots} roles={roles}
                                                defaultDate={view === 'week' ? week.start : monthStart}
@@ -302,18 +308,20 @@ export function PlanningView() {
                                             </button>
                                             <ul className="space-y-1">
                                                 {dayEvents.map(e => {
+                                                    const cancelled = !!e.cancelledAt;
                                                     const s = staffing(e);
                                                     const mine = e.roleSlots.some(sl => sl.registrations?.some(r => r.userId === viewer.id));
                                                     const waiting = e.roleSlots.reduce((n, sl) => n + (sl.pendingCount ?? 0) + (sl.withdrawalCount ?? 0), 0);
                                                     return (
                                                         <li key={e.id}>
                                                             <button type="button" onClick={() => openWeek(day)}
-                                                                    title={`${format(new Date(e.start), 'HH:mm')}–${format(new Date(e.end), 'HH:mm')} · ${s.label}`}
+                                                                    title={`${format(new Date(e.start), 'HH:mm')}–${format(new Date(e.end), 'HH:mm')} · ${cancelled ? 'annulée' : s.label}`}
                                                                     className={cn("flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] hover:bg-muted",
-                                                                        mine && "bg-main/15 font-medium")}>
-                                                                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STAFFING_DOT[s.tone])}/>
-                                                                <span className="tabular-nums">{format(new Date(e.start), "HH'h'mm")}</span>
-                                                                <span className="truncate text-muted-foreground">{mine ? 'Vous y êtes' : s.label}</span>
+                                                                        mine && !cancelled && "bg-main/15 font-medium", cancelled && "opacity-70")}>
+                                                                <span aria-hidden className={cn("size-2 shrink-0 rounded-full",
+                                                                    cancelled ? "border border-muted-foreground" : STAFFING_DOT[s.tone])}/>
+                                                                <span className={cn("tabular-nums", cancelled && "line-through")}>{format(new Date(e.start), "HH'h'mm")}</span>
+                                                                <span className="truncate text-muted-foreground">{cancelled ? 'Annulée' : mine ? 'Vous y êtes' : s.label}</span>
                                                                 {waiting > 0 && (
                                                                     <span className="ml-auto rounded-full bg-orange-500 px-1.5 text-[10px] font-semibold text-white"
                                                                           aria-label={`${waiting} demande${waiting > 1 ? 's' : ''}`}>{waiting}</span>
@@ -342,12 +350,12 @@ export function PlanningView() {
                                empty="Toutes les permanences des 3 prochaines semaines ont atteint leur objectif."/>
                 ) : (
                     <>
-                        <MinePanel events={upcoming} me={viewer.id} now={now} onOpenWeek={openWeek}/>
+                        <MinePanel events={takingPlace} me={viewer.id} now={now} onOpenWeek={openWeek}/>
                         <GapsPanel title="On a besoin de vous" items={gaps} now={now} onOpenWeek={openWeek}
                                    empty="Les permanences des 3 prochaines semaines ont atteint leur objectif dans vos rôles."/>
                     </>
                 )}
-                {manages && <MinePanel events={upcoming} me={viewer.id} now={now} onOpenWeek={openWeek}/>}
+                {manages && <MinePanel events={takingPlace} me={viewer.id} now={now} onOpenWeek={openWeek}/>}
                 {/* What the colours and numbers mean: a target, not a limit */}
                 <div className="space-y-1.5 px-1 text-xs text-muted-foreground 2xl:col-span-3">
                     <p className="flex flex-wrap items-center gap-x-3 gap-y-1">

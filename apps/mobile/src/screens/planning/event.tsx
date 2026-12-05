@@ -48,9 +48,9 @@ export function PermanenceDetail({ id }: { id: string }) {
       );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       if (res.registration?.status === 'pending') {
-        Alert.alert('Demande envoyée', 'Un·e responsable va valider votre inscription.');
+        Alert.alert('Demande envoyée', 'Un·e référent·e va valider votre inscription.');
       } else if (res.registration?.withdrawalRequested) {
-        Alert.alert('Demande envoyée', 'Vous restez inscrit·e jusqu’à ce qu’un·e responsable accepte votre retrait.');
+        Alert.alert('Demande envoyée', 'Vous restez inscrit·e jusqu’à ce qu’un·e référent·e accepte votre retrait.');
       }
       await load();
     } catch (e) {
@@ -93,7 +93,7 @@ export function PermanenceDetail({ id }: { id: string }) {
         {event.registrationDeadline && !over && (
           <Text style={styles.deadline}>
             {afterDeadline
-              ? "Inscriptions closes : s'inscrire ou se retirer devient une demande, qu'un·e responsable accepte."
+              ? "Inscriptions closes : s'inscrire ou se retirer devient une demande, qu'un·e référent·e accepte."
               : `Inscriptions libres jusqu'au ${formatShortDay(event.registrationDeadline)} à ${formatTime(event.registrationDeadline)}.`}
           </Text>
         )}
@@ -127,7 +127,7 @@ export function PermanenceDetail({ id }: { id: string }) {
             {!over && (mine ? (
               mine.withdrawalRequested ? (
                 <>
-                  <Text style={styles.pending}>Vous avez demandé à vous retirer : un·e responsable doit accepter.</Text>
+                  <Text style={styles.pending}>Vous avez demandé à vous retirer : un·e référent·e doit accepter.</Text>
                   <TextButton title="Rester inscrit·e" onPress={() => void stay(slot, mine.id)} />
                 </>
               ) : can('permanence.unregister') && (
@@ -137,7 +137,7 @@ export function PermanenceDetail({ id }: { id: string }) {
                     Alert.alert(
                       mine.status === 'pending' ? 'Retirer votre demande ?' : leaveIsRequest ? 'Demander à vous retirer ?' : 'Vous désinscrire ?',
                       mine.status !== 'pending' && leaveIsRequest
-                        ? `${slotTitle(slot)}\nLes inscriptions sont closes : vous restez inscrit·e jusqu’à ce qu’un·e responsable accepte.`
+                        ? `${slotTitle(slot)}\nLes inscriptions sont closes : vous restez inscrit·e jusqu’à ce qu’un·e référent·e accepte.`
                         : slotTitle(slot),
                       [
                         { text: 'Annuler', style: 'cancel' },

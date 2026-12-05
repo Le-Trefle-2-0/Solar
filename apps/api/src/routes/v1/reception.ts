@@ -26,7 +26,7 @@ const defaultDeps: ReceptionDeps = {
     authenticate,
     getPermissions: getUserPermissions,
     running: async (now) => runningPermanence(await prisma.event.findMany({
-        where: {start: {lte: now}, end: {gt: now}},
+        where: {start: {lte: now}, end: {gt: now}, cancelledAt: null},
         select: {id: true, title: true, start: true, end: true},
     }), now),
     pausedId: pausedPermanenceId,

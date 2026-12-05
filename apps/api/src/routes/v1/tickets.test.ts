@@ -13,7 +13,10 @@ const lookups: number[] = [];
 /** Status of ticket 1. */
 let ticketStatus = 'closed';
 
-async function build(perms: string[], authedAs: string | null, assignedUserId: string | null = null) {
+/** A manager's role: assigning, reading and writing in every écoute, when active (#334). */
+const MANAGER = ['tickets.attribute', 'tickets.read_all', 'tickets.send_message_all', 'tickets.send_message', 'tickets.close'];
+
+async function build(perms: string[], authedAs: string | null, assignedUserId: string | null = null, managerIds: string[] = []) {
     const app = Fastify();
     await app.register(cookie);
     await registerTicketsRoutes(app, {
@@ -28,6 +31,7 @@ async function build(perms: string[], authedAs: string | null, assignedUserId: s
             writes.push(id);
             return {id};
         },
+        managerIds: async () => managerIds,
     });
     return app;
 }
@@ -61,8 +65,16 @@ test('findBy: 403 without tickets.read_all, whether or not the ticket exists', a
     assert.equal(await find(app, 'missing'), 403);
 });
 
-test('findBy: 200 with tickets.read_all', async () => {
-    assert.equal(await find(await build(['tickets.read_all'], 'user1'), 'c'), 200);
+/** user1, active manager of the permanence */
+const activeManager = () => build(MANAGER, 'user1', null, ['user1']);
+
+test('findBy (#333): the active manager, never a role alone', async () => {
+    assert.equal(await find(await activeManager(), 'c'), 200);
+    for (const perms of [['tickets.read_all'], ['admin.sudo'], MANAGER]) {
+        assert.equal(await find(await build(perms, 'user1', 'vol'), 'c'), 403, perms.join());
+    }
+    // A manager registered as a listener, while another runs the permanence
+    assert.equal(await find(await build(MANAGER, 'user1', 'vol', ['ref']), 'c'), 403);
 });
 
 test('findBy: 200 for the assigned user who may still listen, 403 without tickets.send_message (#249)', async () => {
@@ -71,7 +83,7 @@ test('findBy: 200 for the assigned user who may still listen, 403 without ticket
 });
 
 test('findBy: numeric ID is not a fallback', async () => {
-    assert.equal(await find(await build(['tickets.read_all'], 'user1'), '1'), 404);
+    assert.equal(await find(await activeManager(), '1'), 404);
 });
 
 const edits = [
@@ -87,11 +99,12 @@ for (const [url, payload] of edits) {
         assert.deepEqual(writes, []);
     });
 
-    test(`${url}: allowed for the assigned user and tickets.read_all`, async () => {
+    test(`${url}: allowed for the assigned user and the active manager (#333)`, async () => {
         assert.equal(await post(await build(['tickets.send_message'], 'user1', 'user1'), url, payload), 200);
         // Still assigned, but the role no longer allows listening (#249)
         assert.equal(await post(await build([], 'user1', 'user1'), url, payload), 403);
-        assert.equal(await post(await build(['tickets.read_all'], 'user1'), url, payload), 200);
+        assert.equal(await post(await activeManager(), url, payload), 200);
+        assert.equal(await post(await build(['tickets.read_all', 'tickets.send_message_all'], 'user1', 'vol'), url, payload), 403);
     });
 }
 
@@ -123,10 +136,10 @@ test('submit-feedback: refused while the écoute is still open, nothing written'
     try {
         for (const status of ['waiting', 'started']) {
             ticketStatus = status;
-            assert.equal(await post(await build(['tickets.read_all'], 'user1'), '/v1/tickets/submit-feedback', edits[1][1]), 409);
+            assert.equal(await post(await activeManager(), '/v1/tickets/submit-feedback', edits[1][1]), 409);
         }
         ticketStatus = 'commented';
-        assert.equal(await post(await build(['tickets.read_all'], 'user1'), '/v1/tickets/submit-feedback', edits[1][1]), 200);
+        assert.equal(await post(await activeManager(), '/v1/tickets/submit-feedback', edits[1][1]), 200);
     } finally {
         ticketStatus = 'closed';
     }
@@ -135,7 +148,7 @@ test('submit-feedback: refused while the écoute is still open, nothing written'
 
 
 test('submit-feedback: only the form choices, and a tiny body (#243)', async () => {
-    const app = await build(['tickets.read_all'], 'user1');
+    const app = await activeManager();
     const send = (feedback: unknown) => app.inject({method: 'POST', url: '/v1/tickets/submit-feedback', payload: {ticketID: 1, feedback}});
     assert.equal((await send({age: '19-25', feeling: 'un peu', location: 'France', region: 'Bretagne'})).statusCode, 200);
     assert.equal((await send({age: 'x'.repeat(50)})).statusCode, 400);
@@ -144,4 +157,43 @@ test('submit-feedback: only the form choices, and a tiny body (#243)', async () 
     assert.equal((await send({region: 'x'.repeat(65)})).statusCode, 400);
     // ~50 MB payloads are cut off by the body limit before any parsing
     assert.equal((await send({region: 'x'.repeat(10_000)})).statusCode, 413);
+});
+
+test('assign (#334): the active managers only, not a manager who is a listener today', async () => {
+    const url = '/v1/tickets/assign';
+    // Malformed on purpose: past the permission check, refused before any lookup
+    const payload = {ticketID: 'x', assignmentID: 'someone'};
+    assert.equal(await post(await build(MANAGER, 'user1', null, ['ref']), url, payload), 403);
+    assert.equal(await post(await build(['admin.sudo'], 'user1', null, []), url, payload), 403);
+    assert.equal(await post(await activeManager(), url, payload), 400);
+});
+
+test('history (#333): an ended écoute with its transmission for the history, never its conversation', async () => {
+    const app = Fastify();
+    await registerTicketsRoutes(app, {
+        authenticate: async () => 'archivist',
+        getPermissions: async () => ['management.ticket_history'],
+        findTicketByChannelId: async () => null,
+        findTicketById: async () => ({assignedUserId: 'vol', channelId: 'c', statusName: 'commented'}),
+        updateTicket: async () => ({}),
+        managerIds: async () => [],
+        findEndedTicket: async (channelId) => channelId === 'c' ? {
+            id: 1, createdAt: new Date(0), updatedAt: new Date(600_000), discordUserID: 'hash', metadata: {x: 1},
+            problematic: 'p', observations: 'o', statusName: 'commented',
+        } : null,
+    });
+    const res = await app.inject('/v1/tickets/history/c');
+    assert.equal(res.statusCode, 200);
+    const {ticket} = res.json();
+    assert.equal(ticket.observations, 'o');
+    assert.equal(ticket.duration, 600);
+    assert.equal(ticket.discordUserID, undefined);
+    assert.equal((await app.inject('/v1/tickets/history/other')).statusCode, 404);
+    // Sorting it by category, without reading it
+    assert.equal(await post(app, '/v1/tickets/update-categories', {ticketID: 1, categories: ['x']}), 200);
+    // Its conversation and details stay closed (the messages route is the channel rule's)
+    assert.equal(await post(app, '/v1/tickets/findBy/channelID', {channelID: 'c'}), 403);
+
+    const volunteer = await build(['tickets.send_message'], 'user1', 'user1');
+    assert.equal((await volunteer.inject('/v1/tickets/history/c')).statusCode, 403);
 });

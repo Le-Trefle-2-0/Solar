@@ -4,6 +4,7 @@ import {authenticate} from '../../auth.js';
 import {getUserPermissions} from '../../lib/permissions.js';
 import {canReadChannel, describeChannel, findTicketAccess, isPermanenceChannel, type TicketAccessRow} from '../../lib/channelAccess.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
+import {isSystemMarker, SYSTEM_AUTHOR} from '../../lib/systemMessage.js';
 
 export interface MessagesRouteDeps {
     authenticate: (req: any) => Promise<string | null | undefined>;
@@ -75,9 +76,11 @@ export async function registerMessagesRoutes(app: FastifyInstance, deps: Message
 
             // Written on Discord by someone without a linked Solar account (volunteers' chat bridge)
             const external = !user ? (msg as any).externalAuthor as {name?: string; avatarUrl?: string | null; discordUserId?: string} | null : null;
+            // Written by Solar itself (a trainee observing…), a line of the chat rather than a message
+            const system = !user && isSystemMarker(external);
             out.push({
                 id: msg.id,
-                author: external?.name ? {
+                author: system ? {...SYSTEM_AUTHOR} : external?.name ? {
                     id: `discord:${external.discordUserId ?? ''}`,
                     image: external.avatarUrl ?? null,
                     name: external.name,
@@ -100,6 +103,7 @@ export async function registerMessagesRoutes(app: FastifyInstance, deps: Message
                 undelivered: !!(msg as any).relayFailed,
                 // Team note (identity revealed…): shown apart in the transcript
                 internal: !!(msg as any).internal,
+                system,
             });
         }
         return out.reverse();

@@ -41,7 +41,7 @@ export async function pausedPermanenceId(): Promise<string | null> {
 export async function getPermanenceStatus(now = new Date()): Promise<PermanenceStatus> {
     const [events, paused] = await Promise.all([
         prisma.event.findMany({
-            where: {end: {gt: now}},
+            where: {end: {gt: now}, cancelledAt: null},
             orderBy: {start: 'asc'},
             take: 20,
             select: {id: true, start: true, end: true},

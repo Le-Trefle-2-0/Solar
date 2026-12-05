@@ -6,7 +6,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Load .env from project root
-config({path: path.resolve(__dirname, '../../../.env')});
+config({path: path.resolve(__dirname, '../../../.env'), quiet: true});
 
 // Internal service: only the web app talks to it, so listen on loopback unless told otherwise
 export const STORAGE_HOST = process.env.STORAGE_HOST || '127.0.0.1';

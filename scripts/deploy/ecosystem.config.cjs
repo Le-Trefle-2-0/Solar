@@ -4,32 +4,43 @@
  * Every path goes through $SOLAR_HOME/current, the link to the release in service: a restart
  * (pm2 reload, done by solar-deploy) starts the new release, and switching the link back is a
  * rollback. The .env is the one in $SOLAR_HOME/shared, linked into each release.
+ *
+ * Each service starts through scripts/newrelic/preload.mjs: New Relic's agent, locked so that
+ * no personal or medical data leaves, when the .env has NEW_RELIC_LICENSE_KEY; nothing otherwise.
  */
 const path = require('node:path');
 
 const home = process.env.SOLAR_HOME || path.join(process.env.HOME || '/home/solar', 'solar');
 const current = path.join(home, 'current');
 const app = (name) => path.join(current, 'apps', name);
+const preload = path.join(current, 'scripts', 'newrelic', 'preload.mjs');
 
-const env = {NODE_ENV: 'production'};
 const common = {
-    env,
     // Starting again after a crash, but not in a loop: pm2 stops after 15 quick failures
     max_restarts: 15,
     min_uptime: '20s',
     restart_delay: 2000,
     // Logs in ~/.pm2/logs, rotated by pm2-logrotate (install.sh)
     time: true,
+    node_args: ['--import', preload],
 };
+// The name under which New Relic shows the service
+const service = (name, label, rest) => ({
+    name,
+    ...common,
+    env: {NODE_ENV: 'production', NEW_RELIC_APP_NAME: `Solar ${label}`},
+    ...rest,
+});
 
 module.exports = {
     apps: [
-        {name: 'solar-api', cwd: app('api'), script: 'dist/index.js', ...common},
-        {name: 'solar-ws', cwd: app('ws'), script: 'dist/index.js', ...common},
-        {name: 'solar-voice', cwd: app('voice'), script: 'dist/index.js', ...common},
-        {name: 'solar-storage', cwd: app('storage'), script: 'dist/index.js', ...common},
-        {name: 'solar-bot', cwd: app('bot'), script: 'dist/index.js', ...common},
-        // Next.js: `next start` from the web workspace (port 3000)
-        {name: 'solar-web', cwd: app('web'), script: 'npm', args: 'run start', ...common},
+        service('solar-api', 'API', {cwd: app('api'), script: 'dist/index.js'}),
+        service('solar-ws', 'WebSocket', {cwd: app('ws'), script: 'dist/index.js'}),
+        service('solar-voice', 'Voice', {cwd: app('voice'), script: 'dist/index.js'}),
+        service('solar-storage', 'Storage', {cwd: app('storage'), script: 'dist/index.js'}),
+        service('solar-bot', 'Bot', {cwd: app('bot'), script: 'dist/index.js'}),
+        // Next.js: `next start` from the web workspace (port 3000), by node itself and not through
+        // npm, so that the agent loads in the site and not in npm
+        service('solar-web', 'Site', {cwd: app('web'), script: path.join(current, 'node_modules', 'next', 'dist', 'bin', 'next'), args: 'start -p 3000'}),
     ],
 };

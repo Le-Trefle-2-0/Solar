@@ -67,22 +67,30 @@ switch_to() {
     mv -Tf "$SOLAR_HOME/.current.tmp" "$CURRENT"
 }
 
-# pm2 keeps the folder a service was started from: services started elsewhere (a first deploy
-# over an older install) are removed first, then everything starts or restarts from "current"
+# pm2 keeps the folder, the program and node's options a service was started with: services
+# started otherwise (a first deploy over an older install, the site once run through npm, before
+# New Relic's preload) are removed first, then everything starts or restarts from "current"
 restart_services() {
     local ecosystem="$CURRENT/scripts/deploy/ecosystem.config.cjs"
     local stale
     stale=$("$PM2" jlist 2>/dev/null | node -e '
+        const path = require("node:path");
         let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
             let list = []; try { list = JSON.parse(s); } catch {}
-            const current = process.argv[1];
+            const [current, ecosystem] = process.argv.slice(1);
+            const wanted = new Map(require(ecosystem).apps.map((a) => [a.name, a]));
             for (const p of list) {
-                const cwd = p.pm2_env?.pm_cwd || "";
-                if (p.name?.startsWith("solar-") && !cwd.startsWith(current + "/")) console.log(p.name);
+                if (!p.name?.startsWith("solar-")) continue;
+                const env = p.pm2_env || {};
+                const want = wanted.get(p.name);
+                const elsewhere = !(env.pm_cwd || "").startsWith(current + "/");
+                const otherProgram = want && path.basename(env.pm_exec_path || "") !== path.basename(want.script);
+                const otherOptions = want && JSON.stringify(env.node_args || []) !== JSON.stringify(want.node_args || []);
+                if (elsewhere || otherProgram || otherOptions) console.log(p.name);
             }
-        });' "$CURRENT" || true)
+        });' "$CURRENT" "$ecosystem" || true)
     for name in $stale; do
-        log "pm2 : $name tournait depuis un autre dossier, relancé depuis current"
+        log "pm2 : $name lancé autrement (dossier, programme ou options), relancé depuis current"
         "$PM2" delete "$name" > /dev/null || true
     done
     "$PM2" startOrReload "$ecosystem" --update-env

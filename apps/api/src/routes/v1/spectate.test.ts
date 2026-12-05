@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
-import {registerSpectateRoutes, type OngoingTicket, type SpectateDeps, type SpectateRequestRow} from './spectate.js';
+import {registerSpectateRoutes, type SpectateDeps, type SpectateRequestRow} from './spectate.js';
 import {isOpenRequest, requestRefusal} from '../../lib/spectate.js';
 import {canReadChannel, canWriteChannel} from '../../lib/channelAccess.js';
 
@@ -10,6 +10,7 @@ const PERMS: Record<string, string[]> = {
     trainee2: ['tickets.spectate'],
     vol: ['tickets.send_message'],
     ref: ['tickets.read_all', 'tickets.attribute', 'tickets.send_message_all'],
+    ref2: ['tickets.read_all', 'tickets.attribute', 'tickets.send_message_all'],
 };
 const permanence = {id: 'ev1', title: 'Permanence', start: new Date(0), end: new Date(8.64e15), channelID: 'perm1'};
 
@@ -23,13 +24,18 @@ test('asking: trainees only, from the channel of the permanence on now, one requ
     assert.equal(requestRefusal({...base, hasOpenRequest: true}), 'already_requested');
 });
 
-test('a request is open while pending, or approved on an écoute still in progress', () => {
+test('a request is open while pending or approved, during the permanence it was made in', () => {
     const ticket = (statusName: string) => ({id: 1, channelId: 'c', statusName});
-    assert.equal(isOpenRequest({status: 'pending', ticket: null}), true);
-    assert.equal(isOpenRequest({status: 'approved', ticket: ticket('started')}), true);
-    assert.equal(isOpenRequest({status: 'approved', ticket: ticket('closed')}), false);
-    assert.equal(isOpenRequest({status: 'refused', ticket: null}), false);
-    assert.equal(isOpenRequest({status: 'ended', ticket: ticket('started')}), false);
+    assert.equal(isOpenRequest({status: 'pending', ticket: null, eventId: 'ev1'}, 'ev1'), true);
+    assert.equal(isOpenRequest({status: 'approved', ticket: null, eventId: 'ev1'}, 'ev1'), true);
+    // The permanence ended (or another one runs): watch mode is over
+    assert.equal(isOpenRequest({status: 'approved', ticket: null, eventId: 'ev1'}, 'ev2'), false);
+    assert.equal(isOpenRequest({status: 'pending', ticket: null, eventId: 'ev1'}, null), false);
+    // Older approvals, for one écoute: while it is open
+    assert.equal(isOpenRequest({status: 'approved', ticket: ticket('started'), eventId: 'ev1'}, null), true);
+    assert.equal(isOpenRequest({status: 'approved', ticket: ticket('closed'), eventId: 'ev1'}, 'ev1'), false);
+    assert.equal(isOpenRequest({status: 'refused', ticket: null, eventId: 'ev1'}, 'ev1'), false);
+    assert.equal(isOpenRequest({status: 'ended', ticket: ticket('started'), eventId: 'ev1'}, 'ev1'), false);
 });
 
 test('observers read the écoute, never write in it, and only while their role allows it', () => {
@@ -38,23 +44,20 @@ test('observers read the écoute, never write in it, and only while their role a
     assert.equal(canWriteChannel({...channel, userId: 'trainee', permissions: PERMS.trainee}), false);
     // Approved, but the role lost the permission since
     assert.equal(canReadChannel({...channel, userId: 'trainee', permissions: []}), false);
-    // Another trainee, not approved on this écoute
+    // Another trainee, not in watch mode
     assert.equal(canReadChannel({...channel, userId: 'trainee2', permissions: PERMS.trainee2}), false);
 });
 
-function build(as: string, opts: {permanence?: typeof permanence | null; requests?: SpectateRequestRow[]; tickets?: OngoingTicket[]} = {}) {
+function build(as: string, opts: {permanence?: typeof permanence | null; requests?: SpectateRequestRow[]; managers?: string[]} = {}) {
     const requests: SpectateRequestRow[] = opts.requests ?? [];
-    const tickets: OngoingTicket[] = opts.tickets ?? [
-        {id: 42, channelId: 'chan42', statusName: 'started', assignedUserId: 'vol', volunteerName: 'VOL'},
-        {id: 43, channelId: 'chan43', statusName: 'closed', assignedUserId: 'vol', volunteerName: 'VOL'},
-    ];
-    const notes: {channelId: string; content: string}[] = [];
+    const posts: {channelId: string; content: string}[] = [];
     const notified: string[] = [];
     const live = () => requests.filter(r => r.status === 'pending' || r.status === 'approved');
     const deps: SpectateDeps = {
         authenticate: async () => as,
         getPermissions: async (id) => PERMS[id] ?? [],
         currentPermanence: async () => (opts.permanence === undefined ? permanence : opts.permanence),
+        managerIds: async () => opts.managers ?? ['ref'],
         requestsOfUser: async (userId) => live().filter(r => r.userId === userId),
         liveRequests: async () => live(),
         findRequest: async (id) => requests.find(r => r.id === id) ?? null,
@@ -62,25 +65,16 @@ function build(as: string, opts: {permanence?: typeof permanence | null; request
             id: `r${requests.length + 1}`, eventId, userId, status: 'pending', ticket: null, userName: userId.toUpperCase(), createdAt: new Date(),
         }),
         update: async (id, data) => {
-            const r = requests.find(x => x.id === id)!;
-            r.status = data.status;
-            if (data.ticketId) {
-                const t = tickets.find(x => x.id === data.ticketId)!;
-                r.ticket = {id: t.id, channelId: t.channelId, statusName: t.statusName};
-            }
+            requests.find(x => x.id === id)!.status = data.status;
         },
-        ongoingTickets: async () => tickets.filter(t => t.statusName === 'started'),
-        findTicket: async (id) => tickets.find(t => t.id === id) ?? null,
+        openTicketCount: async () => 3,
         userName: async (id) => id.toUpperCase(),
-        saveInternalNote: async (ticket, _u, content) => {
-            notes.push({channelId: ticket.channelId, content});
-            return {id: notes.length, createdAt: new Date()};
-        },
+        postInPermanence: async (channelId, _author, content) => void posts.push({channelId, content}),
         notify: async (_room, event) => void notified.push(event),
     };
     const app = Fastify();
     registerSpectateRoutes(app, deps);
-    return {app, requests, notes, notified};
+    return {app, requests, posts, notified};
 }
 
 const post = (app: ReturnType<typeof Fastify>, url: string, payload: unknown = {}) => app.inject({method: 'POST', url, payload: payload as any});
@@ -106,38 +100,39 @@ test('only trainees may ask, and only during a permanence', async () => {
 
 const pending = (): SpectateRequestRow => ({id: 'r1', eventId: 'ev1', userId: 'trainee', status: 'pending', ticket: null, userName: 'TRAINEE', createdAt: new Date()});
 
-test('a manager approves on an écoute in progress; it is written in the transcript', async () => {
-    const {app, requests, notes, notified} = build('ref', {requests: [pending()]});
+test('#335: the active manager approves once, for every open écoute; the permanence chat says so', async () => {
+    const {app, requests, posts, notified} = build('ref', {requests: [pending()]});
     const view = (await app.inject({method: 'GET', url: '/v1/permanence/spectate'})).json();
-    assert.deepEqual(view.manage.tickets.map((t: any) => t.reference), ['00042']);
     assert.equal(view.manage.requests[0].user.name, 'TRAINEE');
+    assert.equal(view.manage.openTickets, 3);
 
-    assert.equal((await post(app, '/v1/permanence/spectate/r1/approve', {ticketId: 43})).json().error, 'ticket_not_ongoing');
-    assert.equal((await post(app, '/v1/permanence/spectate/r1/approve', {})).statusCode, 400);
-    assert.equal((await post(app, '/v1/permanence/spectate/r1/approve', {ticketId: 42})).statusCode, 200);
+    // No écoute to choose any more
+    assert.equal((await post(app, '/v1/permanence/spectate/r1/approve')).statusCode, 200);
     assert.equal(requests[0].status, 'approved');
-    assert.equal(requests[0].ticket?.channelId, 'chan42');
-    assert.equal(notes[0].channelId, 'chan42');
-    assert.match(notes[0].content, /TRAINEE .* observe cette écoute en lecture seule, avec l'accord de REF/);
-    assert.ok(notified.includes('updateRequest'), 'the trainee\'s sockets and sidebar follow the écoute');
+    // In the permanence's chat, never in the écoutes
+    assert.deepEqual(posts.map(p => p.channelId), ['perm1']);
+    assert.match(posts[0].content, /TRAINEE .* observe les écoutes de la permanence en lecture seule, avec l'accord de REF/);
+    assert.ok(notified.includes('permissionsUpdate'), 'the trainee\'s sockets and sidebar follow every open écoute');
     // Already decided
     assert.equal((await post(app, '/v1/permanence/spectate/r1/refuse')).json().error, 'not_pending');
 });
 
-test('only managers decide', async () => {
-    for (const who of ['trainee', 'vol']) {
+test('#334: only the active managers decide, not a manager who is a listener today', async () => {
+    for (const who of ['trainee', 'vol', 'ref2']) {
         const {app, requests} = build(who, {requests: [pending()]});
-        assert.equal((await post(app, '/v1/permanence/spectate/r1/approve', {ticketId: 42})).statusCode, 403);
+        assert.equal((await post(app, '/v1/permanence/spectate/r1/approve')).statusCode, 403);
         assert.equal((await post(app, '/v1/permanence/spectate/r1/refuse')).statusCode, 403);
         assert.equal(requests[0].status, 'pending');
+        const view = (await app.inject({method: 'GET', url: '/v1/permanence/spectate'})).json();
+        assert.equal(view.manage, null);
     }
     const {app, requests} = build('ref', {requests: [pending()]});
     assert.equal((await post(app, '/v1/permanence/spectate/r1/refuse')).statusCode, 200);
     assert.equal(requests[0].status, 'refused');
 });
 
-test('the trainee or a manager stops an observation; others cannot; it ends with the écoute', async () => {
-    const approved = (): SpectateRequestRow => ({...pending(), status: 'approved', ticket: {id: 42, channelId: 'chan42', statusName: 'started'}});
+test('the trainee or the active manager stops watching; others cannot; it ends with the permanence', async () => {
+    const approved = (): SpectateRequestRow => ({...pending(), status: 'approved'});
 
     const other = build('trainee2', {requests: [approved()]});
     assert.equal((await post(other.app, '/v1/permanence/spectate/r1/end')).statusCode, 404);
@@ -145,15 +140,16 @@ test('the trainee or a manager stops an observation; others cannot; it ends with
     const self = build('trainee', {requests: [approved()]});
     assert.equal((await post(self.app, '/v1/permanence/spectate/r1/end')).statusCode, 200);
     assert.equal(self.requests[0].status, 'ended');
-    assert.match(self.notes[0].content, /^TRAINEE n'observe plus cette écoute\.$/);
+    assert.deepEqual(self.posts, [{channelId: 'perm1', content: "TRAINEE n'observe plus les écoutes de la permanence."}]);
 
     const byManager = build('ref', {requests: [approved()]});
     assert.equal((await post(byManager.app, '/v1/permanence/spectate/r1/end')).statusCode, 200);
-    assert.match(byManager.notes[0].content, /arrêtée par REF/);
+    assert.match(byManager.posts[0].content, /arrêté par REF/);
 
-    // The écoute closed: the observation is over, and a new request can be made
-    const finished = build('trainee', {requests: [{...approved(), ticket: {id: 42, channelId: 'chan42', statusName: 'closed'}}]});
+    // The permanence is over: so is watch mode, and a new request can be made in the next one
+    const next = {...permanence, id: 'ev2', channelID: 'perm2'};
+    const finished = build('trainee', {permanence: next, requests: [approved()]});
     assert.equal((await finished.app.inject({method: 'GET', url: '/v1/permanence/spectate'})).json().me.request, null);
     assert.equal(finished.requests[0].status, 'ended');
-    assert.equal((await post(finished.app, '/v1/permanence/spectate', {channelId: 'perm1'})).statusCode, 200);
+    assert.equal((await post(finished.app, '/v1/permanence/spectate', {channelId: 'perm2'})).statusCode, 200);
 });

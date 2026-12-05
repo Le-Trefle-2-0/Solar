@@ -3,7 +3,7 @@
     "name": "Solar",
     "slug": "solar",
     "owner": "le-trefle-2-0",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "solar",

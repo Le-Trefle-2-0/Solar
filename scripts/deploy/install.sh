@@ -327,6 +327,10 @@ DISCORD_CLIENT_SECRET=
 # APNS_KEY_PATH=$HOME_DIR/AuthKey_XXXXXXXXXX.p8
 # APNS_KEY_ID=
 # APNS_TEAM_ID=
+
+# Monitoring (scripts/deploy/README.md, « New Relic ») : la clé de licence d'un compte européen
+# en High Security Mode. Vide : pas de monitoring.
+NEW_RELIC_LICENSE_KEY=
 EOF
     info ".env écrit, avec des secrets neufs : $ENV_PATH"
 fi

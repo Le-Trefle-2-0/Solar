@@ -13,6 +13,7 @@ const sessions: Record<string, WsSession> = {
     reader: {user: {id: 'reader', username: 'Reader', image: null, role: 'Référent'}, readAll: true, channels: ['1']},
     other: {user: {id: 'other', username: 'Other', image: null, role: 'Bénévole Écoutant'}, readAll: false, channels: ['1']},
     solo: {user: {id: 'solo', username: 'Solo', image: null, role: 'Bénévole Écoutant'}, readAll: false, channels: ['1']},
+    blip: {user: {id: 'blip', username: 'Blip', image: null, role: 'Bénévole Écoutant'}, readAll: false, channels: ['1']},
 };
 const access = (userId: string, channelId: string) => {
     if (channelId === '1') return {read: true, write: true};
@@ -46,9 +47,10 @@ before(async () => {
         widgetEnabled: async () => widgetOn,
         secrets: SECRETS,
         log: quiet,
+        offlineGraceMs: 150,
     });
     await new Promise<void>(r => httpServer.listen(0, '127.0.0.1', r));
-    base = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
+    base =`http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
     close = () => new Promise(r => {
         io.close();
         httpServer.close(() => r());
@@ -280,6 +282,23 @@ test('ws: online means connected to Solar, on any page; announced on the first t
     const bot = await client({token: 'bot-key'});
     assert.ok(!(await ack<{id: string}[]>(reader, 'getOnlineUsers', {})).some(u => u.id === 'bot-user'));
     assert.deepEqual(await ack(bot, 'getOnlineUsers', {}), []);
+});
+
+test('ws: a volunteer back within the grace of a disconnection is never shown offline (#332)', async () => {
+    const reader = await client({jwt: 'jwt-reader'});
+    const online = collect(reader, 'userOnline', 500);
+    const offline = collect(reader, 'userOffline', 500);
+    const tab = await client({jwt: 'jwt-blip'});
+    await new Promise(r => setTimeout(r, 30));
+    tab.disconnect();
+    await new Promise(r => setTimeout(r, 30));
+    // Still listed while reconnecting
+    assert.ok((await ack<{id: string}[]>(reader, 'getOnlineUsers', {})).some(u => u.id === 'blip'));
+    const back = await client({jwt: 'jwt-blip'});
+    assert.equal((await offline).filter(e => e.user.id === 'blip').length, 0);
+    // Announced once, when first connected; not again on coming back
+    assert.equal((await online).filter(e => e.user.id === 'blip').length, 1);
+    back.disconnect();
 });
 
 test('ws: team notes reach the volunteers of the room, never the visitor nor the bot', async () => {

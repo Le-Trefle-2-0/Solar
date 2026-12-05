@@ -12,6 +12,8 @@ export const statement = {
     roles: ['manage'],
     settings: ['manage'],
     recruitments: ['manage'],
+    shop: ['manage'],
+    finance: ['manage'],
     admin: ['sudo']
 } as const;
 
@@ -81,7 +83,7 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
     'tickets.spectate': {
         id: 'tickets.spectate',
         label: 'Observer des écoutes',
-        description: "Pour les bénévoles en formation : permet de demander, depuis le salon de la permanence, à suivre en lecture seule une écoute en cours ; un responsable valide la demande",
+        description: "Pour les bénévoles en formation : permet de demander, depuis le salon de la permanence, à suivre en lecture seule une écoute en cours ; un référent valide la demande",
         category: 'Écoutes'
     },
 
@@ -175,6 +177,12 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
         description: 'Configuration des messages automatiques et d\'accueil',
         category: 'Communication'
     },
+    'messages.purge_channel': {
+        id: 'messages.purge_channel',
+        label: 'Vider un salon de discussion',
+        description: "Supprimer d'un coup tous les messages d'un salon ouvert à tous (chat bénévoles, salon d'une permanence). Jamais une écoute ni un message privé.",
+        category: 'Communication'
+    },
     'newsletters.manage': {
         id: 'newsletters.manage',
         label: 'Gérer les newsletters',
@@ -199,6 +207,18 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
         id: 'recruitments.manage',
         label: 'Gérer les recrutements',
         description: 'Consulter et traiter les candidatures',
+        category: 'Administration'
+    },
+    'shop.manage': {
+        id: 'shop.manage',
+        label: 'Gérer la boutique',
+        description: "Articles, photos, stock et réglages de la boutique du site ; commandes des acheteurs avec leurs coordonnées",
+        category: 'Administration'
+    },
+    'finance.manage': {
+        id: 'finance.manage',
+        label: 'Gérer les dons, factures et reçus fiscaux',
+        description: "Liste des dons avec les coordonnées des donateurs, factures de la boutique et reçus fiscaux : les consulter, les émettre, les annuler, et régler leur contenu",
         category: 'Administration'
     },
     'admin.sudo': {
@@ -272,5 +292,7 @@ export const admin = ac.newRole({
     roles: ['manage'],
     settings: ['manage'],
     recruitments: ['manage'],
+    shop: ['manage'],
+    finance: ['manage'],
     admin: ['sudo']
 });

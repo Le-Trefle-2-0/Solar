@@ -32,7 +32,7 @@ export default async function RecruitmentsPage() {
 
     return (
         <Page title="Recrutements" description="Gérez les candidatures et les nouveaux membres">
-            <RecruitmentClient initialData={recruitments as any}/>
+            <RecruitmentClient initialData={recruitments}/>
         </Page>
     );
 }

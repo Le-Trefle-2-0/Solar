@@ -18,18 +18,16 @@ import {Button} from "@/components/ui/button";
 import {toast} from "sonner";
 import {submitDocumentsAction} from "@/app/actions/users";
 import {authClient} from "@/lib/auth-client";
-import {CalendarIcon, Check, ExternalLink, ShieldCheck, Upload} from "lucide-react";
-import {Calendar} from "@/components/ui/calendar";
-import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
-import {cn} from "@/lib/utils";
-import {format} from "date-fns";
-import {fr} from "date-fns/locale";
+import {Check, ExternalLink, FileText, ShieldCheck, Upload} from "lucide-react";
+import {BirthDateSelect} from "@/components/users/birth-date-select";
+import {normalizePhoneNumber} from "@/lib/membership";
 import {watermarkDocument} from "@/lib/watermark";
 
 const docSchema = z.object({
     firstName: z.string().min(1, "Prénom requis").optional().or(z.literal("")),
     lastName: z.string().min(1, "Nom requis").optional().or(z.literal("")),
     birthDate: z.string().min(1, "Date de naissance requise").optional().or(z.literal("")),
+    phoneNumber: z.string().refine(v => !v.trim() || normalizePhoneNumber(v) !== null, "Numéro de téléphone invalide").optional(),
     addressStreet: z.string().min(1, "Rue requise").optional().or(z.literal("")),
     addressNumber: z.string().min(1, "Numéro requis").optional().or(z.literal("")),
     addressPostalCode: z.string().min(1, "Code postal requis").optional().or(z.literal("")),
@@ -67,6 +65,7 @@ export function DocumentSubmissionDialog({
             firstName: "",
             lastName: "",
             birthDate: "",
+            phoneNumber: "",
             addressStreet: "",
             addressNumber: "",
             addressPostalCode: "",
@@ -85,6 +84,7 @@ export function DocumentSubmissionDialog({
                     firstName: userData.firstName || "",
                     lastName: userData.lastName || "",
                     birthDate: userData.birthDate ? new Date(userData.birthDate).toISOString().split('T')[0] : "",
+                    phoneNumber: userData.phoneNumber || "",
                     addressStreet: userData.addressStreet || "",
                     addressNumber: userData.addressNumber || "",
                     addressPostalCode: userData.addressPostalCode || "",
@@ -224,42 +224,23 @@ export function DocumentSubmissionDialog({
                                     control={form.control}
                                     name="birthDate"
                                     render={({field}) => (
-                                        <FormItem className="flex flex-col">
-                                            <FormLabel>Date de naissance</FormLabel>
-                                            <Popover>
-                                                <PopoverTrigger asChild>
-                                                    <FormControl>
-                                                        <Button
-                                                            variant={"outline"}
-                                                            className={cn(
-                                                                "w-full pl-3 text-left font-normal",
-                                                                !field.value && "text-muted-foreground"
-                                                            )}
-                                                        >
-                                                            {field.value ? (
-                                                                format(new Date(field.value), "PPP", {locale: fr})
-                                                            ) : (
-                                                                <span>Choisir une date</span>
-                                                            )}
-                                                            <CalendarIcon className="ml-auto h-4 w-4 opacity-50"/>
-                                                        </Button>
-                                                    </FormControl>
-                                                </PopoverTrigger>
-                                                <PopoverContent className="w-auto p-0" align="start">
-                                                    <Calendar
-                                                        mode="single"
-                                                        selected={field.value ? new Date(field.value) : undefined}
-                                                        onSelect={(date) => field.onChange(date?.toISOString().split('T')[0])}
-                                                        disabled={(date) =>
-                                                            date > new Date() || date < new Date("1900-01-01")
-                                                        }
-                                                        captionLayout="dropdown"
-                                                        fromYear={1900}
-                                                        toYear={new Date().getFullYear()}
-                                                        initialFocus
-                                                    />
-                                                </PopoverContent>
-                                            </Popover>
+                                        <FormItem>
+                                            <FormLabel htmlFor="birthDate-day">Date de naissance</FormLabel>
+                                            <BirthDateSelect id="birthDate-day" value={field.value ?? ""} onChange={field.onChange}/>
+                                            <FormMessage/>
+                                        </FormItem>
+                                    )}
+                                />
+
+                                <FormField
+                                    control={form.control}
+                                    name="phoneNumber"
+                                    render={({field}) => (
+                                        <FormItem>
+                                            <FormLabel>Téléphone</FormLabel>
+                                            <FormControl>
+                                                <Input type="tel" autoComplete="tel" inputMode="tel" placeholder="06 12 34 56 78" {...field} />
+                                            </FormControl>
                                             <FormMessage/>
                                         </FormItem>
                                     )}
@@ -380,7 +361,27 @@ export function DocumentSubmissionDialog({
 
                             {(user?.casierStatus !== 'validated') ? (
                                 <div className="space-y-2">
-                                    <FormLabel>Casier judiciaire (Bulletin n°3)</FormLabel>
+                                    <div className="flex items-center justify-between">
+                                        <FormLabel>Casier judiciaire (Bulletin n°3)</FormLabel>
+                                        <a
+                                            href="https://casier-judiciaire.justice.gouv.fr/"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="text-[10px] text-blue-600 hover:underline flex items-center gap-1"
+                                        >
+                                            <FileText className="h-3 w-3"/>
+                                            Demander en ligne
+                                            <ExternalLink className="h-2 w-2"/>
+                                        </a>
+                                    </div>
+                                    <div
+                                        className="p-2 bg-blue-50/30 border border-blue-100/50 rounded-md text-[10px] text-blue-800/80 mb-2 leading-tight">
+                                        <p className="font-medium flex items-center gap-1 mb-0.5">
+                                            <FileText className="h-3 w-3 text-blue-600"/>
+                                            Demande en ligne et gratuite
+                                        </p>
+                                        Le bulletin n°3 se demande sur le site officiel du ministère de la Justice, casier-judiciaire.justice.gouv.fr.
+                                    </div>
                                     <div className="flex items-center gap-4">
                                         <Button
                                             type="button"
