@@ -15,7 +15,7 @@ import {broadcast} from "@/lib/broadcast";
 import {canLinkFile, isFileId} from "@/lib/security/fileAccess";
 import {escapeHtml} from "@/lib/security/escape";
 import {purgeDocuments} from "@/lib/security/documentRetention";
-import {membershipFields, normalizePhoneNumber} from "@/lib/membership";
+import {listMissing, membershipFields, missingMembershipItems, normalizePhoneNumber} from "@/lib/membership";
 import {addYears} from "date-fns";
 
 const inviteSchema = z.object({
@@ -223,18 +223,21 @@ export async function submitDocumentsAction(data: {
             documentsStatus: "submitted",
         };
 
-        if (data.firstName) updateData.firstName = data.firstName;
-        if (data.lastName) updateData.lastName = data.lastName;
-        if (data.birthDate) updateData.birthDate = new Date(data.birthDate);
-        if (data.phoneNumber) {
-            const phoneNumber = normalizePhoneNumber(data.phoneNumber);
+        const text = (value: string | undefined) => value?.trim() || undefined;
+        for (const field of ["firstName", "lastName", "addressStreet", "addressNumber", "addressPostalCode", "addressCity"] as const) {
+            const value = text(data[field]);
+            if (value) updateData[field] = value;
+        }
+        if (text(data.birthDate)) {
+            const birthDate = new Date(data.birthDate!);
+            if (isNaN(birthDate.getTime()) || birthDate > new Date()) return {error: "Date de naissance invalide"};
+            updateData.birthDate = birthDate;
+        }
+        if (text(data.phoneNumber)) {
+            const phoneNumber = normalizePhoneNumber(data.phoneNumber!);
             if (!phoneNumber) return {error: "Numéro de téléphone invalide"};
             updateData.phoneNumber = phoneNumber;
         }
-        if (data.addressStreet) updateData.addressStreet = data.addressStreet;
-        if (data.addressNumber) updateData.addressNumber = data.addressNumber;
-        if (data.addressPostalCode) updateData.addressPostalCode = data.addressPostalCode;
-        if (data.addressCity) updateData.addressCity = data.addressCity;
 
         if (data.idCardFileId) {
             updateData.idCardFileId = data.idCardFileId;
@@ -249,8 +252,20 @@ export async function submitDocumentsAction(data: {
 
         const previous = await prisma.user.findUnique({
             where: {id: session.user.id},
-            select: {idCardFileId: true, casierFileId: true},
+            select: {
+                idCardFileId: true, casierFileId: true, idCardStatus: true, casierStatus: true,
+                firstName: true, lastName: true, birthDate: true, phoneNumber: true,
+                addressNumber: true, addressStreet: true, addressPostalCode: true, addressCity: true,
+            },
         });
+        if (!previous) return {error: "Unauthorized"};
+        // A file is marked as sent only once complete: the profile as it will be, and its documents
+        const missing = missingMembershipItems(
+            {...previous, ...updateData},
+            {idCard: !!data.idCardFileId, casier: !!data.casierFileId},
+        );
+        if (missing.length) return {error: `Dossier incomplet : il manque ${listMissing(missing)}.`};
+
         await prisma.user.update({
             where: {id: session.user.id},
             data: updateData,

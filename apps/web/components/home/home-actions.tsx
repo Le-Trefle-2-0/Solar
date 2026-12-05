@@ -26,10 +26,12 @@ export function RegisterButton({eventId, slotId, afterDeadline, role}: {
     const actions = useHomeActions();
     const label = afterDeadline ? "Demander à m'inscrire" : "M'inscrire";
     return (
+        // Never wider than its row: a long role name goes on a second line, its hours kept in view
         <Button size="sm" variant={afterDeadline ? "outline" : "default"} disabled={actions.busy === slotId}
+                className="h-auto min-h-8 min-w-0 max-w-full whitespace-normal py-1.5 text-left"
                 title={afterDeadline ? "Inscriptions closes : un·e référent·e validera votre demande." : undefined}
                 onClick={() => actions.register(eventId, slotId)}>
-            <UserPlus aria-hidden/> {label}{role ? ` · ${role}` : ""}
+            <UserPlus aria-hidden/> <span className="min-w-0">{label}{role ? ` · ${role}` : ""}</span>
         </Button>
     );
 }
