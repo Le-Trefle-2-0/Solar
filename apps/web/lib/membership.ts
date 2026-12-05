@@ -33,3 +33,56 @@ export function normalizePhoneNumber(input: string): string | null {
     if (digits.length === 10 && digits.startsWith("0")) return digits.replace(/(\d\d)(?=\d)/g, "$1 ");
     return null;
 }
+
+/** What a membership file holds, with the labels shown when something is missing. */
+export const MEMBERSHIP_FIELDS = {
+    firstName: "le prénom",
+    lastName: "le nom",
+    birthDate: "la date de naissance",
+    phoneNumber: "le numéro de téléphone",
+    addressNumber: "le numéro de la rue",
+    addressStreet: "la rue",
+    addressPostalCode: "le code postal",
+    addressCity: "la ville",
+} as const;
+
+export type MembershipField = keyof typeof MEMBERSHIP_FIELDS;
+
+export interface MembershipProfile extends Partial<Record<MembershipField, string | Date | null | undefined>> {
+    idCardStatus?: string | null;
+    idCardFileId?: string | null;
+    casierStatus?: string | null;
+    casierFileId?: string | null;
+}
+
+/**
+ * A document still to send: never validated, refused, or reset for a renewal. One already sent and
+ * waiting for review, or validated (also without a file, for an adhésion completed elsewhere), is not.
+ */
+export function documentNeeded(status: string | null | undefined, fileId: string | null | undefined): boolean {
+    if (status === "validated") return false;
+    if (status === "submitted") return !fileId;
+    return true;
+}
+
+/**
+ * What is still missing for a file to be sent, as labels: the profile as it will be once saved
+ * (what was already there and what this sending adds), and the documents sent with it. Empty when
+ * the file is complete: nothing may be marked as sent before.
+ */
+export function missingMembershipItems(profile: MembershipProfile, sent: {idCard?: boolean; casier?: boolean} = {}): string[] {
+    const missing: string[] = (Object.keys(MEMBERSHIP_FIELDS) as MembershipField[])
+        .filter(field => {
+            const value = profile[field];
+            return value instanceof Date ? isNaN(value.getTime()) : !String(value ?? "").trim();
+        })
+        .map(field => MEMBERSHIP_FIELDS[field]);
+    if (!sent.idCard && documentNeeded(profile.idCardStatus, profile.idCardFileId)) missing.push("la pièce d'identité");
+    if (!sent.casier && documentNeeded(profile.casierStatus, profile.casierFileId)) missing.push("l'extrait de casier judiciaire");
+    return missing;
+}
+
+/** "la ville et la pièce d'identité": the missing items in one sentence. */
+export function listMissing(items: string[]): string {
+    return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} et ${items[items.length - 1]}`;
+}

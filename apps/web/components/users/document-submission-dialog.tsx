@@ -20,20 +20,20 @@ import {submitDocumentsAction} from "@/app/actions/users";
 import {authClient} from "@/lib/auth-client";
 import {Check, ExternalLink, FileText, ShieldCheck, Upload} from "lucide-react";
 import {BirthDateSelect} from "@/components/users/birth-date-select";
-import {normalizePhoneNumber} from "@/lib/membership";
+import {documentNeeded, MEMBERSHIP_FIELDS, type MembershipField, normalizePhoneNumber} from "@/lib/membership";
 import {watermarkDocument} from "@/lib/watermark";
 
+// Every field is required: a file is complete or not sent (the server checks it again)
+const required = (message: string) => z.string().trim().min(1, message);
 const docSchema = z.object({
-    firstName: z.string().min(1, "Prénom requis").optional().or(z.literal("")),
-    lastName: z.string().min(1, "Nom requis").optional().or(z.literal("")),
-    birthDate: z.string().min(1, "Date de naissance requise").optional().or(z.literal("")),
-    phoneNumber: z.string().refine(v => !v.trim() || normalizePhoneNumber(v) !== null, "Numéro de téléphone invalide").optional(),
-    addressStreet: z.string().min(1, "Rue requise").optional().or(z.literal("")),
-    addressNumber: z.string().min(1, "Numéro requis").optional().or(z.literal("")),
-    addressPostalCode: z.string().min(1, "Code postal requis").optional().or(z.literal("")),
-    addressCity: z.string().min(1, "Ville requise").optional().or(z.literal("")),
-    idCard: z.any().optional(),
-    casier: z.any().optional(),
+    firstName: required("Prénom requis"),
+    lastName: required("Nom requis"),
+    birthDate: required("Date de naissance requise"),
+    phoneNumber: required("Numéro de téléphone requis").refine(v => normalizePhoneNumber(v) !== null, "Numéro de téléphone invalide"),
+    addressStreet: required("Rue requise"),
+    addressNumber: required("Numéro requis"),
+    addressPostalCode: required("Code postal requis"),
+    addressCity: required("Ville requise"),
 });
 
 export function DocumentSubmissionDialog({
@@ -53,6 +53,7 @@ export function DocumentSubmissionDialog({
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [idCardFile, setIdCardFile] = useState<File | null>(null);
     const [casierFile, setCasierFile] = useState<File | null>(null);
+    const [fileErrors, setFileErrors] = useState<{idCard?: string; casier?: string}>({});
     const [user, setUser] = useState<any>(null);
 
     useEffect(() => {
@@ -120,7 +121,28 @@ export function DocumentSubmissionDialog({
         return `${front}...${back}.${extension}`;
     };
 
+    // The documents still to send: never sent, refused, or reset for a renewal
+    const idCardNeeded = documentNeeded(user?.idCardStatus, user?.idCardFileId);
+    const casierNeeded = documentNeeded(user?.casierStatus, user?.casierFileId);
+    // After a refusal, the identity fields are shown again only if one of them is missing
+    const profileComplete = !!user && (Object.keys(MEMBERSHIP_FIELDS) as MembershipField[]).every(field => !!user[field]);
+    const showIdentity = !profileComplete || user?.documentsStatus !== 'rejected';
+
+    // The documents missing, shown with the fields' errors
+    const checkFiles = () => {
+        const errors = {
+            idCard: idCardNeeded && !idCardFile ? "Pièce d'identité requise" : undefined,
+            casier: casierNeeded && !casierFile ? "Extrait de casier judiciaire requis" : undefined,
+        };
+        setFileErrors(errors);
+        return !errors.idCard && !errors.casier;
+    };
+
     async function onSubmit(values: z.infer<typeof docSchema>) {
+        if (!checkFiles()) {
+            toast.error("Ajoutez les documents demandés avant d'envoyer votre dossier.");
+            return;
+        }
         setIsSubmitting(true);
         try {
             let idCardFileId = undefined;
@@ -188,8 +210,11 @@ export function DocumentSubmissionDialog({
                     )}
                 </DialogHeader>
                 <Form {...form}>
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                        {(!user?.firstName || user?.documentsStatus !== 'rejected') && (
+                    <form onSubmit={form.handleSubmit(onSubmit, () => {
+                        checkFiles();
+                        toast.error("Votre dossier est incomplet : complétez les champs indiqués en rouge.");
+                    })} className="space-y-4">
+                        {showIdentity && (
                             <>
                                 <div className="grid grid-cols-2 gap-4">
                                     <FormField
@@ -307,7 +332,7 @@ export function DocumentSubmissionDialog({
                         )}
 
                         <div className="space-y-4 pt-4 border-t">
-                            {(user?.idCardStatus !== 'validated') ? (
+                            {idCardNeeded ? (
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
                                         <FormLabel>Pièce d'identité (Recto/Verso)</FormLabel>
@@ -347,19 +372,23 @@ export function DocumentSubmissionDialog({
                                             type="file"
                                             className="hidden"
                                             accept=".pdf,image/png,image/jpeg,image/jpg"
-                                            onChange={(e) => setIdCardFile(e.target.files?.[0] || null)}
+                                            onChange={(e) => {
+                                                setIdCardFile(e.target.files?.[0] || null);
+                                                setFileErrors(errors => ({...errors, idCard: undefined}));
+                                            }}
                                         />
                                     </div>
+                                    {fileErrors.idCard && <p className="text-destructive text-sm">{fileErrors.idCard}</p>}
                                 </div>
                             ) : (
                                 <div
                                     className="flex items-center justify-between p-2 bg-green-50 border border-green-100 rounded text-xs text-green-700">
-                                    <span>Pièce d'identité validée</span>
+                                    <span>{user?.idCardStatus === 'validated' ? "Pièce d'identité validée" : "Pièce d'identité envoyée, en cours de vérification"}</span>
                                     <Check className="h-4 w-4"/>
                                 </div>
                             )}
 
-                            {(user?.casierStatus !== 'validated') ? (
+                            {casierNeeded ? (
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
                                         <FormLabel>Casier judiciaire (Bulletin n°3)</FormLabel>
@@ -399,14 +428,18 @@ export function DocumentSubmissionDialog({
                                             type="file"
                                             className="hidden"
                                             accept=".pdf,image/png,image/jpeg,image/jpg"
-                                            onChange={(e) => setCasierFile(e.target.files?.[0] || null)}
+                                            onChange={(e) => {
+                                                setCasierFile(e.target.files?.[0] || null);
+                                                setFileErrors(errors => ({...errors, casier: undefined}));
+                                            }}
                                         />
                                     </div>
+                                    {fileErrors.casier && <p className="text-destructive text-sm">{fileErrors.casier}</p>}
                                 </div>
                             ) : (
                                 <div
                                     className="flex items-center justify-between p-2 bg-green-50 border border-green-100 rounded text-xs text-green-700">
-                                    <span>Casier judiciaire validé</span>
+                                    <span>{user?.casierStatus === 'validated' ? "Casier judiciaire validé" : "Casier judiciaire envoyé, en cours de vérification"}</span>
                                     <Check className="h-4 w-4"/>
                                 </div>
                             )}
