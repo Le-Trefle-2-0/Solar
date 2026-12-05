@@ -134,7 +134,8 @@ Toutes facultatives.
 | `WS_HOST`/`WS_PORT`, `API_HOST`/`API_PORT`, `VOICE_HOST`/`VOICE_PORT`, `STORAGE_HOST`/`STORAGE_PORT` | chacun | Adresse d'écoute |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | web | Connexion avec Discord |
 | `GROQ_API_KEY` | web | Résumé automatique des offres de recrutement |
-| `HELLOASSO_CLIENT_ID`, `HELLOASSO_CLIENT_SECRET`, `HELLOASSO_ORGANIZATION_SLUG` | web | Dons |
+| `HELLOASSO_CLIENT_ID`, `HELLOASSO_CLIENT_SECRET`, `HELLOASSO_ORGANIZATION_SLUG` | web | Dons et paiements de la boutique (`/boutique`) |
+| `HELLOASSO_API_URL` | web | Facultatif : `https://api.helloasso-sandbox.com` pour essayer les paiements avec des cartes de test (production par défaut) |
 | `NEXT_PUBLIC_KLIPY_KEY` | web (au build) | GIF dans le chat (clé « Web » du Partner Panel de KLIPY ; l'API de Tenor a fermé en juin 2026) |
 | `NEXT_PUBLIC_SEO_ENABLED` | web (au build) | Indexation par les moteurs de recherche |
 | `DISCORD_SYNC_INTERVAL_HOURS` | API | Synchronisation des profils Discord de l'équipe (défaut : 6) |

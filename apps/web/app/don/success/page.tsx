@@ -7,16 +7,32 @@ import {ArrowRight, CheckCircle} from "lucide-react";
 import Link from "next/link";
 
 import {constructMetadata} from "@/lib/metadata";
+import {confirmDonationPayment, getBillingConfig} from "@/lib/billingServer";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = constructMetadata({
     title: "Merci pour votre don",
     noIndex: true,
 });
 
-export default async function DonationSuccessPage() {
-    const session = await auth.api.getSession({
-        headers: await headers(),
-    });
+/**
+ * Where HelloAsso brings donors back. Whether the gift was paid is asked to HelloAsso (the address
+ * proves nothing); once it is, its tax receipt leaves as configured.
+ */
+export default async function DonationSuccessPage({searchParams}: {searchParams: Promise<{d?: string}>}) {
+    const {d} = await searchParams;
+    const [session, state, billing] = await Promise.all([
+        auth.api.getSession({headers: await headers()}),
+        typeof d === "string" && /^[a-z0-9]{10,40}$/.test(d)
+            ? confirmDonationPayment(d).catch(() => "pending" as const) : Promise.resolve("unknown" as const),
+        getBillingConfig(),
+    ]);
+    const receipt = billing.receipts.enabled
+        ? state === "pending"
+            ? "Dès que HelloAsso nous aura confirmé le paiement, votre reçu fiscal vous sera envoyé par e-mail."
+            : "Votre reçu fiscal vous est envoyé par e-mail."
+        : "Vous recevrez prochainement un reçu fiscal par email de la part de HelloAsso.";
 
     return (
         <div className="flex min-h-screen flex-col">
@@ -28,8 +44,7 @@ export default async function DonationSuccessPage() {
                     </div>
                     <h1 className="text-3xl font-bold mb-4">Merci pour votre don !</h1>
                     <p className="text-muted-foreground text-lg mb-8">
-                        Votre générosité nous aide à poursuivre notre mission.
-                        Vous recevrez prochainement un reçu fiscal par email de la part de HelloAsso.
+                        Votre générosité nous aide à poursuivre notre mission. {receipt}
                     </p>
                     <div className="flex flex-col gap-4">
                         <Button asChild size="lg" className="w-full">

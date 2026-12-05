@@ -8,6 +8,7 @@ import {Socket} from "socket.io-client";
 import {usePathname, useRouter} from "next/navigation";
 import {toast} from "sonner";
 import {ConnectionLost} from "@/components/connection-lost";
+import {SETTINGS_PATH, SETTINGS_SECTIONS} from "@/lib/settings-sections";
 
 interface SocketContextProps {
     socket: Socket | null;
@@ -259,14 +260,17 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
 
         // A role was edited, reordered, deleted or (re)assigned: re-check the current page.
         const onPermissionsUpdate = async () => {
+            // The configuration's sections first: each one has its own permission
             const restrictedPages: Record<string, string> = {
+                ...Object.fromEntries(SETTINGS_SECTIONS.map(section => [`${SETTINGS_PATH}/${section.id}`, section.permission])),
                 '/app/admin/roles': 'roles.manage',
                 '/app/admin/users': 'management.manage_accounts',
                 '/app/admin/history': 'management.ticket_history',
                 '/app/admin/stats': 'management.view_stats',
-                '/app/admin/settings': 'settings.manage',
                 '/app/newsletters': 'newsletters.manage',
                 '/app/recruitments': 'recruitments.manage',
+                '/app/boutique': 'shop.manage',
+                '/app/dons': 'finance.manage',
             };
             const currentPath = currentPathRef.current;
             const required = Object.entries(restrictedPages).find(([route]) => currentPath.startsWith(route))?.[1];

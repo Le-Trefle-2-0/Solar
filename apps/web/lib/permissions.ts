@@ -12,6 +12,8 @@ export const statement = {
     roles: ['manage'],
     settings: ['manage'],
     recruitments: ['manage'],
+    shop: ['manage'],
+    finance: ['manage'],
     admin: ['sudo']
 } as const;
 
@@ -207,6 +209,18 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
         description: 'Consulter et traiter les candidatures',
         category: 'Administration'
     },
+    'shop.manage': {
+        id: 'shop.manage',
+        label: 'Gérer la boutique',
+        description: "Articles, photos, stock et réglages de la boutique du site ; commandes des acheteurs avec leurs coordonnées",
+        category: 'Administration'
+    },
+    'finance.manage': {
+        id: 'finance.manage',
+        label: 'Gérer les dons, factures et reçus fiscaux',
+        description: "Liste des dons avec les coordonnées des donateurs, factures de la boutique et reçus fiscaux : les consulter, les émettre, les annuler, et régler leur contenu",
+        category: 'Administration'
+    },
     'admin.sudo': {
         id: 'admin.sudo',
         label: 'Super-administrateur (Sudo)',
@@ -278,5 +292,7 @@ export const admin = ac.newRole({
     roles: ['manage'],
     settings: ['manage'],
     recruitments: ['manage'],
+    shop: ['manage'],
+    finance: ['manage'],
     admin: ['sudo']
 });

@@ -2,21 +2,8 @@
 
 export type TourStep = {title: string; text: string};
 
-/** Menus only some accounts see, with the permission the sidebar requires for each. */
-const RESPONSIBILITIES: [permission: string, label: string][] = [
-    ["management.manage_accounts", "Bénévoles"],
-    ["management.ticket_history", "Historique"],
-    ["management.view_stats", "Statistiques"],
-    ["recruitments.manage", "Recrutement"],
-    ["roles.manage", "Rôles"],
-    ["settings.manage", "Paramètres"],
-    ["newsletters.manage", "Newsletter"],
-];
-
-export function tourSteps(permissions: string[], needsTwoFactor: boolean): TourStep[] {
-    const can = (p: string) => permissions.includes("admin.sudo") || permissions.includes(p);
-    const menus = RESPONSIBILITIES.filter(([permission]) => can(permission)).map(([, label]) => label);
-
+/** The same for every volunteer: the administration menus are not part of it. */
+export function tourSteps(needsTwoFactor: boolean): TourStep[] {
     const steps: TourStep[] = [
         {
             title: "Bienvenue sur Solar",
@@ -39,12 +26,6 @@ export function tourSteps(permissions: string[], needsTwoFactor: boolean): TourS
             text: "Dans les paramètres de votre compte, complétez votre profil et activez la double authentification pour mieux le protéger.",
         },
     ];
-    if (menus.length) {
-        steps.push({
-            title: "Vos responsabilités",
-            text: `Votre rôle vous donne aussi accès à : ${menus.join(", ")}.`,
-        });
-    }
     if (needsTwoFactor) {
         steps.push({
             title: "Activez la double authentification",

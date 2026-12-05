@@ -9,6 +9,16 @@ export interface HelloAssoCheckoutIntentResponse {
     redirectUrl: string;
 }
 
+/**
+ * HelloAsso's API: production, or the sandbox (https://api.helloasso-sandbox.com) when
+ * HELLOASSO_API_URL says so, to try payments with test cards.
+ */
+export function helloAssoApiBase(): string {
+    return (process.env.HELLOASSO_API_URL || "https://api.helloasso.com").replace(/\/$/, "");
+}
+
+export const isHelloAssoSandbox = () => helloAssoApiBase().includes("sandbox");
+
 /** The access token is reused until shortly before it expires: one per hour, not one per visitor (#280). */
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
@@ -21,7 +31,7 @@ export async function getHelloAssoToken(): Promise<string> {
         throw new Error("HELLOASSO_CLIENT_ID or HELLOASSO_CLIENT_SECRET is not defined");
     }
 
-    const response = await fetch("https://api.helloasso.com/oauth2/token", {
+    const response = await fetch(`${helloAssoApiBase()}/oauth2/token`, {
         method: "POST",
         headers: {
             "Content-Type": "application/x-www-form-urlencoded",
@@ -54,6 +64,8 @@ export async function createHelloAssoCheckoutIntent(params: {
     returnUrl: string;
     containsDonation: boolean;
     metadata?: Record<string, any>;
+    /** Prefills HelloAsso's form; personal data, never logged */
+    payer?: {firstName?: string; lastName?: string; email?: string};
 }): Promise<HelloAssoCheckoutIntentResponse> {
     const token = await getHelloAssoToken();
     const slug = process.env.HELLOASSO_ORGANIZATION_SLUG;
@@ -91,11 +103,11 @@ export async function createHelloAssoCheckoutIntent(params: {
         bodyObj.metadata = params.metadata;
     }
 
+    if (!params.payer) console.log("HelloAsso Request Body:", JSON.stringify(bodyObj));
+    else bodyObj.payer = params.payer;
     const body = JSON.stringify(bodyObj);
 
-    console.log("HelloAsso Request Body:", body);
-
-    const response = await fetch(`https://api.helloasso.com/v5/organizations/${slug}/checkout-intents`, {
+    const response = await fetch(`${helloAssoApiBase()}/v5/organizations/${slug}/checkout-intents`, {
         method: "POST",
         headers: {
             Authorization: `Bearer ${token}`,
@@ -118,4 +130,21 @@ export async function createHelloAssoCheckoutIntent(params: {
         id: data.id,
         redirectUrl: data.redirectUrl || data.url
     };
+}
+
+/**
+ * A checkout as HelloAsso knows it: its order appears once the payment is authorized.
+ * Null when HelloAsso does not know it.
+ */
+export async function getHelloAssoCheckoutIntent(checkoutIntentId: number): Promise<import("./shop").CheckoutIntentState | null> {
+    const token = await getHelloAssoToken();
+    const slug = process.env.HELLOASSO_ORGANIZATION_SLUG;
+    if (!slug) throw new Error("HELLOASSO_ORGANIZATION_SLUG is not defined");
+    const response = await fetch(
+        `${helloAssoApiBase()}/v5/organizations/${encodeURIComponent(slug)}/checkout-intents/${checkoutIntentId}`,
+        {headers: {Authorization: `Bearer ${token}`}, cache: "no-store"},
+    );
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Failed to read HelloAsso checkout intent: ${response.status}`);
+    return response.json();
 }

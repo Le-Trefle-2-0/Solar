@@ -187,7 +187,7 @@ export default async function RootLayout({
                         </main>
                     </div>
                     {showTour && (
-                        <WelcomeTour steps={tourSteps(access.permissions, access.needsTwoFactor)}
+                        <WelcomeTour steps={tourSteps(access.needsTwoFactor)}
                                      needsTwoFactor={access.needsTwoFactor}/>
                     )}
                     {mustSign && <AgreementsGate pending={agreements} defaultName={user.name ?? ""}/>}

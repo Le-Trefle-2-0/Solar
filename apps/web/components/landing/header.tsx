@@ -6,7 +6,8 @@ import Image from "next/image";
 import {useSession} from "@/lib/auth-client";
 import {useState} from "react";
 import {ContactDialog} from "./contact-dialog";
-import {Home, Mail, Menu, UserPlus} from "lucide-react";
+import {Home, Mail, Menu, ShoppingBag, UserPlus} from "lucide-react";
+import {CartButton} from "@/components/shop/cart-button";
 import {Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger,} from "@/components/ui/sheet";
 
 export function PublicHeader({session: initialSession}: { session: any }) {
@@ -29,6 +30,10 @@ export function PublicHeader({session: initialSession}: { session: any }) {
                 <Link href="/benevoles" className={`${linkBase} flex items-center gap-3`}>
                     {isMobile && <UserPlus className="h-5 w-5 text-foreground/80" />}
                     <span>Devenir bénévole</span>
+                </Link>
+                <Link href="/boutique" className={`${linkBase} flex items-center gap-3`}>
+                    {isMobile && <ShoppingBag className="h-5 w-5 text-foreground/80"/>}
+                    <span>Boutique</span>
                 </Link>
                 <button
                     onClick={() => setContactOpen(true)}
@@ -71,10 +76,12 @@ export function PublicHeader({session: initialSession}: { session: any }) {
                 {/* Desktop Navigation */}
                 <nav className="hidden lg:flex items-center gap-6 text-sm font-medium">
                     {renderNavItems("flex items-center gap-6")}
+                    <CartButton className="-ml-2"/>
                 </nav>
 
                 {/* Mobile Navigation */}
-                <div className="lg:hidden flex items-center">
+                <div className="lg:hidden flex items-center gap-1">
+                    <CartButton/>
                     <Sheet>
                         <SheetTrigger asChild>
                             <Button variant="ghost" size="icon" className="h-10 w-10">
