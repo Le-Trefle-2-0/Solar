@@ -1,6 +1,6 @@
 {
   "name": "desktop",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "Solar for Windows and macOS: a Tauri shell around the Solar web app",
   "scripts": {
