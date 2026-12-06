@@ -13,8 +13,10 @@ import {
     isGoogleAdsConfigured,
     isGoogleAdsHeld,
     markGoogleAdsLoaded,
+    onGoogleAdsReady,
     revokeGoogleAds,
     trackConversion,
+    trackPageView,
 } from "@/lib/analytics/google-ads";
 import {isPublicPage} from "@/lib/public-pages";
 
@@ -51,6 +53,14 @@ export default function GoogleAdsTag() {
         if (choice === 'granted' && publicPage && !held) initGoogleAds();
         else if (choice === 'denied') revokeGoogleAds();
     }, [choice, publicPage, held]);
+
+    // A page view for each page reached by a client-side navigation, once the tag can send (the
+    // first page's leaves with initGoogleAds). trackPageView checks the rest (consent, tag loaded,
+    // public page, chat window never opened) and sends one per page.
+    useEffect(() => {
+        if (choice !== 'granted' || held) return;
+        return onGoogleAdsReady(() => trackPageView(pathname));
+    }, [choice, held, pathname]);
 
     // "Clic Rejoindre le Discord": any link to the invitation on a public page, the landing buttons
     // as well as links written in a recruitment's description. trackConversion checks the rest
