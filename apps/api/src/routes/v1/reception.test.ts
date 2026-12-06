@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import {registerReceptionRoutes, type ReceptionDeps} from './reception.js';
-import {computePermanenceStatus} from '../../lib/permanenceStatus.js';
+import {computePermanenceStatus, isValidReceptionCutoff, parseReceptionCutoff} from '../../lib/permanenceStatus.js';
 
 const at = (h: number) => new Date(Date.UTC(2026, 10, 30, h));
 const evening = {id: 'ev1', title: 'Soir', start: at(20), end: at(23)};
@@ -22,6 +22,7 @@ function build(perms: string[], running: typeof evening | null = evening, manage
         getPermissions: async () => perms,
         running: async () => running,
         pausedId: async () => paused,
+        cutoffMinutes: async () => 0,
         setPaused: async (id) => void (paused = id),
         isActiveManager: async () => manager,
         closeEarly: async (id) => void closed.push(id),
@@ -43,7 +44,7 @@ test('pausing needs permanence.close, resuming permanence.open', async () => {
     const nobody = build([]);
     assert.equal((await nobody.app.inject({method: 'POST', url: '/v1/permanence/reception', payload: {paused: true}})).statusCode, 403);
     const state = (await nobody.app.inject('/v1/permanence/reception')).json();
-    assert.deepEqual(state, {permanence: {id: 'ev1', title: 'Soir', end: evening.end.toISOString()}, paused: false, canPause: false, canResume: false, canClose: false});
+    assert.deepEqual(state, {permanence: {id: 'ev1', title: 'Soir', end: evening.end.toISOString()}, paused: false, cutoffAt: null, cutOff: false, canPause: false, canResume: false, canClose: false});
 });
 
 test('no permanence running: nothing to pause', async () => {
@@ -100,3 +101,59 @@ test('closed early: no new écoute until the next permanence, said so until the 
     // Past the planned end: closed as usual
     assert.deepEqual(computePermanenceStatus([early, tomorrow], at(23)), {open: false, nextOpening: {start: tomorrow.start.toISOString(), end: tomorrow.end.toISOString()}});
 });
+
+test('new écoutes stop a set time before the end: 15 minutes before 23:00 is 22:45', () => {
+    const sec = (h: number, m: number, s = 0) => new Date(Date.UTC(2026, 10, 30, h, m, s));
+    const next = {id: 'ev2', start: new Date(Date.UTC(2026, 11, 1, 20)), end: new Date(Date.UTC(2026, 11, 1, 23))};
+    // Open until then, closing at the cutoff (the website and the bot move at that time)
+    assert.deepEqual(computePermanenceStatus([evening, next], sec(22, 44, 59), null, 15), {open: true, closesAt: sec(22, 45).toISOString()});
+    const cut = computePermanenceStatus([evening, next], sec(22, 45), null, 15);
+    assert.deepEqual(cut, {
+        open: false, nextOpening: {start: next.start.toISOString(), end: next.end.toISOString()},
+        cutOff: {at: sec(22, 45).toISOString(), end: evening.end.toISOString()},
+    });
+    assert.equal(computePermanenceStatus([evening, next], sec(22, 59, 59), null, 15).open, false);
+    // At the end: closed as usual, no notice
+    assert.equal((computePermanenceStatus([evening, next], sec(23, 0), null, 15) as {cutOff?: unknown}).cutOff, undefined);
+    // 0: until the end, as before
+    assert.equal(computePermanenceStatus([evening], sec(22, 59, 59), null, 0).open, true);
+    // A pause in the last minutes: the last minutes win (the pause ends with them)
+    assert.ok((computePermanenceStatus([evening], sec(22, 50), 'ev1', 15) as {cutOff?: unknown}).cutOff);
+});
+
+test('cutoff setting: 15 by default, 0 to 120 minutes', () => {
+    assert.equal(parseReceptionCutoff(undefined), 15);
+    assert.equal(parseReceptionCutoff(''), 15);
+    assert.equal(parseReceptionCutoff('0'), 0);
+    assert.equal(parseReceptionCutoff('30'), 30);
+    assert.equal(parseReceptionCutoff('abc'), 15);
+    assert.equal(parseReceptionCutoff('500'), 15);
+    assert.equal(isValidReceptionCutoff('0'), true);
+    assert.equal(isValidReceptionCutoff('120'), true);
+    assert.equal(isValidReceptionCutoff('121'), false);
+    assert.equal(isValidReceptionCutoff('-5'), false);
+    assert.equal(isValidReceptionCutoff('1.5'), false);
+});
+
+test('the board is told when new écoutes stop, and whether that time has come', async () => {
+    const soon = {id: 'ev1', title: 'Soir', start: new Date(Date.now() - 3600e3), end: new Date(Date.now() + 10 * 60e3)};
+    const {app} = build(['permanence.close'], soon);
+    const state = (await app.inject('/v1/permanence/reception')).json();
+    assert.equal(state.cutoffAt, null);
+    const later = buildWithCutoff(15, soon);
+    const cut = (await later.inject('/v1/permanence/reception')).json();
+    assert.equal(cut.cutoffAt, new Date(soon.end.getTime() - 15 * 60e3).toISOString());
+    assert.equal(cut.cutOff, true);
+    const early = (await buildWithCutoff(5, soon).inject('/v1/permanence/reception')).json();
+    assert.equal(early.cutOff, false);
+});
+
+function buildWithCutoff(minutes: number, running: typeof evening) {
+    const app = Fastify();
+    registerReceptionRoutes(app, {
+        authenticate: async () => 'u1', getPermissions: async () => [], running: async () => running,
+        pausedId: async () => null, cutoffMinutes: async () => minutes, setPaused: async () => undefined,
+        isActiveManager: async () => true, closeEarly: async () => undefined, notify: async () => undefined,
+    });
+    return app;
+}

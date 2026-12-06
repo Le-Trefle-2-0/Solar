@@ -163,7 +163,8 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
     }
 
     socket.on('botSettings', () => void loadChannels());
-    // Reception paused or resumed, the permanence closed early, the information message changed
+    // Reception paused or resumed, the permanence closed early, the information message or the
+    // cutoff before the end changed
     socket.on('permanenceUpdate', () => {
         if (watching) void watcher.tick();
     });
@@ -206,7 +207,7 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
     async function applyPermanence(view: PermanenceView, {opened}: {opened: boolean}) {
         if (cfg.openingChannelId) {
             const message = await openingMessageRef(cfg.openingChannelId);
-            await message.edit(openingMessage(view.open, view.next, cfg.links, view.notice ? {text: view.notice, paused: view.paused} : null));
+            await message.edit(openingMessage(view.open, view.next, cfg.links, view.notice ? {text: view.notice, paused: view.paused, endsAt: view.endsAt} : null));
         } else {
             console.warn('[bot] no opening channel: set it in Solar, Paramètres > Bot Discord');
         }

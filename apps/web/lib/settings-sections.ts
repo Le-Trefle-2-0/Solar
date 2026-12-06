@@ -12,7 +12,7 @@ export const SETTINGS_SECTIONS = [
     {
         id: "ecoutes",
         label: "Écoutes",
-        description: "Les catégories des transmissions et les réponses rapides des bénévoles.",
+        description: "La fin des nouvelles écoutes avant celle des permanences, les catégories des transmissions et les réponses rapides des bénévoles.",
         permission: "settings.manage",
     },
     {

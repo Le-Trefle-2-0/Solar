@@ -73,6 +73,9 @@ type Today = { volume: number; totalDuration: number };
 type Reception = {
     permanence: { id: string } | null;
     paused: boolean;
+    /** When new écoutes stop on their own before the end (absent from an older server), and whether it has come */
+    cutoffAt?: string | null;
+    cutOff?: boolean;
     canPause: boolean;
     canResume: boolean;
     /** Absent from an older server */
@@ -533,7 +536,10 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     const shortHanded = waiting.length > 0 && available.length === 0;
 
     // Reception of new écoutes: paused while the team is overwhelmed, the permanence going on
-    const paused = !!reception?.paused;
+    const cutoffAt = reception?.cutoffAt ?? null;
+    // The last minutes: no new écoute any more, whatever the pause (the 15-second tick moves it)
+    const cutOff = !!reception?.cutOff || (!!cutoffAt && now >= new Date(cutoffAt).getTime());
+    const paused = !!reception?.paused && !cutOff;
     const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
     const setPaused = async (pause: boolean) => {
         if (pause && !await confirm({
@@ -582,6 +588,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                     <p className="text-sm font-medium">
                         {permanence.title} · {time(permanence.start)} – {time(permanence.end)}
                         <span className="text-muted-foreground"> · {remaining > 0 ? `fin dans ${span(remaining)}` : "se termine"}</span>
+                        {cutoffAt && !cutOff && <span className="text-muted-foreground"> · nouvelles écoutes jusqu&apos;à {time(cutoffAt)}</span>}
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                         <SpectatePanel channelId={permanence.channelId} state={spectate} reload={reloadSpectate}/>
@@ -591,7 +598,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                             <Megaphone aria-hidden/>
                             {calling ? "Envoi…" : calls?.count ? `Renfort (${calls.count})` : "Appeler du renfort"}
                         </Button>
-                        {paused
+                        {cutOff ? null : paused
                             ? reception?.canResume && (
                                 <Button size="sm" onClick={() => void setPaused(false)} disabled={switching}>
                                     <PlayCircle aria-hidden/> Reprendre les écoutes
@@ -611,6 +618,15 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                         )}
                     </div>
                 </div>
+                {cutOff && cutoffAt && (
+                    <p role="status" className="flex items-start gap-2 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
+                        <Clock className="mt-0.5 size-4 shrink-0" aria-hidden/>
+                        <span>
+                            <span className="font-medium">Nouvelles écoutes fermées à {time(cutoffAt)}</span>, avant la fin à {time(permanence.end)} :
+                            le site et Discord n&apos;en ouvrent plus. Les écoutes en cours continuent.
+                        </span>
+                    </p>
+                )}
                 {paused && (
                     <p role="status" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                         <PauseCircle className="mt-0.5 size-4 shrink-0" aria-hidden/>

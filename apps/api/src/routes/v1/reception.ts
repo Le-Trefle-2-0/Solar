@@ -4,7 +4,7 @@ import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
-import {pausedPermanenceId, RECEPTION_PAUSED_KEY, runningPermanence} from '../../lib/permanenceStatus.js';
+import {cutoffTime, pausedPermanenceId, RECEPTION_PAUSED_KEY, receptionCutoffMinutes, runningPermanence} from '../../lib/permanenceStatus.js';
 import {isActiveManager, managersChanged} from '../../lib/activeManagers.js';
 
 /**
@@ -25,6 +25,8 @@ export interface ReceptionDeps {
     getPermissions: (userId: string) => Promise<string[]>;
     running: (now: Date) => Promise<{id: string; title: string; end: Date} | null>;
     pausedId: () => Promise<string | null>;
+    /** Minutes before the end when new écoutes stop on their own (0: until the end). */
+    cutoffMinutes: () => Promise<number>;
     setPaused: (eventId: string | null) => Promise<void>;
     /** Whether the member is an active manager of the permanence now. */
     isActiveManager: (userId: string, permissions: string[]) => Promise<boolean>;
@@ -42,6 +44,7 @@ const defaultDeps: ReceptionDeps = {
         select: {id: true, title: true, start: true, end: true},
     }), now),
     pausedId: pausedPermanenceId,
+    cutoffMinutes: receptionCutoffMinutes,
     setPaused: async (eventId) => {
         if (eventId) {
             await prisma.settings.upsert({where: {key: RECEPTION_PAUSED_KEY}, update: {value: eventId}, create: {key: RECEPTION_PAUSED_KEY, value: eventId}});
@@ -68,18 +71,24 @@ const closeSchema = z.object({eventId: z.string().min(1).max(64)}).strict();
 
 export async function registerReceptionRoutes(app: FastifyInstance, deps: ReceptionDeps = defaultDeps) {
     async function state(userId: string) {
-        const [permissions, permanence, pausedId] = await Promise.all([
+        const now = new Date();
+        const [permissions, permanence, pausedId, cutoffMinutes] = await Promise.all([
             deps.getPermissions(userId),
-            deps.running(new Date()),
+            deps.running(now),
             deps.pausedId(),
+            deps.cutoffMinutes(),
         ]);
         const manager = await deps.isActiveManager(userId, permissions);
+        const cutoff = permanence && cutoffMinutes > 0 ? cutoffTime(permanence.end, cutoffMinutes) : null;
         return {
             permissions,
             permanence,
             body: {
                 permanence: permanence ? {id: permanence.id, title: permanence.title, end: permanence.end.toISOString()} : null,
                 paused: !!permanence && pausedId === permanence.id,
+                /** When new écoutes stop on their own before the end, and whether that time has come */
+                cutoffAt: cutoff?.toISOString() ?? null,
+                cutOff: !!cutoff && now.getTime() >= cutoff.getTime(),
                 canPause: manager || hasPermission(permissions, 'permanence.close'),
                 canResume: manager || hasPermission(permissions, 'permanence.open'),
                 canClose: manager || hasPermission(permissions, 'permanence.close'),

@@ -3,9 +3,9 @@ import type {PermanenceStatus} from './permanenceStatus.js';
 
 /**
  * The information message shown on Discord, in the channel of the « Ouvrir une écoute » button,
- * while the permanence takes no new écoute although it was planned to: reception paused, or the
- * permanence closed before its planned end. It tells guides and moderators not to send people
- * to the permanence for now. Set in Configuration › Discord; this text until it is.
+ * while the permanence takes no new écoute although it was planned to: reception paused, the
+ * permanence closed before its planned end, or in its last minutes (new écoutes stop before the
+ * end). It tells guides and moderators not to send people to the permanence for now. Set in Configuration › Discord; this text until it is.
  */
 
 export const RECEPTION_NOTICE_KEY = 'reception_notice';
@@ -24,10 +24,10 @@ export function receptionNoticeText(value: string | null | undefined): string {
 export const isValidReceptionNotice = (value: unknown): value is string =>
     typeof value === 'string' && value.trim().length <= RECEPTION_NOTICE_MAX;
 
-/** The notice when the status calls for one (paused, closed early), else null. */
+/** The notice when the status calls for one (paused, closed early, last minutes), else null. */
 export function noticeFor(status: PermanenceStatus, text: string): string | null {
     if (status.open) return null;
-    return status.paused || status.closedEarly ? text : null;
+    return status.paused || status.closedEarly || status.cutOff ? text : null;
 }
 
 export async function readReceptionNotice(): Promise<string> {

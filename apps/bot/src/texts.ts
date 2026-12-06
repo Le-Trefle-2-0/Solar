@@ -47,16 +47,19 @@ export function nextOpeningText(next: NextOpening): string {
 
 /**
  * Set in Solar, shown in the opening channel while the permanence takes no new écoute although it
- * was planned to: `paused` (it goes on), else closed before its planned end.
+ * was planned to: `paused` (it goes on), in its last minutes (new écoutes stop before `endsAt`, its
+ * end), else closed before its planned end.
  */
-export type ReceptionNotice = {text: string; paused: boolean} | null;
+export type ReceptionNotice = {text: string; paused: boolean; endsAt?: string | null} | null;
 
 const urgent = (links: Links) => `En cas de souci urgent, n'hésite pas à te rendre dans <#${links.helpChannelId}>`;
 
 /** The message of the opening channel, edited (never reposted) when the permanence opens or closes. */
 export function openingMessage(open: boolean, next: NextOpening, links: Links, notice: ReceptionNotice = null) {
     if (!open && notice) {
-        const closed = notice.paused ? '' : `\n\n🔒 | La permanence a fermé plus tôt que prévu. ${nextOpeningText(next)}`;
+        const closed = notice.paused ? ''
+            : notice.endsAt ? `\n\n🔒 | La permanence se termine à <t:${unix(notice.endsAt)}:t> : plus de nouvelle écoute d'ici là. ${nextOpeningText(next)}`
+                : `\n\n🔒 | La permanence a fermé plus tôt que prévu. ${nextOpeningText(next)}`;
         return {
             content: null,
             embeds: [embed(`${notice.text}${closed}\n\n${urgent(links)}`, COLOR_WARNING)],

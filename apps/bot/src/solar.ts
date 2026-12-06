@@ -5,11 +5,13 @@
 
 /**
  * `paused`: the running permanence takes no new écoute for now; `closedEarly`: it was closed before
- * its planned end. `notice`: then, the information message set in Solar for the opening channel.
+ * its planned end; `cutOff`: it is in its last minutes, when new écoutes stop (`end`: its end).
+ * `notice`: then, the information message set in Solar for the opening channel.
  */
 export type PermanenceStatus =
     | {open: true; closesAt: string}
-    | {open: false; nextOpening: {start: string; end: string} | null; paused?: boolean; closedEarly?: boolean; notice?: string | null};
+    | {open: false; nextOpening: {start: string; end: string} | null; paused?: boolean; closedEarly?: boolean;
+        cutOff?: {at: string; end: string}; notice?: string | null};
 
 export type TicketRef = {ticketId: number; channelId: string; reference: string};
 export type ActiveTicket = TicketRef & {discordUserId: string};
