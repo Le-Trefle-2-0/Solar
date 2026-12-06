@@ -1,6 +1,6 @@
 //! Solar for Windows and macOS: one window on the Solar web app, plus what a browser tab cannot
 //! do (a tray icon, staying open when closed, starting with the computer, native notifications,
-//! solar:// links).
+//! solar:// links, updating itself: updater.rs).
 //!
 //! The window first shows the bundled loading page (../src), which waits for the server and then
 //! opens it. The server's pages may call only the commands build.rs grants them.
@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 #[cfg(all(windows, debug_assertions))]
 mod dev_notifications;
+mod updater;
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -263,9 +264,11 @@ fn app_version(app: AppHandle) -> String {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Ouvrir Solar", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Recharger", true, None::<&str>)?;
+    let update = updater::tray_item(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quitter Solar", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &reload, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &reload, &update, &separator, &quit])?;
+    app.manage(updater::UpdateState::new(update));
 
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Solar")
@@ -280,6 +283,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
                 show_main(app);
             }
+            updater::TRAY_ITEM => updater::on_tray_click(app),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -384,6 +388,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Links are opened by the page script above (open_external, allowed for the server's
         // pages); the plugin's own link handler would call open_url, which they may not use
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
@@ -443,6 +448,7 @@ pub fn run() {
             });
 
             build_tray(&handle)?;
+            updater::start(&handle);
             let window = build_window(&handle)?;
             if !std::env::args().any(|a| a == MINIMIZED_ARG) {
                 window.show()?;

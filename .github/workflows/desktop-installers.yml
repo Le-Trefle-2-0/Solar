@@ -7,6 +7,11 @@ name: Desktop installers
 #
 # macOS: signed and notarised when the APPLE_* secrets are set (apps/desktop/README.md), unsigned
 # otherwise. Windows: unsigned for now.
+#
+# Updates (src-tauri/src/updater.rs): with the TAURI_SIGNING_PRIVATE_KEY secret, each build also
+# makes the signed update packages, and a release gets latest.json, which the installed apps read
+# at https://github.com/Le-Trefle-2-0/Solar/releases/latest/download/latest.json. Without it, the
+# installers are built as before and the apps already installed are not told of the version.
 
 on:
   workflow_dispatch:
@@ -44,12 +49,15 @@ jobs:
             args: ""
             rust-targets: ""
             bundle: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+            # Windows updates install the same .exe (passive mode); its signature beside it
+            updater: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe.sig
           - name: macOS
             os: macos-latest
             # One app for Apple silicon and Intel Macs
             args: "--target universal-apple-darwin"
             rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
             bundle: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            updater: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/Solar.app.tar.gz*
     runs-on: ${{ matrix.os }}
     env:
       # The server is fixed at build time (src-tauri/build.rs)
@@ -108,12 +116,25 @@ jobs:
           fi
 
       - name: Build
-        run: npm run build -w apps/desktop -- ${{ matrix.args }}
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          updater=""
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            updater="--config src-tauri/tauri.updater.conf.json"
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY missing: no update packages, installed apps will not update to this version"
+          fi
+          npm run build -w apps/desktop -- ${{ matrix.args }} $updater
 
       - uses: actions/upload-artifact@v7
         with:
           name: Solar-${{ matrix.name }}
-          path: ${{ matrix.bundle }}
+          path: |
+            ${{ matrix.bundle }}
+            ${{ matrix.updater }}
           if-no-files-found: error
           retention-days: 30
 
@@ -122,4 +143,36 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.release-tag }}" ${{ matrix.bundle }} --clobber
+        run: |
+          shopt -s nullglob
+          gh release upload "${{ inputs.release-tag }}" ${{ matrix.bundle }} ${{ matrix.updater }} --clobber
+
+  # latest.json: what the installed apps read to update themselves (src-tauri/src/updater.rs)
+  manifest:
+    name: Manifeste de mise à jour
+    needs: build
+    if: inputs.release-tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release-tag }}
+        run: |
+          mkdir sig && cd sig
+          gh release download "$TAG" --pattern '*.sig' || true
+          win=$(ls *-setup.exe.sig 2>/dev/null | head -1)
+          mac=$(ls Solar.app.tar.gz.sig 2>/dev/null | head -1)
+          if [ -z "$win" ] || [ -z "$mac" ]; then
+            echo "::warning::update packages missing on $TAG (TAURI_SIGNING_PRIVATE_KEY secret?): no latest.json, installed apps stay on their version"
+            exit 0
+          fi
+          base="https://github.com/$GH_REPO/releases/download/$TAG"
+          jq -n             --arg version "${TAG#v}"             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"             --arg notes "https://github.com/$GH_REPO/releases/tag/$TAG"             --arg win_url "$base/${win%.sig}" --rawfile win_sig "$win"             --arg mac_url "$base/${mac%.sig}" --rawfile mac_sig "$mac"             '($win_sig | gsub("\s"; "")) as $win_sig | ($mac_sig | gsub("\s"; "")) as $mac_sig |
+             {version: $version, notes: $notes, pub_date: $date, platforms: {
+              "windows-x86_64": {url: $win_url, signature: $win_sig},
+              "darwin-aarch64": {url: $mac_url, signature: $mac_sig},
+              "darwin-x86_64": {url: $mac_url, signature: $mac_sig}}}' > ../latest.json
+          cd .. && cat latest.json
+          gh release upload "$TAG" latest.json --clobber

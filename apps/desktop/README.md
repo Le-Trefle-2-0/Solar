@@ -10,7 +10,8 @@ navigateur ne sait pas faire :
 - **lancement au démarrage** de l'ordinateur, directement en arrière-plan (réglage dans le même onglet) ;
 - **une seule instance**, taille et position de la fenêtre mémorisées ;
 - **liens `solar://`** : `solar://app/ticket/<id>` ouvre cette écoute dans l'application ;
-- les liens vers d'autres sites s'ouvrent dans le navigateur.
+- les liens vers d'autres sites s'ouvrent dans le navigateur ;
+- **mises à jour automatiques** depuis les releases GitHub (voir plus bas).
 
 L'interface n'est pas embarquée : l'application charge le serveur Solar. Une mise en production du site
 profite donc tout de suite à l'application, sans nouvelle version.
@@ -135,12 +136,38 @@ Git Bash :
 Sans ces secrets, le workflow construit quand même l'application Mac, non signée : il faut alors faire clic droit
 → *Ouvrir* au premier lancement (ou *Réglages Système* → *Confidentialité et sécurité* → *Ouvrir quand même*).
 
+## Mises à jour automatiques
+
+L'application se met à jour seule depuis les releases GitHub (`src-tauri/src/updater.rs`) :
+
+- **au démarrage** : une nouvelle version est téléchargée et installée tout de suite (sous Windows, l'installateur
+  affiche sa progression puis rouvre Solar), sans droits d'administrateur ;
+- **pendant qu'elle tourne** : vérification toutes les 3 heures, téléchargement en arrière-plan, mais jamais
+  d'installation au milieu d'une écoute. Une notification prévient, et l'icône propose « Redémarrer pour mettre à
+  jour » ; sinon, la version s'installe au démarrage suivant ;
+- l'icône propose aussi « Rechercher une mise à jour » ;
+- les versions de développement ne cherchent jamais de mise à jour.
+
+Les mises à jour sont signées : l'application n'installe que ce qui est signé par la clé privée de Solar, dont la
+moitié publique est dans `tauri.conf.json` (`plugins.updater.pubkey`). Le workflow *Desktop installers* signe
+avec les secrets `TAURI_SIGNING_PRIVATE_KEY` (le contenu du fichier de clé) et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+(vide), puis publie `latest.json` sur la release. Sans ces secrets, les installateurs sont construits comme avant,
+mais les applications installées ne voient pas la nouvelle version.
+
+**La clé privée ne doit jamais être perdue** : sans elle, les applications installées ne peuvent plus être mises à
+jour (il faudrait les réinstaller à la main). Gardez une copie du fichier hors de l'ordinateur.
+
+Pour essayer en local une construction signée :
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw "$env:USERPROFILE\.tauri\solar-updater.key"; npm run build -w apps/desktop -- --config src-tauri/tauri.updater.conf.json
+```
+
 ## Reste à faire avant la diffusion
 
 - **Signature Windows** : sans signature, Windows affiche « Windows a protégé votre ordinateur » (« Informations
   complémentaires » puis « Exécuter quand même »). Piste gratuite : SignPath Foundation, pour les projets
   open source.
-- **Mises à jour automatiques** (`tauri-plugin-updater`, signées avec une clé propre à Solar).
 - **À vérifier sur un vrai appareil** : un appel vocal complet (micro) sur Windows et sur macOS, et la connexion
   par clé d'accès (passkey) sur macOS.
 - Linux : plus tard.
