@@ -110,6 +110,8 @@ model User {
   notificationPreference NotificationPreference?
   pushDevices            PushDevice[]
   liveActivities         LiveActivityToken[]
+  activeDays             ActiveDay[]
+  scheduledMessages      ScheduledMessage[]
 
   @@map("user")
 }
@@ -257,6 +259,7 @@ model Channel {
   ticket       Ticket?
   channelReads UserChannelRead[]
   direct       DirectConversation?
+  scheduled    ScheduledMessage[]
 
   @@unique([id, name])
   @@map("channel")
@@ -726,6 +729,19 @@ model NotificationPreference {
   directMessage            Boolean   @default(true)
   /// Reinforcement calls paused until then (time off)
   reinforcementPausedUntil DateTime?
+  /// Mentions, direct messages and their sounds only during one's own permanences (digital well-being)
+  onDutyOnly               Boolean   @default(true)
+  /// Ne pas déranger turns on by itself every day from quietStart to quietEnd (Paris time)
+  quietHours               Boolean   @default(true)
+  /// Minutes after midnight, multiples of 15: 22 h and 8 h by default
+  quietStart               Int       @default(1320)
+  quietEnd                 Int       @default(480)
+  /// Days off, Ne pas déranger all day: ISO weekdays (1 Monday … 7 Sunday), comma-separated
+  daysOff                  String    @default("") @db.VarChar(20)
+  /// The private « pense à te reposer » message after two weeks active every day
+  restReminder             Boolean   @default(true)
+  /// When it was last shown (once every 30 days at most)
+  restReminderAt           DateTime?
   /// The desktop app last said it was open: the phone is not sent what the desktop app shows
   desktopSeenAt            DateTime?
   updatedAt                DateTime  @updatedAt
@@ -1188,4 +1204,34 @@ enum BugReportStatus {
   /// Declined, or put off
   DEFERRED
   RESOLVED
+}
+
+/// A day the member used Solar (its date only, Paris time), for their own « pense à te reposer »
+/// message: never shown to anyone, nor counted in any statistic; erased after 30 days.
+model ActiveDay {
+  userId String
+  day    DateTime @db.Date
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@index([day])
+  @@map("active_day")
+}
+
+/// A message written now and sent later by the API (« Programmer l'envoi »): only its author sees
+/// it until then, and may cancel it.
+model ScheduledMessage {
+  id        String   @id @default(cuid())
+  channelId String
+  userId    String
+  content   String   @db.Text
+  replyID   Int?
+  sendAt    DateTime
+  createdAt DateTime @default(now())
+  channel   Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sendAt])
+  @@index([userId, channelId])
+  @@map("scheduled_message")
 }

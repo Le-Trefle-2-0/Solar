@@ -5,7 +5,7 @@ import {usePathname, useRouter} from "next/navigation";
 import {AtSign, MessageCircle, X} from "lucide-react";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
 import {useSocket} from "@/context/Socket";
-import {isDoNotDisturb} from "@/lib/presence-store";
+import {silencedForMe, watchOwnQuiet} from "@/lib/presence-store";
 import {type AddressedEvent, addNotice, channelLabel, dropOpened, inAppNotice, type InAppNotice, type InAppNoticeKind} from "@/lib/in-app-notices";
 import {cn} from "@/lib/utils";
 
@@ -20,7 +20,8 @@ function initials(name: string): string {
 /**
  * What is addressed to the member while they are elsewhere in Solar: a mention of them in a
  * channel, a direct message. Nothing for the rest of the channels' traffic (the sidebar marks it
- * unread), nothing for the conversation in front of them, nothing in Ne pas déranger. Top right,
+ * unread), nothing for the conversation in front of them, nothing while Solar leaves them alone
+ * (Ne pas déranger by hand, at night, on a day off, or outside their permanences). Top right,
  * one card per conversation, three at most; a click opens the conversation.
  *
  * The sounds and the desktop app's own notifications are DesktopNotifications.
@@ -40,13 +41,16 @@ export function InAppNotifications({userId}: { userId: string }) {
         setNotices(list => dropOpened(list, pathname));
     }, [pathname]);
 
+    useEffect(() => watchOwnQuiet(userId), [userId]);
+
     useEffect(() => {
         if (!socket) return;
         const receive = (kind: InAppNoticeKind) => (event: AddressedEvent) => {
             const notice = inAppNotice(kind, event, {
                 pathname: pathRef.current,
                 visible: document.visibilityState === "visible",
-                doNotDisturb: isDoNotDisturb(userId),
+                // Ne pas déranger (by hand, the night, a day off) or outside my permanences
+                doNotDisturb: silencedForMe("addressed"),
                 now: Date.now(),
             });
             if (!notice) return;

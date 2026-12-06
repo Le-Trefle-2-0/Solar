@@ -16,6 +16,7 @@ import {
     answerWithdrawal,
     findPlanningRequests,
     findSlotCandidates,
+    OverCapConfirmation,
     getEvents,
     getEventsBetween,
     type PlanningRequest,
@@ -62,6 +63,8 @@ const SlotTargetSchema = z.object({
     userId: z.string().min(1).max(191).optional(),
     /** Over the number of places (register_other_all). */
     adminBypass: z.boolean().optional(),
+    /** Someone else beyond the weekly cap, once the person acting confirmed. */
+    confirmOverCap: z.boolean().optional(),
 });
 
 /** One of my registrations, for a permanence that is not over. */
@@ -365,13 +368,20 @@ export async function registerEventsRoutes(app: FastifyInstance, deps: EventsDep
         const {id} = req.params as { id: string };
         try {
             // adminBypass (older clients) no longer matters: a slot's number is a target, not a limit
-            const {part, roleSlotId, userId} = SlotTargetSchema.parse(req.body ?? {});
+            const {part, roleSlotId, userId, confirmOverCap} = SlotTargetSchema.parse(req.body ?? {});
             const registration = await registerUserToEvent(
-                {eventId: id, part, roleSlotId, targetUserId: userId ?? actor.id},
+                {eventId: id, part, roleSlotId, targetUserId: userId ?? actor.id, confirmOverCap},
                 actor,
             );
             return reply.send({success: true, registration});
         } catch (err) {
+            // Beyond the weekly cap: the manager confirms, then sends again with confirmOverCap
+            if (err instanceof OverCapConfirmation) {
+                return reply.status(409).send({
+                    success: false, code: 'over_cap', cap: err.cap, count: err.count,
+                    message: `Cette personne est déjà inscrite à ${err.count} permanence${err.count > 1 ? 's' : ''} cette semaine (maximum conseillé : ${err.cap}).`,
+                });
+            }
             return fail(req, reply, err);
         }
     });

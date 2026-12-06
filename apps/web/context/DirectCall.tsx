@@ -7,7 +7,7 @@ import {toast} from "sonner";
 import {apiFetch} from "@/lib/api";
 import {useSocket} from "@/context/Socket";
 import {useVoice} from "@/context/Voice";
-import {isDoNotDisturb} from "@/lib/presence-store";
+import {silencedForMe} from "@/lib/presence-store";
 import {isDesktop, isWindowActive, showNotification} from "@/lib/desktop";
 import {playEvent} from "@/lib/sounds";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
@@ -189,7 +189,7 @@ export function DirectCallProvider({userId, children}: {userId: string; children
     // rings out), silently in "Ne pas déranger". In the desktop app, a notice when in the background.
     useEffect(() => {
         if (!incoming) return;
-        const quiet = isDoNotDisturb(userId);
+        const quiet = silencedForMe("addressed");
         if (!quiet) playEvent("directCall");
         const ring = quiet ? undefined : window.setInterval(() => playEvent("directCall"), RING_EVERY_MS);
         // The time left (the server's clock may differ a little: at least a few seconds)

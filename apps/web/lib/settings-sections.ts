@@ -18,7 +18,7 @@ export const SETTINGS_SECTIONS = [
     {
         id: "planning",
         label: "Planning",
-        description: "Les créneaux proposés à la création d'un évènement.",
+        description: "Les créneaux proposés à la création d'un évènement, et le nombre de permanences par semaine.",
         permission: "settings.manage",
     },
     {

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {canActOnOthers, planSlotChanges, registrationDeadline} from './planningRules.js';
+import {canActOnOthers, capOutcome, parseWeeklyCap, planningWeek, planSlotChanges, registrationDeadline} from './planningRules.js';
 
 test('deadline: Monday 12:00 Paris time of the event week, in winter and summer', () => {
     // Thursday 26 November 2026, 20:00 Paris (UTC+1)
@@ -69,4 +69,30 @@ test('slot hours: inside the permanence, halves for older apps, nothing for the 
     assert.ok('error' in resolveSlotHours(event, {startsAt: at('18:30'), endsAt: at('21:00')}));
     assert.ok('error' in resolveSlotHours(event, {startsAt: at('21:00'), endsAt: at('22:30')}));
     assert.ok('error' in resolveSlotHours(event, {startsAt: at('21:00'), endsAt: at('20:00')}));
+});
+
+test('a planning week: Monday 0:00 to Monday 0:00, Paris time, across time changes', () => {
+    // Wednesday 9 December 2026, 20:00 Paris (UTC+1)
+    assert.deepEqual(planningWeek(new Date('2026-12-09T19:00:00Z')), {
+        from: new Date('2026-12-06T23:00:00Z'),
+        to: new Date('2026-12-13T23:00:00Z'),
+    });
+    // Sunday 23:30 Paris still belongs to its week
+    assert.deepEqual(planningWeek(new Date('2026-12-13T22:30:00Z')).from, new Date('2026-12-06T23:00:00Z'));
+    // The week of the change to summer time (Sunday 29 March 2026): 167 hours
+    const march = planningWeek(new Date('2026-03-25T12:00:00Z'));
+    assert.deepEqual(march, {from: new Date('2026-03-22T23:00:00Z'), to: new Date('2026-03-29T22:00:00Z')});
+});
+
+test('the weekly cap: 0 or nonsense means no limit', () => {
+    assert.equal(parseWeeklyCap('3'), 3);
+    for (const v of [null, undefined, '', '0', '-2', '2.5', 'abc', '99']) assert.equal(parseWeeklyCap(v), 0, String(v));
+});
+
+test('over the weekly cap: refused for oneself, confirmed by a manager for someone else', () => {
+    assert.equal(capOutcome({cap: 0, alreadyThatWeek: 9, self: true, confirmed: false}), 'ok');
+    assert.equal(capOutcome({cap: 2, alreadyThatWeek: 1, self: true, confirmed: false}), 'ok');
+    assert.equal(capOutcome({cap: 2, alreadyThatWeek: 2, self: true, confirmed: true}), 'refused');
+    assert.equal(capOutcome({cap: 2, alreadyThatWeek: 2, self: false, confirmed: false}), 'confirm');
+    assert.equal(capOutcome({cap: 2, alreadyThatWeek: 3, self: false, confirmed: true}), 'ok');
 });

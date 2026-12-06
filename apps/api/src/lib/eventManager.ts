@@ -13,6 +13,10 @@ import {
     selfLeaveOutcome,
     type PlanningActor,
     type SlotEdit,
+    capOutcome,
+    parseWeeklyCap,
+    planningWeek,
+    WEEKLY_CAP_KEY,
 } from './planningRules.js';
 
 const channelName = (title: string, start: Date) => `${title} du ${format(start, "dd/MM/yyyy")}`;
@@ -252,8 +256,33 @@ async function findTarget(userId: string) {
  * once it is reached. The check and the insert run in one transaction holding the slot row, so the
  * same person cannot be registered twice at once.
  */
+/**
+ * Registering someone beyond the weekly cap: the person acting is asked to confirm (409 with
+ * `over_cap`), then sends the request again with `confirmOverCap`.
+ */
+export class OverCapConfirmation extends Error {
+    constructor(public readonly cap: number, public readonly count: number) {
+        super('over_cap');
+    }
+}
+
+/** The weekly cap (0: none) and how many other permanences `userId` is signed up for that week. */
+export async function weeklyLoad(userId: string, eventId: string, eventStart: Date): Promise<{cap: number; count: number}> {
+    const cap = parseWeeklyCap((await prisma.settings.findUnique({where: {key: WEEKLY_CAP_KEY}}))?.value);
+    if (!cap) return {cap, count: 0};
+    const {from, to} = planningWeek(eventStart);
+    const events = await prisma.event.findMany({
+        where: {
+            id: {not: eventId}, cancelledAt: null, start: {gte: from, lt: to},
+            roleSlots: {some: {registrations: {some: {userId}}}},
+        },
+        select: {id: true},
+    });
+    return {cap, count: events.length};
+}
+
 export async function registerUserToEvent(
-    target: SlotTarget & {targetUserId: string},
+    target: SlotTarget & {targetUserId: string; confirmOverCap?: boolean},
     actor: PlanningActor,
 ) {
     const self = target.targetUserId === actor.id;
@@ -274,6 +303,15 @@ export async function registerUserToEvent(
             ? "Vous n'êtes pas autorisé à vous inscrire à ce créneau."
             : "Cette personne n'a pas le rôle demandé par ce créneau.");
     }
+
+    // Digital well-being: a limit on permanences per week (Configuration › Planning)
+    const load = await weeklyLoad(user.id, target.eventId, event.start);
+    const outcome = capOutcome({cap: load.cap, alreadyThatWeek: load.count, self, confirmed: !!target.confirmOverCap});
+    if (outcome === 'refused') {
+        throw new Error(`Vous êtes déjà inscrit·e à ${load.count} permanence${load.count > 1 ? 's' : ''} cette semaine, `
+            + `le maximum fixé par l'association (${load.cap}). Prenez soin de vous : l'équipe est là.`);
+    }
+    if (outcome === 'confirm') throw new OverCapConfirmation(load.cap, load.count);
 
     const afterDeadline = new Date() > registrationDeadline(event.start);
     const status = self && afterDeadline ? 'pending' : 'confirmed';

@@ -99,3 +99,34 @@ test('devices: the signed-in volunteer registers and removes their own phone', a
     const anonymous = await build(null);
     assert.equal((await anonymous.inject({method: 'POST', url: '/v1/notifications/devices', payload: {token, platform: 'ios'}})).statusCode, 401);
 });
+
+test('well-being choices: quiet hours by quarter of an hour, days off as weekdays', async () => {
+    const {app, saved} = await setup('u1');
+    const ok = await app.inject({method: 'PUT', url: '/v1/notifications/preferences', payload: {onDutyOnly: false, quietStart: 1380, quietEnd: 420, daysOff: [3, 7], restReminder: false}});
+    assert.equal(ok.statusCode, 200);
+    assert.deepEqual(saved[0].changes, {onDutyOnly: false, quietStart: 1380, quietEnd: 420, daysOff: [3, 7], restReminder: false});
+    for (const payload of [{quietStart: 1381}, {quietEnd: 1440}, {quietStart: -15}, {daysOff: [0]}, {daysOff: [8]}, {daysOff: 'mercredi'}, {restReminderAt: null}]) {
+        const res = await app.inject({method: 'PUT', url: '/v1/notifications/preferences', payload});
+        assert.equal(res.statusCode, 400, JSON.stringify(payload));
+    }
+    assert.equal(saved.length, 1);
+});
+
+test('whether I am left alone now, for myself only', async () => {
+    const app = Fastify();
+    const asked: string[] = [];
+    await registerNotificationsRoutes(app, {
+        authenticate: async () => 'u1',
+        getPreferences: async () => null,
+        savePreferences: async () => DEFAULT_PREFERENCES,
+        upcomingPermanences: async () => [],
+        quietNow: async (userId) => {
+            asked.push(userId);
+            return {reason: 'quietHours', until: 1_000};
+        },
+    });
+    const res = await app.inject('/v1/notifications/quiet?userId=u2');
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.json().quiet, {reason: 'quietHours', until: 1_000});
+    assert.deepEqual(asked, ['u1']);
+});

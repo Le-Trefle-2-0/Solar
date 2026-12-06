@@ -17,7 +17,7 @@ import {
     X
 } from "lucide-react";
 import * as LucideIcons from "lucide-react";
-import React, {FormEvent, useEffect, useRef, useState} from "react";
+import React, {FormEvent, useEffect, useMemo, useRef, useState} from "react";
 import {EventData, formVolunteer, Msg, MsgWithID} from "@/lib/interface";
 import {format} from "date-fns";
 import {slotHours} from "@/lib/planning";
@@ -91,8 +91,10 @@ import {
     type Shortcodes,
 } from "@/lib/emoji-shortcodes";
 import {roleColorOf} from "@/lib/role-colors";
-import {presenceLook, presenceUntilLabel} from "@/lib/presence";
-import {applyPresenceEvent, loadPresences, presenceOf, useNow, usePresences} from "@/lib/presence-store";
+import {presenceLook} from "@/lib/presence";
+import {applyPresenceEvent, isDoNotDisturb, loadPresences, presenceOf, useNow, usePresences} from "@/lib/presence-store";
+import {ON_DUTY_EARLY_MS} from "@/lib/quiet-time";
+import {MentionWarningDialog, type QuietMention, ScheduleButton, ScheduledList, useScheduledMessages, whenLabel} from "@/components/chat-schedule";
 
 /** "Nouveaux messages" divider: cleared once it has been fully on screen. One observer, cleaned up. */
 function UnreadSeparator({onSeen}: { onSeen: () => void }) {
@@ -283,6 +285,74 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
         }
     };
 
+    /**
+     * The text to send: the "@Name" and "#Salon" picked from the suggestions as mentions, the
+     * ":name:" and the smileys left (";)" at the very end) as emoji
+     */
+    const prepareContent = (draft: string) =>
+        replaceEmoticons(replaceShortcodes(withChannelTokens(withMentionTokens(draft, pickedMentions), pickedChannels), shortcodes ?? {}));
+
+    const clearComposer = () => {
+        setCurrentMsg("");
+        setReplyTo(null);
+        setMention(null);
+        setEmojiPick(null);
+        setChannelPick(null);
+    };
+
+    const sendDraft = async (draft: string) => {
+        const reply = replyTo;
+        clearComposer();
+        const sent = await sendMessage(prepareContent(draft));
+        // Not saved: the text and the reply come back, so nothing typed is lost
+        if (!sent) {
+            setCurrentMsg(current => current || draft);
+            setReplyTo(current => current ?? reply);
+        } else {
+            setPickedMentions(new Map());
+            setPickedChannels(new Map());
+        }
+    };
+
+    // ---- Digital well-being: scheduled send, and a word before mentioning someone resting
+    /** Not in an écoute: the person listened to reads it live */
+    const canSchedule = status === 0;
+    const scheduled = useScheduledMessages(channelID, canSchedule);
+    const scheduleDraft = async (at: Date): Promise<boolean> => {
+        const draft = currentMsg.trim();
+        if (!draft) {
+            toast.error("Écrivez d'abord le message à programmer.");
+            return false;
+        }
+        try {
+            await apiFetch("/v1/scheduled-messages", {
+                method: "POST",
+                body: JSON.stringify({channelId: channelID, content: prepareContent(currentMsg), replyID: replyTo?.id ?? null, sendAt: at.toISOString()}),
+            });
+            clearComposer();
+            setPickedMentions(new Map());
+            setPickedChannels(new Map());
+            toast.success(`Message programmé ${whenLabel(at)}`, {description: "Vous seul·e le voyez d'ici là, sous la zone de saisie."});
+            void scheduled.reload();
+            return true;
+        } catch (error) {
+            toast.error((error as Error)?.message || "Le message n'a pas pu être programmé.");
+            return false;
+        }
+    };
+    /** The members mentioned in the box who are not connected or in Ne pas déranger */
+    const [quietMentions, setQuietMentions] = useState<QuietMention[] | null>(null);
+    const quietMentionsIn = (draft: string): QuietMention[] => {
+        if (!canMention) return [];
+        const result: QuietMention[] = [];
+        for (const [name, id] of pickedMentions) {
+            if (id === session?.user.id || !draft.includes(`@${name}`)) continue;
+            if (isDoNotDisturb(id)) result.push({id, name, why: "dnd"});
+            else if (!onlineIds.has(id)) result.push({id, name, why: "offline"});
+        }
+        return result;
+    };
+
     const sendForm = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
@@ -293,27 +363,10 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                 return toast.error(error.issues[0].message);
             }
         }
-        if (currentMsg !== "") {
-            const draft = currentMsg;
-            const reply = replyTo;
-            setCurrentMsg("");
-            setReplyTo(null);
-            setMention(null);
-            setEmojiPick(null);
-            setChannelPick(null);
-            // The "@Name" and "#Salon" picked from the suggestions are sent as mentions, the
-            // ":name:" and the smileys left (";)" at the very end) as emoji
-            const tokens = withChannelTokens(withMentionTokens(draft, pickedMentions), pickedChannels);
-            const sent = await sendMessage(replaceEmoticons(replaceShortcodes(tokens, shortcodes ?? {})));
-            // Not saved: the text and the reply come back, so nothing typed is lost
-            if (!sent) {
-                setCurrentMsg(current => current || draft);
-                setReplyTo(current => current ?? reply);
-            } else {
-                setPickedMentions(new Map());
-                setPickedChannels(new Map());
-            }
-        }
+        if (currentMsg === "") return;
+        const quiet = quietMentionsIn(currentMsg);
+        if (quiet.length) return setQuietMentions(quiet);
+        await sendDraft(currentMsg);
     }
 
     // As on Discord: typing while the page is in front, wherever the focus is (not in another
@@ -369,6 +422,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
 
     const [onlineUsers, setOnlineUsers] = useState<UserFromList[]>([]);
     const [allMembers, setAllMembers] = useState<UserFromList[]>([]);
+    const memberNames = useMemo(() => new Map(allMembers.map(m => [m.id, m.username])), [allMembers]);
     /** The members, for the socket handlers (which keep their first render's values) */
     const allMembersRef = useRef<UserFromList[]>([]);
     useEffect(() => {
@@ -522,6 +576,18 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
     /** Members' statuses (online, absent, ne pas déranger), shown on the online ones */
     const presences = usePresences();
     const presenceNow = useNow();
+    /**
+     * Digital well-being: who is connected, and their status, show only in a permanence's channel
+     * while it is on (from half an hour before). Elsewhere the members are listed without them.
+     */
+    const presenceShown = !!eventInfo && !eventInfo.cancelledAt
+        && new Date(eventInfo.start).getTime() - ON_DUTY_EARLY_MS <= presenceNow && presenceNow < new Date(eventInfo.end).getTime();
+    // The permanence of this channel, if it is one: whether statuses show here
+    const permanenceChannel = status === 0 && !isDirect && !isVolunteers && channelID !== "1";
+    useEffect(() => {
+        if (permanenceChannel) void fetchEventInfo();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once per channel
+    }, [channelID, permanenceChannel]);
     useEffect(() => {
         const load = () => apiFetch('/v1/admin/roles')
             .then((res: any) => setConfiguredRoles(Array.isArray(res?.roles) ? res.roles : []))
@@ -1225,33 +1291,21 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
         <div className="flex flex-row w-full min-w-0">
             <div className={cn("flex flex-col relative gap-4 flex-1 min-w-0", compact ? "h-full p-2" : "h-svh p-3")} ref={rootDivRef}>
                 {directOther && (() => {
-                    const online = onlineIds.has(directOther.id);
-                    const presence = presenceOf(presences, directOther.id, presenceNow);
-                    const look = presenceLook(presence.status);
-                    const until = online ? presenceUntilLabel(presence.until, presenceNow) : null;
                     return (
-                        // Who this conversation is with, and whether they are there
+                        // Who this conversation is with (not whether they are there: statuses show
+                        // in a permanence's channel only, while it is on)
                         <header className="flex shrink-0 items-center gap-3 border-b px-2 pb-3">
                             <MemberProfileCard userId={directOther.id} name={directOther.username} image={directOther.image}
                                                side="bottom" className="flex min-w-0 items-center gap-3 p-1">
-                                <span className="relative shrink-0">
-                                    <Avatar className="h-9 w-9 rounded-lg border">
-                                        <AvatarImage src={directOther.image || ""} alt=""/>
-                                        <AvatarFallback className="rounded-lg bg-primary text-primary-foreground font-bold">
-                                            {directOther.username.slice(0, 2).toUpperCase()}
-                                        </AvatarFallback>
-                                    </Avatar>
-                                    <span aria-hidden className={cn("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-background",
-                                        online ? look.dot : "bg-muted-foreground/40")}/>
-                                </span>
-                                <span className="grid min-w-0 leading-tight">
-                                    <span className="truncate font-semibold"
-                                          style={colorOf(directOther.role) ? {color: colorOf(directOther.role)!} : undefined}>
-                                        {directOther.username}
-                                    </span>
-                                    <span className="truncate text-xs text-muted-foreground">
-                                        {online ? `${look.label}${until ? ` ${until}` : ""}` : "Hors ligne"}
-                                    </span>
+                                <Avatar className="h-9 w-9 shrink-0 rounded-lg border">
+                                    <AvatarImage src={directOther.image || ""} alt=""/>
+                                    <AvatarFallback className="rounded-lg bg-primary text-primary-foreground font-bold">
+                                        {directOther.username.slice(0, 2).toUpperCase()}
+                                    </AvatarFallback>
+                                </Avatar>
+                                <span className="truncate font-semibold"
+                                      style={colorOf(directOther.role) ? {color: colorOf(directOther.role)!} : undefined}>
+                                    {directOther.username}
                                 </span>
                             </MemberProfileCard>
                             <DirectCallButton channelId={channelID} name={directOther.username}/>
@@ -2059,11 +2113,25 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                             </PopoverContent>
                         </Popover>
 
+                        {canSchedule && (
+                            <ScheduleButton disabled={!currentMsg.trim()} onSchedule={scheduleDraft}/>
+                        )}
                         <Button type="submit" variant="ghost" size="icon" aria-label="Envoyer le message" disabled={status == 3 || status == 4}>
                             <Send aria-hidden/>
                         </Button>
                     </form>
                     )}
+                    {canSchedule && <ScheduledList list={scheduled.list} cancel={id => void scheduled.cancel(id)} names={memberNames}/>}
+                    <MentionWarningDialog targets={quietMentions} canSchedule={canSchedule}
+                                          onCancel={() => setQuietMentions(null)}
+                                          onSend={() => {
+                                              setQuietMentions(null);
+                                              void sendDraft(currentMsg);
+                                          }}
+                                          onSchedule={at => {
+                                              setQuietMentions(null);
+                                              void scheduleDraft(at);
+                                          }}/>
                 </div>
             </div>
 
@@ -2138,16 +2206,18 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                                                                         <span
                                                                             className="text-sm font-medium truncate">{user.name}</span>
                                                                         <div className="flex gap-1.5 items-center">
-                                                                            <span className={cn(
-                                                                                "w-2 h-2 rounded-full",
-                                                                                isOnline ? "bg-green-500" : "bg-gray-400"
-                                                                            )}/>
-                                                                            <span
-                                                                                className="text-[10px] text-muted-foreground uppercase">
-                                                                                {isOnline ? "En ligne" : "Hors ligne"}
-                                                                            </span>
-                                                                            <span
-                                                                                className="text-muted-foreground">·</span>
+                                                                            {presenceShown && <>
+                                                                                <span className={cn(
+                                                                                    "w-2 h-2 rounded-full",
+                                                                                    isOnline ? "bg-green-500" : "bg-gray-400"
+                                                                                )}/>
+                                                                                <span
+                                                                                    className="text-[10px] text-muted-foreground uppercase">
+                                                                                    {isOnline ? "En ligne" : "Hors ligne"}
+                                                                                </span>
+                                                                                <span
+                                                                                    className="text-muted-foreground">·</span>
+                                                                            </>}
                                                                             <Badge
                                                                                 variant={isAvailableForListening ? "default" : "secondary"}
                                                                                 className={cn("px-1 py-0 text-[9px] h-3.5 leading-none", isAvailableForListening && "bg-green-600 hover:bg-green-700 text-white border-transparent")}>
@@ -2178,14 +2248,17 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                         )}
                     </div>
                     <small className="text-sm leading-none font-medium">
-                        {onlineMemberCount} membre{onlineMemberCount >= 2 ? "s" : ""} connecté{onlineMemberCount >= 2 ? "s" : ""}
+                        {presenceShown
+                            ? `${onlineMemberCount} membre${onlineMemberCount >= 2 ? "s" : ""} connecté${onlineMemberCount >= 2 ? "s" : ""}`
+                            : `${allMembers.length} membre${allMembers.length >= 2 ? "s" : ""}`}
                     </small>
                 </div>
                 <div className="flex flex-col overflow-y-auto">
                     {Object.entries(
                         (() => {
-                            // Only those who may see this channel; online if connected to Solar
-                            const merged = allMembers.map(m => ({...m, isOnline: onlineIds.has(m.id)}));
+                            // Only those who may see this channel; online if connected to Solar. Outside a
+                            // permanence in progress, all listed alike: no one is "Hors ligne"
+                            const merged = allMembers.map(m => ({...m, isOnline: !presenceShown || onlineIds.has(m.id)}));
 
                             const online = merged.filter(m => m.isOnline);
                             const offline = merged.filter(m => !m.isOnline);
@@ -2241,7 +2314,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                                                         {user.username?.slice(0, 2).toUpperCase() || "US"}
                                                     </AvatarFallback>
                                                 </Avatar>
-                                                {user.isOnline && (() => {
+                                                {presenceShown && user.isOnline && (() => {
                                                     const look = presenceLook(presenceOf(presences, user.id, presenceNow).status);
                                                     return (
                                                         <span title={look.label}

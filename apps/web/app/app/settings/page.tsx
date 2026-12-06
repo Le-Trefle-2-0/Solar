@@ -44,12 +44,14 @@ import {
     Music,
     X,
     Monitor,
+    Moon,
     Smartphone,
     Trash2,
     Upload
 } from "lucide-react";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
 import {NotificationSettings} from "@/components/settings/notification-settings";
+import {WellbeingSettings} from "@/components/settings/wellbeing-settings";
 import {AppearanceSettings} from "@/components/settings/appearance-settings";
 import {AccessibilitySettings} from "@/components/settings/accessibility-settings";
 import {AudioSettings} from "@/components/settings/audio-settings";
@@ -78,6 +80,7 @@ const SECTIONS = [
     ]},
     {group: "Application", items: [
         {value: "notifications", label: "Notifications", icon: Bell},
+        {value: "rest", label: "Repos", icon: Moon},
         {value: "appearance", label: "Apparence", icon: Palette},
         {value: "accessibility", label: "Accessibilité", icon: Contrast},
         {value: "audio", label: "Audio", icon: Volume2},
@@ -995,6 +998,9 @@ export default function SettingsPage() {
                     {/* Notifications Tab */}
                     <TabsContent value="notifications" className="min-w-0 space-y-6">
                         <NotificationSettings/>
+                    </TabsContent>
+                    <TabsContent value="rest" className="min-w-0 space-y-6">
+                        <WellbeingSettings/>
                     </TabsContent>
 
                     <TabsContent value="appearance" className="min-w-0 space-y-6">

@@ -20,9 +20,17 @@ export async function purgeMembershipRecords(now = new Date()): Promise<number> 
     return due.length;
 }
 
+/** The days a member used Solar (their « pense à te reposer » message) are kept 30 days. */
+export const ACTIVE_DAYS_KEPT = 30;
+
+export async function purgeActiveDays(now = new Date()): Promise<number> {
+    const before = new Date(now.getTime() - ACTIVE_DAYS_KEPT * 24 * 3600_000);
+    return (await prisma.activeDay.deleteMany({where: {day: {lt: before}}})).count;
+}
+
 export function startRetentionJobs() {
-    const run = () => purgeMembershipRecords()
-        .then(n => {
+    const run = () => Promise.all([purgeMembershipRecords(), purgeActiveDays()])
+        .then(([n]) => {
             if (n) console.log(`[retention] ${n} former volunteer record(s) erased after 5 years`);
         })
         .catch(e => console.warn('[retention]', e));

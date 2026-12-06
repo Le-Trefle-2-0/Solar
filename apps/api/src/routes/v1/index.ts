@@ -27,6 +27,8 @@ import {registerSpectateRoutes} from './spectate.js';
 import {registerReceptionRoutes} from './reception.js';
 import {registerLiveActivityRoutes} from './liveActivity.js';
 import {registerNotificationsRoutes} from './notifications.js';
+import {registerScheduledMessagesRoutes} from './scheduledMessages.js';
+import {registerTeamLoadRoutes} from './teamLoad.js';
 
 import {registerProfileSyncRoutes} from './profileSync.js';
 import {registerPermanenceBoardRoutes} from './permanenceBoard.js';
@@ -41,6 +43,8 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerTicketsRoutes(app);
     await registerKeysRoutes(app);
     await registerMessageRoutes(app);
+    await registerScheduledMessagesRoutes(app);
+    await registerTeamLoadRoutes(app);
     await registerReactionsRoutes(app);
     await registerEventsRoutes(app);
     await registerAdminRoutes(app);

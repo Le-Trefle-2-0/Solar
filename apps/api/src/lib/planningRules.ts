@@ -58,6 +58,49 @@ export function registrationDeadline(eventStart: Date, timeZone = PLANNING_TIME_
     return zonedTimeToInstant(monday.getUTCFullYear(), monday.getUTCMonth() + 1, monday.getUTCDate(), 12, 0, timeZone);
 }
 
+/** The week (Monday 0:00 to the next Monday 0:00, Paris time) of `date`. */
+export function planningWeek(date: Date, timeZone = PLANNING_TIME_ZONE): {from: Date; to: Date} {
+    const p = zonedParts(date, timeZone);
+    const monday = new Date(Date.UTC(p.year, p.month - 1, p.day - WEEKDAYS.indexOf(p.weekday)));
+    const next = new Date(monday.getTime() + 7 * 24 * 3600_000);
+    return {
+        from: zonedTimeToInstant(monday.getUTCFullYear(), monday.getUTCMonth() + 1, monday.getUTCDate(), 0, 0, timeZone),
+        to: zonedTimeToInstant(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), 0, 0, timeZone),
+    };
+}
+
+/** The calendar month (Paris time) of `date`, `offset` months later (negative: earlier). */
+export function planningMonth(date: Date, offset = 0, timeZone = PLANNING_TIME_ZONE): {from: Date; to: Date} {
+    const p = zonedParts(date, timeZone);
+    const first = new Date(Date.UTC(p.year, p.month - 1 + offset, 1));
+    const next = new Date(Date.UTC(p.year, p.month + offset, 1));
+    return {
+        from: zonedTimeToInstant(first.getUTCFullYear(), first.getUTCMonth() + 1, 1, 0, 0, timeZone),
+        to: zonedTimeToInstant(next.getUTCFullYear(), next.getUTCMonth() + 1, 1, 0, 0, timeZone),
+    };
+}
+
+/** The setting: how many permanences a member may sign up for per week; 0 for no limit. */
+export const WEEKLY_CAP_KEY = 'planning_weekly_cap';
+export const MAX_WEEKLY_CAP = 14;
+
+export function parseWeeklyCap(value: string | null | undefined): number {
+    const n = Number(value);
+    return Number.isInteger(n) && n > 0 && n <= MAX_WEEKLY_CAP ? n : 0;
+}
+
+/**
+ * Digital well-being: signing up for one more permanence that week. Within the cap (or no cap): ok.
+ * Over it, a volunteer signing themself up is refused; someone registering them (to fill a gap)
+ * is warned first, and goes ahead once they confirm.
+ */
+export function capOutcome({cap, alreadyThatWeek, self, confirmed}: {cap: number; alreadyThatWeek: number; self: boolean; confirmed: boolean}):
+    'ok' | 'refused' | 'confirm' {
+    if (cap <= 0 || alreadyThatWeek < cap) return 'ok';
+    if (self) return 'refused';
+    return confirmed ? 'ok' : 'confirm';
+}
+
 /**
  * What "leave this slot" does for the person registered. Before the deadline, or for a request
  * not accepted yet, or for someone who manages the slot: they leave. After the deadline a
