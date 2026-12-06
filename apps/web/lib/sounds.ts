@@ -6,9 +6,44 @@
 import {readAudioPrefs} from '@/lib/audio-prefs';
 
 /** One note of a cue: when it starts (s), how long it rings (s), its pitch (Hz). */
-type Note = { at: number; length: number; freq: number; type?: OscillatorType; gain?: number; glideTo?: number };
+type Note = { at: number; length: number; freq: number; type?: OscillatorType; gain?: number; glideTo?: number; attack?: number };
 
-export type SoundId = 'chime' | 'bell' | 'bubble' | 'soft' | 'alert' | 'rise' | 'fall' | 'click' | 'tick';
+/** The time over which a note fades to the engine's floor (1/10 000), for a decay of time constant `tau` (s) */
+const fadeOver = (tau: number) => tau * Math.log(1e4);
+
+/**
+ * A marimba note: the bar's tone, its fourth harmonic and the mallet's brief tick, each fading on
+ * its own; a lower bar rings longer.
+ */
+function marimba(at: number, freq: number): Note[] {
+    const decay = 0.32 * Math.sqrt(523 / freq);
+    return [
+        {at, freq, length: fadeOver(decay), gain: 0.55, attack: 0.004},
+        {at, freq: freq * 4, length: fadeOver(0.035), gain: 0.066, attack: 0.003},
+        {at, freq: freq * 9.9, length: fadeOver(0.006), gain: 0.0165, attack: 0.002},
+    ];
+}
+
+const NOTE_HZ = {G4: 392, A4: 440, B4: 493.88, D5: 587.33, E5: 659.26} as const;
+
+/**
+ * The incoming call's ringtone, in a voice's range: three "ta-ta-TAM" ending higher each time
+ * (sixteenths of RINGTONE_STEP), played twice with a breath of RINGTONE_GAP. The call rings it again
+ * after a pause (context/DirectCall.tsx).
+ */
+const RINGTONE_STEP = 0.16;
+const RINGTONE_GAP = 0.6;
+const RINGTONE_MOTIF: [number, keyof typeof NOTE_HZ][] = [
+    [0, 'G4'], [1, 'A4'], [2, 'D5'], [4, 'G4'], [5, 'A4'], [6, 'E5'], [8, 'G4'], [9, 'A4'], [10, 'B4'], [11, 'D5'],
+];
+
+function ringtoneNotes(): Note[] {
+    const motifLength = (RINGTONE_MOTIF[RINGTONE_MOTIF.length - 1][0] + 1) * RINGTONE_STEP;
+    return [0, motifLength + RINGTONE_GAP].flatMap(start =>
+        RINGTONE_MOTIF.flatMap(([step, note]) => marimba(start + step * RINGTONE_STEP, NOTE_HZ[note])));
+}
+
+export type SoundId = 'chime' | 'bell' | 'bubble' | 'soft' | 'alert' | 'ringtone' | 'rise' | 'fall' | 'click' | 'tick';
 
 /** `level`: short cues sound quieter than long ones at the same volume, so they are raised a little. */
 export const SOUNDS: Record<SoundId, { label: string; notes: Note[]; level?: number }> = {
@@ -22,6 +57,8 @@ export const SOUNDS: Record<SoundId, { label: string; notes: Note[]; level?: num
     ], level: 1.5},
     soft: {label: 'Douce', notes: [{at: 0, length: 0.45, freq: 660, type: 'triangle'}, {at: 0.18, length: 0.6, freq: 880, type: 'triangle'}]},
     alert: {label: 'Appel', notes: [{at: 0, length: 0.2, freq: 988, type: 'square', gain: 0.35}, {at: 0.24, length: 0.2, freq: 988, type: 'square', gain: 0.35}, {at: 0.48, length: 0.35, freq: 1319, type: 'square', gain: 0.35}]},
+    // An incoming call: a marimba motif played twice, with a breath between (ringtone below)
+    ringtone: {label: 'Sonnerie', notes: ringtoneNotes(), level: 1.3},
     rise: {label: 'Montée', notes: [{at: 0, length: 0.18, freq: 587}, {at: 0.12, length: 0.3, freq: 880}]},
     fall: {label: 'Descente', notes: [{at: 0, length: 0.18, freq: 880}, {at: 0.12, length: 0.3, freq: 587}]},
     // Microphone on and off: two notes going up or down, as in Discord, long enough to be heard
@@ -35,13 +72,14 @@ export const SOUNDS: Record<SoundId, { label: string; notes: Note[]; level?: num
     ], level: 1.4},
 };
 
-export type SoundEvent = 'ticketOpened' | 'ticketAssigned' | 'ticketMessage' | 'permanenceStart' | 'voiceJoin' | 'voiceLeave' | 'voiceMute' | 'voiceUnmute';
+export type SoundEvent = 'ticketOpened' | 'ticketAssigned' | 'ticketMessage' | 'permanenceStart' | 'directCall' | 'voiceJoin' | 'voiceLeave' | 'voiceMute' | 'voiceUnmute';
 
 export const SOUND_EVENTS: { id: SoundEvent; label: string; help: string; group: 'Écoutes' | 'Permanence' | 'Vocal' }[] = [
     {id: 'ticketOpened', group: 'Écoutes', label: 'Nouvelle écoute en attente', help: "Pendant vos permanences, si vous pouvez attribuer les écoutes."},
     {id: 'ticketAssigned', group: 'Écoutes', label: 'Écoute attribuée', help: 'Une écoute vient de vous être confiée.'},
     {id: 'ticketMessage', group: 'Écoutes', label: 'Message dans une de vos écoutes', help: "Sauf si vous lisez déjà cette conversation."},
     {id: 'permanenceStart', group: 'Permanence', label: 'Début de permanence', help: "Au moment du rappel choisi dans Notifications."},
+    {id: 'directCall', group: 'Vocal', label: 'Appel entrant', help: "Un membre vous appelle en message privé : la sonnerie revient jusqu'à ce que vous répondiez (sauf en « Ne pas déranger »)."},
     {id: 'voiceJoin', group: 'Vocal', label: "Quelqu'un rejoint le vocal", help: 'Et quand vous êtes connecté·e.'},
     {id: 'voiceLeave', group: 'Vocal', label: "Quelqu'un quitte le vocal", help: 'Et quand vous partez.'},
     {id: 'voiceMute', group: 'Vocal', label: 'Micro coupé', help: 'Avec le bouton micro (pas avec « appuyer pour parler »).'},
@@ -72,6 +110,7 @@ export const DEFAULT_SOUND_PREFS: SoundPrefs = {
         ticketAssigned: {enabled: true, sound: 'chime'},
         ticketMessage: {enabled: true, sound: 'bubble'},
         permanenceStart: {enabled: true, sound: 'bell'},
+        directCall: {enabled: true, sound: 'ringtone'},
         voiceJoin: {enabled: true, sound: 'rise'},
         voiceLeave: {enabled: true, sound: 'fall'},
         voiceMute: {enabled: true, sound: 'tick'},
@@ -192,7 +231,7 @@ export async function playCue(sound: SoundId, volume: number, outputDeviceId = '
         if (n.glideTo) osc.frequency.exponentialRampToValueAtTime(n.glideTo, start + n.at + n.length);
         const peak = n.gain ?? 1;
         env.gain.setValueAtTime(0.0001, start + n.at);
-        env.gain.exponentialRampToValueAtTime(peak, start + n.at + 0.012);
+        env.gain.exponentialRampToValueAtTime(peak, start + n.at + (n.attack ?? 0.012));
         env.gain.exponentialRampToValueAtTime(0.0001, start + n.at + n.length);
         osc.connect(env).connect(master);
         osc.start(start + n.at);

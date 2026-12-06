@@ -32,8 +32,12 @@ const GOOD = 'a'.repeat(64);
 const BAD = 'b'.repeat(64);
 const token = (t: string, channelId = 'live') => ({channelId, exp: Date.now() + 30 * 60_000, t});
 
-// Fake API: "perm" is a permanence channel, "live" a voice ticket handled by "vol".
+// Fake API: "perm" is a permanence channel, "live" a voice ticket handled by "vol", "dm-ab" a
+// private conversation (c is let in too, to check the room holds two).
 const authorize = async ({room, userId, token}: {room: {type: string; channelId: string}; userId?: string; token?: unknown}): Promise<Grant> => {
+    if (room.type === 'direct') {
+        return userId && room.channelId === 'dm-ab' && ['a', 'b', 'c'].includes(userId) ? {allowed: true, role: 'volunteer', userId, name: userId} : {allowed: false, reason: 'forbidden'};
+    }
     if (room.type === 'permanence') {
         return userId && room.channelId === 'perm' ? {allowed: true, role: 'volunteer', userId, name: userId} : {allowed: false, reason: 'forbidden'};
     }
@@ -202,4 +206,20 @@ test('voice: joins are limited per connection, so the API is not asked in a loop
     for (let i = 0; i <= MAX_JOINS_PER_MINUTE; i++) answers.push(await ask(visitor, 'join', {room: {type: 'ticket', channelId: 'live'}}));
     assert.deepEqual(answers.at(-1), {error: 'rate_limited'});
     assert.equal(answers.filter(a => (a as {error?: string}).error === 'rate_limited').length, 1);
+});
+
+test('voice: a private conversation call holds its two members, its state goes to that conversation', async () => {
+    const a = await client({jwt: 'jwt-a'});
+    const b = await client({jwt: 'jwt-b'});
+    const c = await client({jwt: 'jwt-c'});
+    assert.deepEqual(await ask(a, 'join', {room: {type: 'direct', channelId: 'other'}}), {error: 'forbidden'});
+    assert.ok(!(await ask(a, 'join', {room: {type: 'direct', channelId: 'dm-ab'}})).error);
+    assert.ok(!(await ask(b, 'join', {room: {type: 'direct', channelId: 'dm-ab'}})).error);
+    assert.deepEqual(await ask(c, 'join', {room: {type: 'direct', channelId: 'dm-ab'}}), {error: 'room_full'});
+    const last = states.filter(s => s.channelId === 'dm-ab').at(-1) as Extract<RoomState, {type: 'direct'}>;
+    assert.equal(last.type, 'direct');
+    assert.deepEqual(last.participants.map(p => p.name).sort(), ['a', 'b']);
+    a.disconnect();
+    b.disconnect();
+    c.disconnect();
 });

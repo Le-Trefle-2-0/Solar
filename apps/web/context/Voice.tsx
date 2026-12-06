@@ -26,7 +26,8 @@ interface VoiceContextValue {
     muted: boolean;
     /** Push-to-talk (Paramètres > Audio): its key's name, null when off; `talking` while it is held. */
     pushToTalk: {label: string; talking: boolean} | null;
-    join: (room: ActiveVoiceRoom) => Promise<void>;
+    /** Whether the room was joined (refusals and errors are shown as a toast) */
+    join: (room: ActiveVoiceRoom) => Promise<boolean>;
     leave: () => void;
     toggleMute: () => void;
 }
@@ -37,7 +38,7 @@ const VoiceContext = createContext<VoiceContextValue>({
     participants: [],
     muted: false,
     pushToTalk: null,
-    join: async () => undefined,
+    join: async () => false,
     leave: () => undefined,
     toggleMute: () => undefined,
 });
@@ -67,7 +68,7 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
         const jwt = await getJwt();
         if (!jwt) {
             toast.error("Session expirée, reconnectez-vous.");
-            return;
+            return false;
         }
         setRoom(next);
         // Muted from the start when asked, and always with push-to-talk: the key opens the microphone
@@ -106,6 +107,7 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
         session.muted = startMuted;
         sessionRef.current = session;
         await session.start();
+        return sessionRef.current === session;
     }, [leave]);
 
     const toggleMute = useCallback(() => {

@@ -18,6 +18,7 @@ import {registerNewslettersRoutes} from './newsletters.js';
 import {registerInternalRoutes} from './internal.js';
 import {registerVoiceRoutes} from './voice.js';
 import {registerInternalVoiceRoutes} from './internalVoice.js';
+import {registerDirectCallRoutes} from './directCall.js';
 import {registerBotBridgeRoutes} from './botBridge.js';
 import {registerTicketInfoRoutes} from './ticketInfo.js';
 import {registerPresenceRoutes} from './presence.js';
@@ -53,6 +54,7 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerInternalRoutes(app);
     await registerVoiceRoutes(app);
     await registerInternalVoiceRoutes(app);
+    await registerDirectCallRoutes(app);
     await registerBotBridgeRoutes(app);
     await registerTicketInfoRoutes(app);
     await registerPresenceRoutes(app);

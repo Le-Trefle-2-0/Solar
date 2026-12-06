@@ -106,6 +106,15 @@ export function directMessageNotice(authorName: string, channelId: string): Push
     };
 }
 
+export function directCallNotice(callerName: string, channelId: string): PushNotice {
+    return {
+        title: 'Appel',
+        body: `${callerName} vous appelle.`,
+        data: {kind: 'direct', channelId},
+        key: `call:${channelId}`,
+    };
+}
+
 export function ticketAssignedNotice(ticketId: number, channelId: string): PushNotice {
     return {
         title: 'Nouvelle écoute attribuée',
@@ -283,6 +292,11 @@ export function pushTicketMessage(channelId: string, authorId: string | null) {
 /** A direct message, to the other member of the conversation. */
 export function pushDirectMessage(recipientId: string, authorName: string, channelId: string) {
     background(() => pushTo([recipientId], directMessageNotice(authorName, channelId), 'directMessage', {quietInDoNotDisturb: true}));
+}
+
+/** A call in a private conversation, to the one called: every time, like a ringing phone. */
+export function pushDirectCall(recipientId: string, callerName: string, channelId: string) {
+    background(() => pushTo([recipientId], directCallNotice(callerName, channelId), 'directMessage', {throttle: false, quietInDoNotDisturb: true}));
 }
 
 /** An écoute assigned to someone, unless they took it themselves. */

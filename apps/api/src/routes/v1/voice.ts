@@ -10,6 +10,7 @@ import {issueVoiceToken, verifyVoiceToken, type VoiceToken, voiceLink} from '../
 import {APP_URL} from '../../env.js';
 import {endVoiceCall} from '../../lib/voiceControl.js';
 import {isActiveManager} from '../../lib/activeManagers.js';
+import {findDirectParticipants} from '../../lib/directMessages.js';
 
 /**
  * Voice tickets. A ticket is text by default; the volunteer handling it can switch it to voice.
@@ -36,12 +37,14 @@ export interface VoiceRouteDeps {
     /** State of every room, from the voice service. */
     fetchRooms: () => Promise<VoiceRoomState[]>;
     findAssignedChannelIds: (userId: string) => Promise<string[]>;
+    /** The two members of a private conversation, [] if there is none */
+    findDirectParticipants: (channelId: string) => Promise<string[]>;
     /** lib/activeManagers.ts */
     isActiveManager?: (userId: string, permissions: string[]) => Promise<boolean>;
 }
 
 export type VoiceRoomState =
-    | {type: 'permanence'; channelId: string; participants: {peerId: string; name: string; muted: boolean}[]}
+    | {type: 'permanence' | 'direct'; channelId: string; participants: {peerId: string; name: string; muted: boolean}[]}
     | {type: 'ticket'; channelId: string; volunteer: boolean; visitor: boolean};
 
 const defaultDeps: VoiceRouteDeps = {
@@ -77,6 +80,7 @@ const defaultDeps: VoiceRouteDeps = {
         where: {assignedUserId: userId, channelId: {not: null}},
         select: {channelId: true},
     })).map(t => t.channelId!),
+    findDirectParticipants,
 };
 
 const CHANNEL_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -142,7 +146,8 @@ export async function registerVoiceRoutes(app: FastifyInstance, deps: VoiceRoute
     });
 
     // Who is in which voice room: permanence rooms for every member; the state of ticket calls
-    // for the active managers (#333) and for the volunteer assigned to the ticket.
+    // for the active managers (#333) and for the volunteer assigned to the ticket; a call in a
+    // private conversation for its two members only, managers included.
     app.get('/v1/voice/status', async (req, reply) => {
         const userId = await deps.authenticate(req);
         if (!userId) return reply.status(401).send('unauthorized');
@@ -156,9 +161,13 @@ export async function registerVoiceRoutes(app: FastifyInstance, deps: VoiceRoute
         const readAll = await (deps.isActiveManager ?? isActiveManager)(userId, perms);
         // Assigned écoutes need the listening permission too (#249)
         const assigned = readAll ? null : new Set(hasPermission(perms, 'tickets.send_message') ? await deps.findAssignedChannelIds(userId) : []);
+        const direct = await Promise.all(rooms.filter(r => r.type === 'direct')
+            .map(async r => (await deps.findDirectParticipants(r.channelId)).includes(userId) ? r.channelId : null));
+        const mine = new Set(direct.filter(Boolean));
         return reply.send({
             available: true,
-            rooms: rooms.filter(r => r.type === 'permanence' || readAll || assigned!.has(r.channelId)),
+            rooms: rooms.filter(r => r.type === 'direct' ? mine.has(r.channelId)
+                : r.type === 'permanence' || readAll || assigned!.has(r.channelId)),
         });
     });
 

@@ -8,6 +8,7 @@ import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
 import {SocketProvider} from "@/context/Socket";
 import {VoiceProvider} from "@/context/Voice";
+import {DirectCallProvider} from "@/context/DirectCall";
 import {DocumentSubmissionDialog} from "@/components/users/document-submission-dialog";
 import {AccountOnHold} from "@/components/users/account-on-hold";
 import {TwoFactorRequired} from "@/components/users/two-factor-required";
@@ -170,6 +171,8 @@ export default async function RootLayout({
             <DesktopNotifications userId={access.userId}
                                   mayAttribute={can(access.permissions, "tickets.attribute")}/>
             <VoiceProvider>
+                {/* Calls in private conversations: ringing, and the incoming call's card */}
+                <DirectCallProvider userId={access.userId}>
                 <SidebarProvider>
                     <AppSidebar
                         className="border-r-main border-r"
@@ -204,6 +207,7 @@ export default async function RootLayout({
                         />
                     )}
                 </SidebarProvider>
+                </DirectCallProvider>
             </VoiceProvider>
         </SocketProvider>
     );

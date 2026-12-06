@@ -70,6 +70,7 @@ import {useRouter, useSearchParams} from "next/navigation";
 import {Message} from "@/components/message";
 import {useSocket} from "@/context/Socket";
 import {PermanenceVoiceControls, TicketVoiceControls} from "@/components/voice/chat-voice-controls";
+import {DirectCallButton} from "@/components/voice/direct-call-button";
 import {apiFetch} from "@/lib/api";
 import {markChannelAsRead} from "@/app/actions/chat";
 import {isDirectChannel} from "@/lib/direct-channel";
@@ -1247,6 +1248,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                     </span>
                                 </span>
                             </MemberProfileCard>
+                            <DirectCallButton channelId={channelID} name={directOther.username}/>
                         </header>
                     );
                 })()}

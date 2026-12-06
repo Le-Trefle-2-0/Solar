@@ -2,7 +2,7 @@ import {prisma} from '../prisma.js';
 import {broadcast} from './broadcast.js';
 
 /** Asks the voice service to close a room: everyone in it is disconnected. */
-export async function closeVoiceRoom(type: 'ticket' | 'permanence', channelId: string): Promise<void> {
+export async function closeVoiceRoom(type: 'ticket' | 'permanence' | 'direct', channelId: string): Promise<void> {
     const base = (process.env.VOICE_INTERNAL_URL || 'http://localhost:3003').replace(/\/$/, '');
     try {
         await fetch(`${base}/internal/rooms/close`, {
