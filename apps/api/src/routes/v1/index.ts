@@ -25,6 +25,7 @@ import {registerPresenceRoutes} from './presence.js';
 import {registerEngagementRoutes} from './engagement.js';
 import {registerSpectateRoutes} from './spectate.js';
 import {registerReceptionRoutes} from './reception.js';
+import {registerPreferencesRoutes} from './preferences.js';
 import {registerLiveActivityRoutes} from './liveActivity.js';
 import {registerNotificationsRoutes} from './notifications.js';
 import {registerScheduledMessagesRoutes} from './scheduledMessages.js';
@@ -66,6 +67,7 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerEngagementRoutes(app);
     await registerSpectateRoutes(app);
     await registerReceptionRoutes(app);
+    await registerPreferencesRoutes(app);
     await registerLiveActivityRoutes(app);
     await registerNotificationsRoutes(app);
     await registerProfileSyncRoutes(app);

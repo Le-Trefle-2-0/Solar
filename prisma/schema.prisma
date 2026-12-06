@@ -108,6 +108,7 @@ model User {
   permanenceManagers     PermanenceManager[]
   spectateRequests       SpectateRequest[]
   notificationPreference NotificationPreference?
+  preferences            UserPreference[]
   pushDevices            PushDevice[]
   liveActivities         LiveActivityToken[]
   activeDays             ActiveDay[]
@@ -748,6 +749,19 @@ model NotificationPreference {
   user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preference")
+}
+
+/// A member's own choices for an interface, by key (e.g. the layout of Suivi de permanence): theirs
+/// only, the same on each device they sign in on. No row: the defaults.
+model UserPreference {
+  userId    String
+  key       String   @db.VarChar(64)
+  value     Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@map("user_preference")
 }
 
 /// A phone of a volunteer, where push notifications go (the mobile app registers it after sign-in)
