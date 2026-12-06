@@ -3,6 +3,7 @@ import { NativeTabs } from 'expo-router/native-tabs';
 import { MiniCallBar } from '@/components/mini-call-bar';
 import { useWide } from '@/lib/layout';
 import { useSession } from '@/lib/session';
+import { badgeOf, useSharedChannels } from '@/lib/shared-channels';
 import { useCall } from '@/lib/voice/call';
 
 // The system's own tab bar (Liquid Glass on iOS 26, Material 3 on Android): it follows the
@@ -15,6 +16,10 @@ export default function TabsLayout() {
   const { call } = useCall();
   const { can } = useSession();
   const wide = useWide();
+  // Unread messages and mentions of me: a dot, or the number of mentions, as on the website's menu
+  const shared = useSharedChannels();
+  const discussions = badgeOf(shared.unreadCount > 0, shared.mentionCount);
+  const permanence = badgeOf(!!shared.permanence?.unread, shared.permanence?.mentions ?? 0);
   return (
     <NativeTabs sidebarAdaptable>
       {call && (
@@ -29,10 +34,12 @@ export default function TabsLayout() {
       <NativeTabs.Trigger name="(permanence)">
         <NativeTabs.Trigger.Icon sf={{ default: 'person.3', selected: 'person.3.fill' }} md="groups" />
         <NativeTabs.Trigger.Label>Permanence</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Badge hidden={!permanence.show}>{permanence.text}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="(discussion)">
         <NativeTabs.Trigger.Icon sf={{ default: 'text.bubble', selected: 'text.bubble.fill' }} md="chat" />
-        <NativeTabs.Trigger.Label>Discussion</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Discussions</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Badge hidden={!discussions.show}>{discussions.text}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="(planning)">
         <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />

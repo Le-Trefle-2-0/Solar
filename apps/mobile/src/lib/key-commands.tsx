@@ -37,7 +37,7 @@ export function KeyCommandsProvider({ children }: { children: ReactNode }) {
   const tabs: KeyCommand[] = [
     { id: 'tab:/', input: '1', modifiers: ['command'], title: 'Écoutes' },
     { id: 'tab:/permanence-chat', input: '2', modifiers: ['command'], title: 'Permanence' },
-    { id: 'tab:/discussion', input: '3', modifiers: ['command'], title: 'Discussion' },
+    { id: 'tab:/discussion', input: '3', modifiers: ['command'], title: 'Discussions' },
     { id: 'tab:/planning', input: '4', modifiers: ['command'], title: 'Planning' },
     ...(wide && can('management.ticket_history') ? [{ id: 'tab:/historique', input: '5', modifiers: ['command'], title: 'Historique' } satisfies KeyCommand] : []),
     ...(wide && can('management.view_stats') ? [{ id: 'tab:/statistiques', input: '6', modifiers: ['command'], title: 'Statistiques' } satisfies KeyCommand] : []),

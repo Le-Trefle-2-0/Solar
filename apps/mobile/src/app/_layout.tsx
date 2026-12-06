@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppLockProvider } from '@/lib/app-lock';
 import { EcouteLiveActivity } from '@/lib/ecoute-live-activity';
 import { EcoutesProvider } from '@/lib/ecoutes';
+import { SharedChannelsProvider } from '@/lib/shared-channels';
 import { KeyCommandsProvider } from '@/lib/key-commands';
 import { PushNotifications } from '@/lib/notifications';
 import { PermanenceLiveActivity } from '@/lib/permanence-live-activity';
@@ -73,15 +74,17 @@ function RootStack() {
   return status === 'signedIn' ? (
     <SocketProvider>
       <EcoutesProvider>
-        <CallProvider>
-          <AppLockProvider>
-            <PushNotifications />
-            <SoundCues />
-            <PermanenceLiveActivity />
-            <EcouteLiveActivity />
-            <KeyCommandsProvider>{stack}</KeyCommandsProvider>
-          </AppLockProvider>
-        </CallProvider>
+        <SharedChannelsProvider>
+          <CallProvider>
+            <AppLockProvider>
+              <PushNotifications />
+              <SoundCues />
+              <PermanenceLiveActivity />
+              <EcouteLiveActivity />
+              <KeyCommandsProvider>{stack}</KeyCommandsProvider>
+            </AppLockProvider>
+          </CallProvider>
+        </SharedChannelsProvider>
       </EcoutesProvider>
     </SocketProvider>
   ) : stack;

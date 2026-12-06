@@ -31,6 +31,7 @@ import {registerNotificationsRoutes} from './notifications.js';
 import {registerProfileSyncRoutes} from './profileSync.js';
 import {registerPermanenceBoardRoutes} from './permanenceBoard.js';
 import {registerVolunteersBridgeRoutes} from './volunteersBridge.js';
+import {registerSharedChannelsRoutes} from './sharedChannels.js';
 export async function registerV1Routes(app: FastifyInstance) {
     // GET /v1/users/:id: no part of Solar calls it. Only with API_USER_PROFILE_ROUTE=true
     if (process.env.API_USER_PROFILE_ROUTE === 'true') await registerUsersRoutes(app);
@@ -65,5 +66,6 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerNotificationsRoutes(app);
     await registerProfileSyncRoutes(app);
     await registerVolunteersBridgeRoutes(app);
+    await registerSharedChannelsRoutes(app);
     await registerPermanenceBoardRoutes(app);
 }

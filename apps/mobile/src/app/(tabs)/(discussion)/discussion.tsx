@@ -1,5 +1,5 @@
-import { Discussion } from '@/screens/discussion';
+import { Discussions } from '@/screens/discussion';
 
-export default function DiscussionRoute() {
-  return <Discussion />;
+export default function DiscussionsRoute() {
+  return <Discussions />;
 }

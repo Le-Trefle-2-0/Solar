@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
@@ -23,6 +24,7 @@ import { formatDay, sameDay } from '@/lib/format';
 import { useKeyCommand } from '@/lib/key-commands';
 import { centeringInset, readable } from '@/lib/layout';
 import { useSession } from '@/lib/session';
+import { isSharedRoom, useSharedChannels } from '@/lib/shared-channels';
 import { useSocket } from '@/lib/socket';
 import { authorLabel, type Message, type Reaction } from '@/lib/types';
 import { mentionsToText } from '@/lib/mentions';
@@ -72,6 +74,18 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
   const keyboardShown = useKeyboardShown();
   const { me } = useSession();
   const { socket } = useSocket();
+  const { permanence: sharedPermanence, setShown } = useSharedChannels();
+  // A shared channel (Discussions, Permanence) on screen: it never shows as unread meanwhile
+  const focused = useIsFocused();
+  useEffect(() => {
+    setShown(channelId, focused);
+    return () => setShown(channelId, false);
+  }, [channelId, focused, setShown]);
+  // Their rooms are the unread marks' too: closing the conversation does not leave them
+  const stayInRoom = useRef(false);
+  useEffect(() => {
+    stayInRoom.current = isSharedRoom(channelId, sharedPermanence?.channelId);
+  }, [channelId, sharedPermanence?.channelId]);
 
   const [messages, setMessages] = useState<Message[]>([]); // oldest first
   const [loading, setLoading] = useState(true);
@@ -199,7 +213,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
     socket.on('reactionAdd', onReactionAdd);
     socket.on('reactionRemove', onReactionRemove);
     return () => {
-      socket.emit('leave', { id: channelId });
+      if (!stayInRoom.current) socket.emit('leave', { id: channelId });
       socket.off('connect', listen);
       socket.off('message', onMessage);
       socket.off('messageDelete', onDelete);
