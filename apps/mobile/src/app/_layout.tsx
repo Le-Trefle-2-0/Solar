@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { SOLAR_TINT } from '@/constants/colors';
 import { AppLockProvider } from '@/lib/app-lock';
 import { EcouteLiveActivity } from '@/lib/ecoute-live-activity';
 import { EcoutesProvider } from '@/lib/ecoutes';
@@ -90,12 +91,17 @@ function RootStack() {
   ) : stack;
 }
 
+// Solar's green instead of the system blue for the navigation's buttons on iOS (headers' back and
+// action buttons take the theme's primary colour there)
+const lightTheme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: SOLAR_TINT.light } };
+const darkTheme = { ...DarkTheme, colors: { ...DarkTheme.colors, primary: SOLAR_TINT.dark } };
+
 export default function RootLayout() {
   const scheme = useColorScheme();
   return (
     // Gestures (swiping a message to answer it) need this root
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <ThemeProvider value={scheme === 'dark' ? darkTheme : lightTheme}>
         <SessionProvider>
           <RootStack />
         </SessionProvider>

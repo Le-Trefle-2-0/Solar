@@ -1,6 +1,7 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { MiniCallBar } from '@/components/mini-call-bar';
+import { solarTint } from '@/constants/colors';
 import { useWide } from '@/lib/layout';
 import { useSession } from '@/lib/session';
 import { badgeOf, useSharedChannels } from '@/lib/shared-channels';
@@ -21,7 +22,7 @@ export default function TabsLayout() {
   const discussions = badgeOf(shared.unreadCount > 0, shared.mentionCount);
   const permanence = badgeOf(!!shared.permanence?.unread, shared.permanence?.mentions ?? 0);
   return (
-    <NativeTabs sidebarAdaptable>
+    <NativeTabs sidebarAdaptable tintColor={solarTint}>
       {call && (
         <NativeTabs.BottomAccessory>
           <MiniCallBar />
