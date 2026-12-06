@@ -1,9 +1,9 @@
 "use client";
 
-import {useCallback, useEffect, useState} from "react";
+import {useCallback, useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {
-    AlertTriangle, Archive, ChevronDown, Clock, Ear, Hourglass, Megaphone, MessageSquareText, NotebookPen, PauseCircle,
+    AlertTriangle, Archive, ChevronDown, Clock, Ear, Hourglass, Megaphone, MessageSquareText, MessagesSquare, NotebookPen, PauseCircle,
     PhoneCall, PlayCircle, Power, ShieldCheck, UserCheck, UserRoundPlus,
 } from "lucide-react";
 import {toast} from "sonner";
@@ -14,6 +14,8 @@ import {useConfirm} from "@/components/ui/confirm-dialog";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
 import {Skeleton} from "@/components/ui/skeleton";
 import {PermanencePresence} from "@/components/permanence-presence";
+import {Chat} from "@/components/chat";
+import {useFitToScreen} from "@/hooks/use-fit-to-screen";
 import {SpectatePanel, useSpectate} from "@/components/spectate-panel";
 import {LONG_CALL_MS} from "@/components/ticket-timers";
 import {useSocket} from "@/context/Socket";
@@ -28,8 +30,12 @@ import {cn} from "@/lib/utils";
  * 2. each volunteer in an écoute, with what needs a look first: the person waiting for an answer,
  *    a long écoute or call, an écoute gone quiet; the last messages a click away;
  * 3. beside it, who is free, the transmissions left to write, who is expected, today's figures.
- * Kept current by the socket; the durations move every 15 seconds. A manager who is a listener
- * today sees how to take the role, not the écoutes (#334).
+ * 4. on the right, the permanence's chat, to write to the team without leaving the board (tell
+ *    the volunteer an écoute was just given to them).
+ * Kept current by the socket (an active manager follows every écoute: new écoutes, messages,
+ * closings, assignments), so the board can stay open the whole permanence without refreshing;
+ * the durations move every 15 seconds. A manager who is a listener today sees how to take the
+ * role, not the écoutes (#334).
  */
 
 type Present = {
@@ -391,6 +397,9 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     const [reception, setReception] = useState<Reception | null>(null);
     const [switching, setSwitching] = useState(false);
     const [confirm, confirmDialog] = useConfirm();
+    // The permanence's chat fills the height left on the screen, beside the board
+    const chatRef = useRef<HTMLElement>(null);
+    useFitToScreen(chatRef, {min: 420, ready: !!presence?.permanence && !!presence.me?.manager});
 
     const load = useCallback(() => Promise.all([
         apiFetch("/v1/permanence/presence").then(setPresence, () => undefined),
@@ -405,33 +414,29 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
         // The permanence may start or end while the page is open
         const refresh = setInterval(() => void load(), 60_000);
         const onChange = () => void load();
-        // A message in an écoute updates its last messages, at most every few seconds
+        // Messages (sent, edited, deleted) update the écoutes' last messages, gathered over a second
         let pending: ReturnType<typeof setTimeout> | null = null;
         const onMessage = () => {
             if (pending) return;
             pending = setTimeout(() => {
                 pending = null;
                 void load();
-            }, 3000);
+            }, 1000);
         };
-        socket?.on("presenceUpdate", onChange);
-        socket?.on("updateRequest", onChange);
-        socket?.on("permissionsUpdate", onChange);
-        socket?.on("ticketVoice", onChange);
-        // Paused, resumed or closed by another manager (or from the phone)
-        socket?.on("receptionUpdate", onChange);
-        socket?.on("message", onMessage);
+        // Who is there, new écoutes, assignments, closings, calls, the reception paused or resumed
+        // by another manager (or from the phone)
+        const changes = ["presenceUpdate", "updateRequest", "permissionsUpdate", "ticketVoice", "receptionUpdate",
+            "ticketOpened", "ticketStatusUpdate", "ticketClosed"];
+        const messages = ["message", "messageEdit", "messageDelete"];
+        for (const e of changes) socket?.on(e, onChange);
+        for (const e of messages) socket?.on(e, onMessage);
         return () => {
             clearTimeout(first);
             clearInterval(tick);
             clearInterval(refresh);
             if (pending) clearTimeout(pending);
-            socket?.off("presenceUpdate", onChange);
-            socket?.off("updateRequest", onChange);
-            socket?.off("permissionsUpdate", onChange);
-            socket?.off("ticketVoice", onChange);
-            socket?.off("receptionUpdate", onChange);
-            socket?.off("message", onMessage);
+            for (const e of changes) socket?.off(e, onChange);
+            for (const e of messages) socket?.off(e, onMessage);
         };
     }, [socket, load]);
 
@@ -567,7 +572,8 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     };
 
     return (
-        <div className="space-y-6">
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(340px,26rem)]">
+        <div className="min-w-0 space-y-6">
             {confirmDialog}
 
             {/* The state of the permanence in one line, and its actions */}
@@ -624,8 +630,8 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                 </div>
             </div>
 
-            <div className="grid gap-6 xl:grid-cols-3">
-                <div className="space-y-6 xl:col-span-2">
+            <div className="grid gap-6 2xl:grid-cols-3">
+                <div className="space-y-6 2xl:col-span-2">
                     {/* 1. Waiting for a volunteer */}
                     <section aria-labelledby="board-waiting" className="space-y-3">
                         <h2 id="board-waiting" className="text-lg font-semibold">
@@ -652,7 +658,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                 </div>
 
                 {/* 3. Beside: the team, the transmissions, the day */}
-                <aside className="grid content-start gap-4 sm:grid-cols-2 xl:grid-cols-1">
+                <aside className="grid content-start gap-4 sm:grid-cols-2 2xl:grid-cols-1">
                     <Side title="Libres" count={available.length}>
                         {available.length === 0
                             ? <p className="text-sm text-muted-foreground">{team?.present.length ? "Toute l'équipe présente est en écoute." : "Personne n'a encore rejoint la permanence."}</p>
@@ -705,6 +711,23 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                     )}
                 </aside>
             </div>
+        </div>
+
+            {/* 4. The permanence's chat, live: to tell a volunteer an écoute is theirs (@name), to be told */}
+            <section ref={chatRef} aria-labelledby="board-chat"
+                     className="flex h-[var(--fit-height,40rem)] min-h-[420px] flex-col overflow-hidden rounded-lg border bg-card xl:sticky xl:top-4">
+                <header className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+                    <h2 id="board-chat" className="flex items-center gap-2 font-semibold">
+                        <MessagesSquare className="size-4 text-muted-foreground" aria-hidden/> Chat Permanence
+                    </h2>
+                    <Link href="/app/chat" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                        Ouvrir en grand
+                    </Link>
+                </header>
+                <div className="flex min-h-0 flex-1">
+                    <Chat key={permanence.channelId} channelID={permanence.channelId} statusID={0} compact/>
+                </div>
+            </section>
         </div>
     );
 }

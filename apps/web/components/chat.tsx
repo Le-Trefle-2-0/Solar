@@ -124,8 +124,13 @@ function UnreadSeparator({onSeen}: { onSeen: () => void }) {
     );
 }
 
-export function Chat(props: { channelID: string, statusID: number }) {
-    const {channelID, statusID} = props;
+/**
+ * `compact`: the conversation alone, inside a panel of another page (the permanence's chat on the
+ * Suivi de permanence): the height of its box, no members' column, and keys typed on the page are
+ * left to it.
+ */
+export function Chat(props: { channelID: string, statusID: number, compact?: boolean }) {
+    const {channelID, statusID, compact = false} = props;
     const [status, setStatus] = useState(statusID);
     const gifProvider = React.useMemo(() => Klipy(process.env.NEXT_PUBLIC_KLIPY_KEY as string, {
         locale: "fr_FR",
@@ -315,6 +320,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
     // field nor a dialog), writes in the message box. Shortcuts (Ctrl, Alt, ⌘), Tab, arrows,
     // function keys and the like are left alone; Ctrl/⌘ + V pastes into the box too.
     useEffect(() => {
+        if (compact) return;
         const onKeyDown = (e: KeyboardEvent) => {
             const box = textRef.current;
             if (!box || box.disabled || box.readOnly || e.defaultPrevented || e.isComposing) return;
@@ -338,7 +344,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, []);
+    }, [compact]);
 
     const sendTyping = async () => {
         const now = Date.now();
@@ -1217,7 +1223,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
         <MentionContext.Provider value={mentionContext}>
         <ChannelMentionContext.Provider value={channelRefs}>
         <div className="flex flex-row w-full min-w-0">
-            <div className="flex flex-col relative h-svh p-3 gap-4 flex-1 min-w-0" ref={rootDivRef}>
+            <div className={cn("flex flex-col relative gap-4 flex-1 min-w-0", compact ? "h-full p-2" : "h-svh p-3")} ref={rootDivRef}>
                 {directOther && (() => {
                     const online = onlineIds.has(directOther.id);
                     const presence = presenceOf(presences, directOther.id, presenceNow);
@@ -1392,9 +1398,10 @@ export function Chat(props: { channelID: string, statusID: number }) {
                             <PurgeChannelButton channelId={channelID}/>
                         </div>
                     ) : !isDirect && (
-                        <div className="absolute top-6 left-14 md:left-6 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
-                            <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
-                            <PermanencePresence/>
+                        <div className={cn("absolute right-6 flex flex-row flex-wrap justify-end gap-2 z-20", compact ? "top-4 left-4" : "top-6 left-14 md:left-6")}>
+                            {/* In a panel, the page around it already has the presence and the trainees */}
+                            {!compact && <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>}
+                            {!compact && <PermanencePresence/>}
                             <PermanenceVoiceControls channelId={channelID}/>
                         </div>
                     )) : observation ? (
@@ -2066,7 +2073,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                 canAttribute ? <TicketInfoPanel channelId={channelID} info={ticketInfo.info} failed={ticketInfo.failed}/> : null
             ) : (
             /* Not in a private conversation: always the same two people */
-            <div className={cn("hidden flex-col justify-start h-svh w-80 shrink-0 p-6 gap-3 border-l-main border-l", !isDirect && "lg:flex")}>
+            <div className={cn("hidden flex-col justify-start h-svh w-80 shrink-0 p-6 gap-3 border-l-main border-l", !isDirect && !compact && "lg:flex")}>
                 <div>
                     <div className="flex items-center justify-between gap-2">
                         <h3 className="scroll-m-20 text-2xl font-semibold tracking-tight truncate">{channelName}</h3>
