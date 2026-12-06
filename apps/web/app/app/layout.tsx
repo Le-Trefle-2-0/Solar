@@ -13,6 +13,7 @@ import {DocumentSubmissionDialog} from "@/components/users/document-submission-d
 import {AccountOnHold} from "@/components/users/account-on-hold";
 import {TwoFactorRequired} from "@/components/users/two-factor-required";
 import {TourProvider} from "@/components/tour/tour-provider";
+import {DesktopAppOffer} from "@/components/desktop-app-offer";
 import {ClientLogRecorder} from "@/components/client-log-recorder";
 import {DesktopNotifications} from "@/components/desktop/desktop-notifications";
 import {addDays, differenceInDays, format} from "date-fns";
@@ -179,6 +180,8 @@ export default async function RootLayout({
                     <TourProvider needsTwoFactor={access.needsTwoFactor} permissions={access.permissions} autoStart={showTour}>
                     {/* The app's last log lines, for a bug report (Paramètres › Signaler un problème) */}
                     <ClientLogRecorder/>
+                    {/* On a computer in a browser: the desktop app, now and then */}
+                    <DesktopAppOffer/>
                     <AppSidebar
                         className="border-r-main border-r"
                         pendingDocsCount={pendingDocsCount}
