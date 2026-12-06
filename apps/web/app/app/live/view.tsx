@@ -242,7 +242,7 @@ function WaitingTicket({ticket, now, refreshKey, onChanged, confirm}: {
                 <Link href={`/app/ticket/${ticket.channelId}`} className="font-semibold underline-offset-2 hover:underline">
                     Écoute n°{ticket.reference}
                 </Link>
-                <span className="text-xs text-muted-foreground">{ticket.source === "discord" ? "Discord" : "Site"} · arrivée à {time(ticket.createdAt)}</span>
+                <span className="text-xs text-muted-foreground">Arrivée à {time(ticket.createdAt)}</span>
                 <Chip icon={Hourglass} tone={waited >= LONG_WAIT_MS ? "alert" : "warn"}>Attend depuis <strong className="tabular-nums">{span(waited)}</strong></Chip>
                 {ticket.volunteer && <Chip icon={Ear}>Proposée à {ticket.volunteer.name}</Chip>}
             </div>
@@ -334,7 +334,7 @@ function VolunteerRow({name, ticket, now, refreshKey, onChanged}: {
                         {call !== null ? <PhoneCall className="size-4 shrink-0 self-center text-primary" aria-label="En appel"/> : <Ear className="size-4 shrink-0 self-center text-primary" aria-hidden/>}
                         <span className="truncate">{name}</span>
                     </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">n°{ticket.reference} · {ticket.source === "discord" ? "Discord" : "Site"}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">n°{ticket.reference}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                     {flag && <Chip icon={flag.icon} tone={flag.tone}>{flag.text}</Chip>}
