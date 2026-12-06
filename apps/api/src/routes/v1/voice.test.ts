@@ -42,8 +42,10 @@ async function setup(opts: {as?: string | null; perms?: string[]; write?: boolea
             {type: 'permanence', channelId: 'perm', participants: [{peerId: 'x', name: 'Alice', muted: false}]},
             {type: 'ticket', channelId: 'live', volunteer: true, visitor: true},
             {type: 'ticket', channelId: 'other', volunteer: true, visitor: false},
+            {type: 'direct', channelId: 'dm-ab', participants: [{peerId: 'y', name: 'Vol', muted: false}]},
         ],
         findAssignedChannelIds: async (u) => (u === 'vol' ? ['live'] : []),
+        findDirectParticipants: async (c) => (c === 'dm-ab' ? ['vol', 'other'] : []),
         // The active manager of the permanence (#334)
         isActiveManager: async (u, perms) => u === 'rbe' && (perms.includes('tickets.attribute') || perms.includes('admin.sudo')),
     };
@@ -138,6 +140,18 @@ test('voice rooms: every member joins the volunteers\' chat voice channel, never
     assert.equal((await authorizeVoice(deps, {room: {type: 'ticket', channelId: 'benevoles'}, userId: 'vol'})).allowed, false);
 });
 
+test('voice rooms: a call in a private conversation is for its two members only', async () => {
+    const deps = voiceDeps({canWrite: async (id, c) => c === 'dm-ab' && (id === 'vol' || id === 'other')});
+    const room = {type: 'direct', channelId: 'dm-ab'};
+    assert.deepEqual(await authorizeVoice(deps, {room, userId: 'other'}), {allowed: true, role: 'volunteer', userId: 'other', name: 'other'});
+    assert.equal((await authorizeVoice(deps, {room, userId: 'rbe'})).allowed, false);
+    assert.equal((await authorizeVoice(deps, {room, userId: 'vol', sid: 'signed-out'})).allowed, false);
+    assert.equal((await authorizeVoice(deps, {room, token: issueVoiceToken(SECRET, 'dm-ab', NOW)})).allowed, false);
+    // Only on a private conversation's channel
+    const anywhere = voiceDeps({canWrite: async () => true});
+    assert.equal((await authorizeVoice(anywhere, {room: {type: 'direct', channelId: 'live'}, userId: 'vol'})).allowed, false);
+});
+
 test('voice rooms: a volunteer who signed out since connecting joins nothing (#276)', async () => {
     const grant = await authorizeVoice(voiceDeps(), {room: {type: 'permanence', channelId: 'perm'}, userId: 'vol', sid: 'signed-out'});
     assert.deepEqual(grant, {allowed: false, reason: 'session_ended'});
@@ -167,7 +181,9 @@ test('voice status: permanence rooms for all, ticket calls for the active manage
     // #333: reading every écoute through a role alone shows no call
     assert.deepEqual(await rooms('board', ['admin.sudo']), ['perm']);
     assert.deepEqual(await rooms('ref', ['tickets.attribute', 'tickets.read_all']), ['perm']);
-    assert.deepEqual(await rooms('vol', ['tickets.send_message']), ['perm', 'live']);
+    // A call in a private conversation: its two members only, never the managers
+    assert.deepEqual(await rooms('vol', ['tickets.send_message']), ['perm', 'live', 'dm-ab']);
+    assert.deepEqual(await rooms('other', []), ['perm', 'dm-ab']);
     assert.deepEqual(await rooms('someone', []), ['perm']);
     assert.equal((await (await setup({as: null})).app.inject('/v1/voice/status')).statusCode, 401);
 });

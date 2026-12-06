@@ -50,12 +50,17 @@ export interface RouterLike {
     close(): void;
 }
 
-export type RoomType = 'permanence' | 'ticket';
+export type RoomType = 'permanence' | 'ticket' | 'direct';
+export const ROOM_TYPES: readonly RoomType[] = ['permanence', 'ticket', 'direct'];
+const isRoomType = (v: unknown): v is RoomType => ROOM_TYPES.includes(v as RoomType);
 export type Grant = {allowed: true; role: 'volunteer' | 'visitor'; userId: string | null; name: string} | {allowed: false; reason: string};
+
+type VoiceParticipant = {peerId: string; name: string; muted: boolean};
 
 /** What volunteers see about a room, through the WebSocket service (room-less "voiceState"). */
 export type RoomState =
-    | {type: 'permanence'; channelId: string; participants: {peerId: string; name: string; muted: boolean}[]}
+    | {type: 'permanence'; channelId: string; participants: VoiceParticipant[]}
+    | {type: 'direct'; channelId: string; participants: VoiceParticipant[]}
     | {type: 'ticket'; channelId: string; volunteer: boolean; visitor: boolean};
 
 export interface VoiceDeps {
@@ -72,6 +77,8 @@ const CHANNEL_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const isId = (v: unknown): v is string => typeof v === 'string' && ID_RE.test(v);
 export const MAX_PERMANENCE_PEERS = 25;
+/** A call in a private conversation: its two members */
+export const MAX_DIRECT_PEERS = 2;
 
 /** Per connection: a burst of EVENT_BURST events, then EVENT_RATE per second (as in the realtime service). */
 export const EVENT_BURST = 30;
@@ -147,8 +154,9 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
 
     function stateOf(room: Room): RoomState {
         const peers = [...room.peers.values()];
-        return room.type === 'permanence'
-            ? {type: 'permanence', channelId: room.channelId, participants: peers.map(p => ({peerId: p.id, name: p.name, muted: p.muted}))}
+        const participants = peers.map(p => ({peerId: p.id, name: p.name, muted: p.muted}));
+        return room.type === 'permanence' ? {type: 'permanence', channelId: room.channelId, participants}
+            : room.type === 'direct' ? {type: 'direct', channelId: room.channelId, participants}
             : {type: 'ticket', channelId: room.channelId, volunteer: peers.some(p => p.role === 'volunteer'), visitor: peers.some(p => p.role === 'visitor')};
     }
 
@@ -275,7 +283,7 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
         on('join', async (payload, ack) => {
             const type = payload?.room?.type;
             const channelId = payload?.room?.channelId;
-            if ((type !== 'permanence' && type !== 'ticket') || typeof channelId !== 'string' || !CHANNEL_RE.test(channelId)) {
+            if (!isRoomType(type) || typeof channelId !== 'string' || !CHANNEL_RE.test(channelId)) {
                 return ack({error: 'invalid_room'});
             }
             if (!allowJoin()) return ack({error: 'rate_limited'});
@@ -292,6 +300,7 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
             // A ticket call is one volunteer and one visitor; a user joins only once
             if (type === 'ticket' && others.some(p => p.role === grant.role)) return ack({error: 'room_full'});
             if (type === 'permanence' && others.length >= MAX_PERMANENCE_PEERS) return ack({error: 'room_full'});
+            if (type === 'direct' && others.length >= MAX_DIRECT_PEERS) return ack({error: 'room_full'});
             if (grant.userId && others.some(p => p.userId === grant.userId)) return ack({error: 'already_connected'});
 
             let room = existing;
@@ -435,7 +444,7 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
                 req.on('end', () => {
                     try {
                         const {type, channelId} = JSON.parse(body || '{}');
-                        if ((type !== 'ticket' && type !== 'permanence') || typeof channelId !== 'string' || !CHANNEL_RE.test(channelId)) {
+                        if (!isRoomType(type) || typeof channelId !== 'string' || !CHANNEL_RE.test(channelId)) {
                             return send(400, {error: 'invalid_room'});
                         }
                         send(200, {closed: closeRoom(keyOf(type, channelId))});

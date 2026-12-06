@@ -5,6 +5,7 @@ import {getActor} from '../../lib/permissions.js';
 import {hasPermission} from '../../lib/roleAssignment.js';
 import {getChannelAccess, isPermanenceChannel, VOLUNTEERS_CHANNEL_ID} from '../../lib/channelAccess.js';
 import {verifyVoiceToken} from '../../lib/voiceToken.js';
+import {isDirectChannel} from '../../lib/directMessages.js';
 import {isSessionActive} from '../../lib/sessions.js';
 
 /**
@@ -13,10 +14,11 @@ import {isSessionActive} from '../../lib/sessions.js';
  *   volunteers' chat ("Chat bénévoles") has one too, open the same way;
  * - ticket room (one to one): the volunteer handling the ticket (tickets.launch_voice and
  *   write access) and the visitor holding a voice token for it, only while the ticket is a
- *   voice ticket in progress. Supervisors see the call's state, they do not join it.
+ *   voice ticket in progress. Supervisors see the call's state, they do not join it;
+ * - direct room (a call in a private conversation): its two members only, never a visitor.
  */
 
-export type VoiceRoom = {type: 'permanence' | 'ticket'; channelId: string};
+export type VoiceRoom = {type: 'permanence' | 'ticket' | 'direct'; channelId: string};
 export type VoiceGrant = {allowed: true; role: 'volunteer' | 'visitor'; userId: string | null; name: string} | {allowed: false; reason: string};
 
 export interface InternalVoiceDeps {
@@ -53,7 +55,7 @@ export async function authorizeVoice(deps: InternalVoiceDeps, body: unknown): Pr
     const b = (body ?? {}) as {room?: {type?: unknown; channelId?: unknown}; userId?: unknown; sid?: unknown; token?: unknown};
     const type = b.room?.type;
     const channelId = b.room?.channelId;
-    if ((type !== 'permanence' && type !== 'ticket') || typeof channelId !== 'string' || !CHANNEL_RE.test(channelId)) {
+    if ((type !== 'permanence' && type !== 'ticket' && type !== 'direct') || typeof channelId !== 'string' || !CHANNEL_RE.test(channelId)) {
         return {allowed: false, reason: 'invalid_room'};
     }
 
@@ -72,6 +74,12 @@ export async function authorizeVoice(deps: InternalVoiceDeps, body: unknown): Pr
             if (channelId !== VOLUNTEERS_CHANNEL_ID && !(await deps.isPermanenceChannel(channelId))) {
                 return {allowed: false, reason: 'not_a_permanence'};
             }
+            return {allowed: true, role: 'volunteer', userId: user.id, name};
+        }
+
+        if (type === 'direct') {
+            // Write access to a "dm-" channel is its two members' only (channelAccess.ts)
+            if (!isDirectChannel(channelId) || !(await deps.canWrite(user.id, channelId))) return {allowed: false, reason: 'forbidden'};
             return {allowed: true, role: 'volunteer', userId: user.id, name};
         }
 

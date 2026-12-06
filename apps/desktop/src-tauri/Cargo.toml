@@ -1,6 +1,6 @@
 [package]
 name = "solar-desktop"
-version = "1.0.3"
+version = "1.0.5"
 description = "Solar for Windows and macOS"
 authors = ["Le Trèfle 2.0"]
 license = "GPL-3.0-only"
@@ -24,6 +24,10 @@ tauri-plugin-window-state = "2.5"
 tauri-plugin-deep-link = "2.6"
 tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
 tauri-plugin-autostart = "2.7"
+# Updating itself from the GitHub releases (src/updater.rs)
+tauri-plugin-updater = "2"
+# The updater's waits; the version Tauri already uses
+tokio = { version = "1", features = ["time"] }
 
 # Development builds on Windows: notifications signed "Solar" (src/dev_notifications.rs). Both
 # are already used by the plugins above.

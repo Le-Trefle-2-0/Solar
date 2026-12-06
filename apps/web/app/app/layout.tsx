@@ -1,17 +1,20 @@
 import {SidebarProvider, SidebarTrigger} from "@/components/ui";
 import {can, getAccess} from "@/lib/userPermissions";
 import {AppSidebar} from "@/components/app-sidebar";
+import {openSettingsSections} from "@/lib/settings-sections";
+import {openAdminPages} from "@/lib/admin-pages";
 import {redirect} from "next/navigation";
 import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
 import {SocketProvider} from "@/context/Socket";
 import {VoiceProvider} from "@/context/Voice";
+import {DirectCallProvider} from "@/context/DirectCall";
 import {DocumentSubmissionDialog} from "@/components/users/document-submission-dialog";
 import {AccountOnHold} from "@/components/users/account-on-hold";
 import {TwoFactorRequired} from "@/components/users/two-factor-required";
-import {WelcomeTour} from "@/components/users/welcome-tour";
+import {TourProvider} from "@/components/tour/tour-provider";
+import {ClientLogRecorder} from "@/components/client-log-recorder";
 import {DesktopNotifications} from "@/components/desktop/desktop-notifications";
-import {tourSteps} from "@/lib/onboarding";
 import {addDays, differenceInDays, format} from "date-fns";
 import {fr} from "date-fns/locale";
 import prisma from "@/lib/prisma";
@@ -168,7 +171,13 @@ export default async function RootLayout({
             <DesktopNotifications userId={access.userId}
                                   mayAttribute={can(access.permissions, "tickets.attribute")}/>
             <VoiceProvider>
+                {/* Calls in private conversations: ringing, and the incoming call's card */}
+                <DirectCallProvider userId={access.userId}>
                 <SidebarProvider>
+                    {/* The guided tour: at first sign-in, and again from the settings */}
+                    <TourProvider needsTwoFactor={access.needsTwoFactor} permissions={access.permissions} autoStart={showTour}>
+                    {/* The app's last log lines, for a bug report (Paramètres › Signaler un problème) */}
+                    <ClientLogRecorder/>
                     <AppSidebar
                         className="border-r-main border-r"
                         pendingDocsCount={pendingDocsCount}
@@ -176,6 +185,8 @@ export default async function RootLayout({
                         mentionCounts={mentionCounts}
                         permanenceChannelId={permanenceChannelId}
                         pendingDocsIds={pendingDocsIds}
+                        settingsSections={openSettingsSections(access.permissions).map(s => ({id: s.id, label: s.label}))}
+                        adminPages={openAdminPages(access.permissions).map(p => p.id)}
                     />
                     <div className="flex flex-col h-full w-full overflow-hidden relative">
                         <SidebarTrigger
@@ -186,10 +197,6 @@ export default async function RootLayout({
                             {children}
                         </main>
                     </div>
-                    {showTour && (
-                        <WelcomeTour steps={tourSteps(access.needsTwoFactor)}
-                                     needsTwoFactor={access.needsTwoFactor}/>
-                    )}
                     {mustSign && <AgreementsGate pending={agreements} defaultName={user.name ?? ""}/>}
                     {showDocDialog && (
                         <DocumentSubmissionDialog
@@ -199,7 +206,9 @@ export default async function RootLayout({
                             isDismissible={isDismissible}
                         />
                     )}
+                    </TourProvider>
                 </SidebarProvider>
+                </DirectCallProvider>
             </VoiceProvider>
         </SocketProvider>
     );

@@ -17,9 +17,10 @@ export function getApiBase() {
 }
 
 let cachedJwt: string | null = null;
+/** The token request under way: calls made meanwhile wait for it instead of asking again */
+let pendingJwt: Promise<string | null> | null = null;
 
-export async function getJwt(): Promise<string | null> {
-    if (cachedJwt) return cachedJwt;
+async function requestJwt(): Promise<string | null> {
     try {
         const base = getWebBase();
         // We still obtain the JWT from Better Auth in the web app
@@ -34,11 +35,34 @@ export async function getJwt(): Promise<string | null> {
         const ct = res.headers.get('content-type') || '';
         if (!ct.includes('application/json')) return null;
         const data = await res.json();
-        cachedJwt = data?.token || null;
-        return cachedJwt;
+        return data?.token || null;
     } catch {
         return null;
     }
+}
+
+/**
+ * The member's JWT for the API. In the browser it is kept until shortly before it expires, and
+ * calls made together share one request: a page opening with ten API calls used to ask for ten
+ * tokens at once, past the rate limit, and some calls then failed. On the server nothing is
+ * kept, since one module serves every member.
+ */
+export async function getJwt(): Promise<string | null> {
+    if (typeof window === 'undefined') return requestJwt();
+    if (cachedJwt) {
+        const exp = jwtExpiresAt(cachedJwt);
+        if (!exp || exp - Date.now() > 30_000) return cachedJwt;
+        cachedJwt = null;
+    }
+    if (!pendingJwt) {
+        pendingJwt = requestJwt().then(jwt => {
+            cachedJwt = jwt;
+            return jwt;
+        }).finally(() => {
+            pendingJwt = null;
+        });
+    }
+    return pendingJwt;
 }
 
 /** When a JWT expires (its "exp"), in milliseconds; null when it cannot be read. */
@@ -90,7 +114,8 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
 
     // If 401, maybe the JWT is stale, try clearing cache and retrying once
     if (res.status === 401) {
-        clearJwtCache();
+        // Only the token this call used: another call may already have fetched a new one
+        if (cachedJwt === jwt) clearJwtCache();
         const newJwt = await getJwt();
         if (newJwt && newJwt !== jwt) {
             headers.set('Authorization', `Bearer ${newJwt}`);

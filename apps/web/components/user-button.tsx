@@ -75,13 +75,13 @@ export function UserButton({className}: { className?: string }) {
 
     return (
         <SidebarMenu className={className}>
-            <SidebarMenuItem className="flex items-center gap-1 rounded-lg bg-sidebar-accent/60 p-1">
+            <SidebarMenuItem className="flex items-center gap-1 rounded-lg bg-sidebar-accent p-1">
                 <Popover open={open} onOpenChange={onOpenChange}>
                     <PopoverTrigger asChild>
                         <SidebarMenuButton
                             size="lg"
                             aria-label={`${shownName}, ${look.label}${until ? ` ${until}` : ""} : votre profil et votre statut`}
-                            className="min-w-0 flex-1 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground hover:bg-sidebar-accent transition-colors"
+                            className="min-w-0 flex-1 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground hover:bg-sidebar-foreground/5 transition-colors"
                         >
                             <span className="relative shrink-0">
                                 <Avatar className="h-8 w-8 rounded-full">
@@ -157,7 +157,7 @@ export function UserButton({className}: { className?: string }) {
                     </PopoverContent>
                 </Popover>
                 <Link href="/app/settings" title="Paramètres" aria-label="Paramètres"
-                      className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden">
+                      className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden">
                     <Settings className="size-4" aria-hidden/>
                 </Link>
             </SidebarMenuItem>

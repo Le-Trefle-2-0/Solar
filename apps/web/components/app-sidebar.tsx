@@ -3,27 +3,22 @@ import * as React from "react"
 import {useEffect, useRef, useState} from "react"
 import {
     CalendarDays,
-    ChartLine,
     ChevronRight,
     Ear,
-    History,
     Eye,
     Gauge,
-    HandHeart,
     Hourglass,
     House,
     type LucideIcon,
-    Mail,
     MessageSquareMore,
     MessagesSquare,
     NotebookPen,
     Phone,
-    Settings,
-    ShoppingBag,
-    ShieldUser,
+    SlidersHorizontal,
     Users,
 } from "lucide-react"
 import {NavProjects} from "@/components/nav-projects"
+import {cn} from "@/lib/utils";
 import {usePathname} from "next/navigation";
 import Link from "next/link";
 import {
@@ -47,10 +42,14 @@ import {useSocket} from "@/context/Socket";
 import {VoiceDock} from "@/components/voice/voice-dock";
 import {isTicketCallLive, useVoiceStatus} from "@/hooks/use-voice-status";
 import {UserButton} from "@/components/user-button";
+import {useTour} from "@/components/tour/tour-provider";
+import {DEMO_PATH} from "@/lib/onboarding";
 import {DirectMessagesNav} from "@/components/direct-messages-nav";
 import {chatPermanenceChannelAction} from "@/app/actions/permanence-chat";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
-import {SETTINGS_SECTIONS} from "@/lib/settings-sections";
+import {type SettingsNavSection} from "@/components/admin/settings/settings-nav";
+import {AdminSidebarNav, BEFORE_ADMIN_KEY} from "@/components/admin/admin-sidebar-nav";
+import {ADMIN_PATH, type AdminPageId, isAdminPath} from "@/lib/admin-pages";
 
 /**
  * Where an open écoute stands, from the viewer's side: waiting for a volunteer, assigned to
@@ -76,7 +75,13 @@ const TICKET_STATES: Record<TicketState, { label: string; icon: LucideIcon; clas
 
 const NO_MENTIONS: Record<string, number> = {};
 
-export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], mentionCounts = NO_MENTIONS, permanenceChannelId = null, ...props}: React.ComponentProps<typeof Sidebar> & { pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[], mentionCounts?: Record<string, number>, permanenceChannelId?: string | null }) {
+/** How long the menus slide when going into the administration or back (globals.css, .nav-in-*) */
+const MENU_SLIDE_MS = 260;
+const MENU_LAYER = "flex w-full min-w-0 flex-col gap-2";
+/** The menu being left: over the other one, out of the way of clicks */
+const LEAVING_LAYER = "pointer-events-none absolute inset-0 justify-center-safe";
+
+export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pendingDocsIds = [], mentionCounts = NO_MENTIONS, permanenceChannelId = null, settingsSections = [], adminPages = [], ...props}: React.ComponentProps<typeof Sidebar> & { settingsSections?: SettingsNavSection[], adminPages?: AdminPageId[], pendingDocsCount?: number, unreadChannelIds?: string[], pendingDocsIds?: string[], mentionCounts?: Record<string, number>, permanenceChannelId?: string | null }) {
     const {rooms: voiceRooms} = useVoiceStatus();
     const {socket} = useSocket();
     const [session, setSession] = useState<any>(null);
@@ -93,6 +98,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
     useEffect(() => {
         if (pathname.startsWith("/app/settings")) return;
         try {
+            if (!isAdminPath(pathname)) sessionStorage.setItem(BEFORE_ADMIN_KEY, pathname + window.location.search);
             sessionStorage.setItem(LAST_APP_PAGE_KEY, pathname + window.location.search);
         } catch {
             // Storage refused: the settings close to the home page
@@ -239,54 +245,12 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
             permission: "tickets.attribute",
         },
         {
-            name: "Recrutement",
-            url: "/app/recruitments",
-            icon: Users,
-            permission: "recruitments.manage",
-        },
-        {
-            name: "Boutique",
-            url: "/app/boutique",
-            icon: ShoppingBag,
-            permission: "shop.manage",
-        },
-        {
-            name: "Dons et factures",
-            url: "/app/dons",
-            icon: HandHeart,
-            permission: "finance.manage",
-        },
-        {
-            name: "Historique",
-            url: "/app/admin/history",
-            icon: History,
-            permission: "management.ticket_history",
-        },
-        {
-            name: "Bénévoles",
-            url: "/app/admin/users",
-            icon: ShieldUser,
-            permission: "management.manage_accounts",
-            hasNotification: pendingDocsCount > 0
-        },
-        {
-            name: "Statistiques",
-            url: "/app/admin/stats",
-            icon: ChartLine,
-            permission: "management.view_stats",
-        },
-        {
-            // Every shared setting (roles, shop, newsletter… included): open to whoever may change one
-            name: "Configuration",
-            url: "/app/admin/settings",
-            icon: Settings,
-            anyPermission: SETTINGS_SECTIONS.map(section => section.permission),
-        },
-        {
-            name: "Newsletter",
-            url: "/app/newsletters",
-            icon: Mail,
-            permission: "newsletters.manage",
+            // Management, shop, finances and configuration: one entry, its own menu once open
+            name: "Administration",
+            url: ADMIN_PATH,
+            icon: SlidersHorizontal,
+            adminArea: true,
+            hasNotification: pendingDocsCount > 0 && adminPages.includes("users"),
         },
     ]
 
@@ -307,6 +271,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         const can = (p: string) => permissions.includes("admin.sudo") || permissions.includes(p);
 
         return baseData.filter(item => {
+            if ((item as any).adminArea) return adminPages.length > 0 || settingsSections.length > 0;
             const required = (item as any).permission as string | undefined;
             const anyOf = (item as any).anyPermission as readonly string[] | undefined;
             if (anyOf) return anyOf.some(can);
@@ -328,12 +293,12 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                     mentionCount: here ? 0 : mentions[permanenceChannel!] ?? 0,
                 };
             }
-            if (item.name === "Bénévoles") {
-                return { ...item, hasNotification: pendingIds.size > 0 };
+            if (item.name === "Administration") {
+                return {...item, hasNotification: pendingIds.size > 0 && adminPages.includes("users")};
             }
             return item;
         });
-    }, [session, unreadIds, activeChannelId, pendingIds, mentions, permanenceChannel]);
+    }, [session, unreadIds, activeChannelId, pendingIds, mentions, permanenceChannel, adminPages, settingsSections]);
 
 
     const MAX_TICKETS_BEFORE_COLLAPSE = 5;
@@ -386,6 +351,25 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         [tickets, voiceRooms],
     );
 
+    // The guided tour's demonstration écoute, in the menu while the tour is on it
+    const {demoInMenu} = useTour();
+
+    const inAdmin = (adminPages.length > 0 || settingsSections.length > 0) && isAdminPath(pathname);
+    // The menu being left, kept on screen while it slides out (MENU_SLIDE_MS)
+    const [menuShown, setMenuShown] = useState(inAdmin);
+    const [menuLeaving, setMenuLeaving] = useState<"main" | "admin" | null>(null);
+    if (menuShown !== inAdmin) {
+        setMenuShown(inAdmin);
+        setMenuLeaving(inAdmin ? "main" : "admin");
+    }
+    useEffect(() => {
+        if (!menuLeaving) return;
+        const timer = setTimeout(() => setMenuLeaving(null), MENU_SLIDE_MS);
+        return () => clearTimeout(timer);
+    }, [menuLeaving]);
+    const showMain = !inAdmin || menuLeaving === "main";
+    const showAdmin = inAdmin || menuLeaving === "admin";
+
     return (
         <Sidebar variant="inset" {...props}>
             {/* The kit's "signature" logo as drawn (Solar, un outil du Trèfle 2.0), in colour or negative
@@ -406,8 +390,19 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                 </Link>
             </SidebarHeader>
             {/* Vertical scroll only: nothing in the list may push the sidebar sideways */}
-            <SidebarContent className="overflow-x-hidden overflow-y-auto">
+            <SidebarContent className="relative overflow-x-hidden overflow-y-auto">
+                {/* In the administration, its menu takes the place of Solar's: the one left slides out
+                    while the other slides in (each keeps its place, so neither is mounted again) */}
+                {showMain && (
+                    <div key="main" inert={inAdmin} aria-hidden={inAdmin || undefined}
+                         className={cn(MENU_LAYER, inAdmin ? `${LEAVING_LAYER} nav-out-left` : menuLeaving === "admin" && "nav-in-left")}>
                 <NavProjects projects={filteredBaseData}/>
+                {demoInMenu && (
+                    <>
+                        <SidebarSeparator/>
+                        <NavProjects projects={[{name: "Écoute de démo", url: DEMO_PATH, icon: Ear, iconClassName: "text-main", status: "démonstration", hasNotification: true}]}/>
+                    </>
+                )}
                 {tickets.length > 0 && (
                     <>
                         <SidebarSeparator/>
@@ -467,6 +462,14 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                 )}
                 <SidebarSeparator/>
                 <DirectMessagesNav unreadIds={unreadIds} mentions={mentions} userId={session?.user?.id}/>
+                    </div>
+                )}
+                {showAdmin && (
+                    <div key="admin" inert={!inAdmin} aria-hidden={!inAdmin || undefined}
+                         className={cn(MENU_LAYER, !inAdmin ? `${LEAVING_LAYER} nav-out-right` : menuLeaving === "main" && "nav-in-right")}>
+                        <AdminSidebarNav pages={adminPages} sections={settingsSections} pendingDocs={pendingIds.size > 0}/>
+                    </div>
+                )}
             </SidebarContent>
             <SidebarFooter>
                 {/* Voice connection (permanence voice channel or a voice ticket) */}

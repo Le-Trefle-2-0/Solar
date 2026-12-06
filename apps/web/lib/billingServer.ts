@@ -15,8 +15,10 @@ import {
     parseBillingConfig,
     RECEIPT_QUALITIES,
     type ReceiptContent,
+    specimenInvoiceContent,
+    specimenReceiptContent,
 } from "@/lib/billing";
-import {type LetterAssets, renderInvoicePdf, renderReceiptPdf} from "@/lib/billingPdf";
+import {type LetterAssets, markSpecimen, renderInvoicePdf, renderReceiptPdf} from "@/lib/billingPdf";
 import {getHelloAssoCheckoutIntent, isHelloAssoSandbox} from "@/lib/helloasso";
 import {checkoutPaid, type CheckoutIntentState, formatPrice} from "@/lib/shop";
 import {renderEmailTemplate} from "@/lib/email-template";
@@ -281,6 +283,21 @@ export async function receiptPdf(id: string) {
     if (!receipt) return null;
     const content = receipt.content as unknown as ReceiptContent;
     return {receipt, pdf: await renderReceiptPdf(content, await signatureImage(content.signatureFileId), await loadLetterAssets())};
+}
+
+/**
+ * A specimen invoice or receipt from a configuration being edited (unsaved changes included), with
+ * the saved signature. Made-up buyer, stamped "SPÉCIMEN"; nothing is numbered or stored.
+ */
+export async function specimenPdf(kind: "invoice" | "receipt", draft: unknown): Promise<Uint8Array> {
+    const saved = await getBillingConfig();
+    const config = parseBillingConfig(JSON.stringify(draft ?? {}));
+    config.receipts.signatureFileId = saved.receipts.signatureFileId;
+    const assets = await loadLetterAssets();
+    const pdf = kind === "invoice"
+        ? await renderInvoicePdf(specimenInvoiceContent(config), assets)
+        : await renderReceiptPdf(specimenReceiptContent(config), await signatureImage(config.receipts.signatureFileId), assets);
+    return markSpecimen(pdf);
 }
 
 /** A PDF as an e-mail attachment. */

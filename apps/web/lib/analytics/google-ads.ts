@@ -1,8 +1,9 @@
 /**
  * Google Ads conversion tracking for the public site (Google Ad Grants): four conversions and
  * nothing else. The tag is loaded only after the visitor accepts (components/google-ads-tag.tsx),
- * only on the public pages, without page views, and nothing personal is ever sent: no email,
- * name, phone nor form content, and no enhanced conversions.
+ * only on the public pages, and nothing personal is ever sent: no email, name, phone nor form
+ * content, no address query, and no enhanced conversions. Page views are sent by hand (never by
+ * gtag's config), under the same conditions as the conversions.
  */
 
 import {hasAdsConsent} from './consent';
@@ -86,6 +87,8 @@ export function conversionPayload(kind: ConversionKind, params?: ConversionParam
 
 let tagLoaded = false;
 let heldForChat = false;
+/** The public page whose view was last sent: one page view per navigation. */
+let lastPageView: string | null = null;
 const readyCallbacks = new Set<() => void>();
 
 /** Sent on window when the tag is put on hold (the chat window opened). */
@@ -136,6 +139,9 @@ export function initGoogleAds(): boolean {
             ad_personalization: 'denied',
             analytics_storage: 'granted',
         });
+        // The page the visitor accepted on: it waits in dataLayer with the calls above and leaves
+        // once gtag.js has loaded (never if it is blocked)
+        sendPageView(w, w.location.pathname);
         return true;
     } catch {
         return false;
@@ -226,6 +232,41 @@ export function revokeGoogleAds() {
         }
     } catch {
         // Nothing here must break the page
+    }
+}
+
+/**
+ * The page view itself: only on a public page, once per page in a row, with the address as origin
+ * and path (gtag would otherwise take the whole address, query included).
+ */
+function sendPageView(w: AdsWindow, pathname: string | null | undefined): boolean {
+    const path = String(pathname ?? '').split(/[?#]/)[0];
+    if (!isPublicPage(path)) {
+        // Away from the public site: coming back to the same page is a new view
+        lastPageView = null;
+        return false;
+    }
+    if (path === lastPageView || typeof w.gtag !== 'function') return false;
+    const {id} = googleAdsConfig();
+    w.gtag('event', 'page_view', {send_to: id, page_location: `${w.location.origin}${path}`, page_path: path});
+    lastPageView = path;
+    return true;
+}
+
+/**
+ * Sends the view of a page reached by a client-side navigation (the first page's leaves with
+ * initGoogleAds). Same conditions as a conversion: consent, configuration, a loaded tag, a public
+ * page, the chat window never opened; never twice for the same page. Returns whether it was sent.
+ */
+export function trackPageView(pathname: string | null | undefined): boolean {
+    try {
+        const w = adsWindow();
+        if (!w) return false;
+        // Away from the public site, it only forgets the last page
+        if (!isPublicPage(String(pathname ?? '').split(/[?#]/)[0]) || isGoogleAdsReady()) return sendPageView(w, pathname);
+        return false;
+    } catch {
+        return false;
     }
 }
 

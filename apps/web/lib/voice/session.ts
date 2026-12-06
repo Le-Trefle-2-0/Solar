@@ -10,7 +10,8 @@ import {io, type Socket} from "socket.io-client";
  * page). Audio goes through the voice service; nobody connects directly to anyone.
  */
 
-export type VoiceRoomType = "permanence" | "ticket";
+/** "direct": a call in a private conversation, between its two members */
+export type VoiceRoomType = "permanence" | "ticket" | "direct";
 export type VoiceStatus = "idle" | "connecting" | "connected" | "reconnecting" | "ended" | "error";
 
 export interface VoiceParticipant {

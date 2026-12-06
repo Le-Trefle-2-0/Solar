@@ -258,7 +258,9 @@ function NowPanel({data}: {data: HomeData}) {
                     </div>
                 </div>
 
-                <div className="mt-5 flex flex-wrap items-center gap-2 [&>*]:max-sm:flex-1">
+                {/* Only the links stretch on a phone: stretched too, the presence block shrank below
+                    its chip and button, which then ran under the next link */}
+                <div className="mt-5 flex flex-wrap items-center gap-2 [&>a]:max-sm:flex-1">
                     {data.handlesEcoutes && <PermanencePresence/>}
                     <Button variant="outline" asChild>
                         <Link href="/app/chat"><MessagesSquare aria-hidden/> Chat de la permanence</Link>

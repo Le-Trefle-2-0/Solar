@@ -418,7 +418,8 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
     const [isInviting, setIsInviting] = useState(false);
     const [validationViewAccount, setValidationViewAccount] = useState<DisplayAccount | null>(null);
     const router = useRouter();
-    const [sorting, setSorting] = React.useState<SortingState>([]);
+    // By name from the start: in database order an account could seem missing from the list
+    const [sorting, setSorting] = React.useState<SortingState>([{id: "name", desc: false}]);
     const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
         []
     );
@@ -461,6 +462,8 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
         },
         {
             accessorKey: "name",
+            // French alphabetical order: "Écoutant" with the E, capitals or not
+            sortingFn: (a, b) => String(a.original.name ?? "").localeCompare(String(b.original.name ?? ""), "fr", {sensitivity: "base"}),
             header: ({column}) => {
                 return (
                     <Button
@@ -664,6 +667,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
         onColumnFiltersChange: setColumnFilters,
         getCoreRowModel: getCoreRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
+        initialState: {pagination: {pageIndex: 0, pageSize: 25}},
         getSortedRowModel: getSortedRowModel(),
         getFilteredRowModel: getFilteredRowModel(),
         onColumnVisibilityChange: setColumnVisibility,
@@ -741,7 +745,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     />
                     <VolunteerFilters roles={availableRoles} value={filter} onChange={setFilter}/>
                 </div>
-                <div className="flex items-end gap-3">
+                <div className="flex flex-wrap items-end gap-3">
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                             <Button variant="outline" className="ml-auto">
@@ -1028,6 +1032,11 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     {table.getFilteredSelectedRowModel().rows.length} lignes sélectionnée(s)
                     sur {table.getFilteredRowModel().rows.length}
                 </div>
+                {table.getPageCount() > 1 && (
+                    <span className="text-muted-foreground text-sm">
+                        Page {table.getState().pagination.pageIndex + 1} sur {table.getPageCount()}
+                    </span>
+                )}
                 <div className="space-x-2">
                     <Button
                         variant="outline"

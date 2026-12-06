@@ -8,16 +8,16 @@ import {ALL_PERMISSIONS, type Permission} from './permissionCatalogue.js';
 export const DEFAULT_ROLES: {name: string; weight: number; icon: string; permissions: Permission[]}[] = [
     // Elected board: every access
     {name: "Conseil d'Administration", weight: 100, icon: 'Landmark', permissions: ['admin.sudo']},
-    // Head of the listening department: everything but admin.sudo, below the board
+    // Head of the listening department: everything but admin.sudo and the system's logs, below the board
     {
         name: 'Responsable pôle écoutes', weight: 90, icon: 'ShieldCheck',
-        permissions: ALL_PERMISSIONS.filter(p => p !== 'admin.sudo'),
+        permissions: ALL_PERMISSIONS.filter(p => p !== 'admin.sudo' && p !== 'system.debug'),
     },
-    // Technical maintenance: configuration, system messages and health indicators.
+    // Technical maintenance: configuration, system messages, health indicators, logs and diagnostics.
     // No access to listening content, accounts or identity documents.
     {
         name: 'Administrateur Système', weight: 80, icon: 'Wrench', permissions: [
-            'settings.manage', 'messages.manage', 'management.view_stats',
+            'settings.manage', 'messages.manage', 'management.view_stats', 'system.debug',
         ],
     },
     // Listening managers: run the planning, assign tickets, step into any ticket

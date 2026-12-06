@@ -214,7 +214,7 @@ export function PlanningView() {
                             </Button>
                         )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <Tabs value={view} onValueChange={v => setView(v as View)}>
                             <TabsList>
                                 <TabsTrigger value="week">Semaine</TabsTrigger>
@@ -245,7 +245,7 @@ export function PlanningView() {
 
                 {events !== null && view === 'week' && (
                     // A day per row; from 2xl, a day per column with its permanences under it
-                    <ol className="flex flex-col gap-3 2xl:grid 2xl:grid-cols-7 2xl:items-start">
+                    <ol data-tour="planning-week" className="flex flex-col gap-3 2xl:grid 2xl:grid-cols-7 2xl:items-start">
                         {Array.from({length: 7}, (_, i) => addDays(week.start, i)).map(day => {
                             const dayEvents = byDay.get(dayKey(day)) ?? [];
                             const isToday = isSameDay(day, today);

@@ -1,4 +1,4 @@
-import {type Color, type PDFFont, type PDFPage, PDFDocument, rgb, StandardFonts} from "pdf-lib";
+import {type Color, degrees, type PDFFont, type PDFPage, PDFDocument, rgb, StandardFonts} from "pdf-lib";
 import {
     type BillingConfig,
     type InvoiceContent,
@@ -387,5 +387,29 @@ export async function renderReceiptPdf(c: ReceiptContent, signature?: SignatureI
         w.page.drawImage(image, {x: MARGIN, y: w.y, width: image.width * scale, height: image.height * scale});
     }
     footers(w, o);
+    return doc.save();
+}
+
+/**
+ * Stamps "SPÉCIMEN" across every page and in the margin, so a preview printed or sent by mistake
+ * cannot pass for a real document.
+ */
+export async function markSpecimen(pdf: Uint8Array): Promise<Uint8Array> {
+    const doc = await PDFDocument.load(pdf);
+    const font = await doc.embedFont(StandardFonts.HelveticaBold);
+    doc.setTitle(`Spécimen — ${doc.getTitle() ?? "document"}`);
+    for (const page of doc.getPages()) {
+        const {width, height} = page.getSize();
+        const word = "SPÉCIMEN";
+        const size = 96;
+        const textWidth = font.widthOfTextAtSize(word, size);
+        const angle = Math.atan2(height, width);
+        // centred on the page, along its diagonal
+        const x = width / 2 - Math.cos(angle) * textWidth / 2 + Math.sin(angle) * size * 0.35;
+        const y = height / 2 - Math.sin(angle) * textWidth / 2 - Math.cos(angle) * size * 0.35;
+        page.drawText(word, {x, y, size, font, color: rgb(0.85, 0.15, 0.15), opacity: 0.18, rotate: degrees(angle * 180 / Math.PI)});
+        const note = "Spécimen sans valeur : aperçu de la mise en page, aucune donnée réelle.";
+        page.drawText(note, {x: 24, y: 12, size: 7, font, color: rgb(0.85, 0.15, 0.15)});
+    }
     return doc.save();
 }

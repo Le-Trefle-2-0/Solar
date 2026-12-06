@@ -12,7 +12,7 @@ export const ALL_PERMISSIONS = [
     'permanence.register_other_all', 'permanence.register_other_user',
     'messages.manage', 'messages.purge_channel', 'newsletters.manage',
     'roles.manage', 'settings.manage', 'recruitments.manage', 'shop.manage', 'finance.manage',
-    'admin.sudo',
+    'system.debug', 'admin.sudo',
 ] as const;
 
 export type Permission = typeof ALL_PERMISSIONS[number];

@@ -37,6 +37,7 @@ import {
     AvatarImage,
     Badge,
     Button,
+    buttonVariants,
     Dialog,
     DialogContent,
     DialogHeader,
@@ -69,6 +70,7 @@ import {useRouter, useSearchParams} from "next/navigation";
 import {Message} from "@/components/message";
 import {useSocket} from "@/context/Socket";
 import {PermanenceVoiceControls, TicketVoiceControls} from "@/components/voice/chat-voice-controls";
+import {DirectCallButton} from "@/components/voice/direct-call-button";
 import {apiFetch} from "@/lib/api";
 import {markChannelAsRead} from "@/app/actions/chat";
 import {isDirectChannel} from "@/lib/direct-channel";
@@ -1139,15 +1141,19 @@ export function Chat(props: { channelID: string, statusID: number }) {
     }
 
     const transmissionSchema = z.object({
-        problematic: z.string().min(1, "Requis"),
-        observations: z.string().min(1, "Requis"),
+        problematic: z.string().trim().min(1, "Décrivez la problématique de l'écoute"),
+        observations: z.string().trim().min(1, "Notez vos observations"),
         info: z.string().optional(),
         categories: z.array(z.string()).min(1, "Choisissez au moins une catégorie"),
     });
 
     const transmissionForm = useForm<z.infer<typeof transmissionSchema>>({
         resolver: zodResolver(transmissionSchema),
+        // Empty strings, not undefined: an untouched field then gets the message above, not zod's own
         defaultValues: {
+            problematic: "",
+            observations: "",
+            info: "",
             categories: [],
         }
     });
@@ -1201,7 +1207,8 @@ export function Chat(props: { channelID: string, statusID: number }) {
 
     // How long the écoute has been open, and its call (#336), under the écoute's toolbar
     const timers = ticket && (
-        <TicketTimers className="basis-full justify-end" openedAt={ticket.createdAt} callStartedAt={callStartedAt}/>
+        <TicketTimers className="basis-full justify-end" openedAt={ticket.createdAt} callStartedAt={callStartedAt}
+                      closed={status === 3 || status === 4}/>
     );
 
     // min-w-0: the conversation shrinks to the room left by the members list. Without it, its
@@ -1241,6 +1248,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                     </span>
                                 </span>
                             </MemberProfileCard>
+                            <DirectCallButton channelId={channelID} name={directOther.username}/>
                         </header>
                     );
                 })()}
@@ -1520,11 +1528,10 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                 </AlertDialogTrigger>
                                 <AlertDialogContent>
                                     <AlertDialogHeader>
-                                        <AlertDialogTitle>Attention, êtes vous certain ?</AlertDialogTitle>
+                                        <AlertDialogTitle>Fermer l&apos;écoute ?</AlertDialogTitle>
                                         <AlertDialogDescription>
-                                            La fermeture d'une écoute est irréversible. Pour simplement retourner au
-                                            chat de
-                                            permanence merci d'utiliser l'onglet latéral.
+                                            La fermeture d&apos;une écoute est irréversible. Pour simplement retourner au
+                                            chat de permanence, utilisez le menu latéral.
                                         </AlertDialogDescription>
                                     </AlertDialogHeader>
                                     {canAttribute && ticket && !ticket.assignedUserId && (
@@ -1541,8 +1548,8 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                     )}
                                     <AlertDialogFooter>
                                         <AlertDialogCancel>Annuler</AlertDialogCancel>
-                                        <AlertDialogAction asChild>
-                                            <Button variant="destructive" onClick={() => {
+                                        {/* Red, as irreversible: through asChild the dialog's own (green) classes won */}
+                                        <AlertDialogAction className={buttonVariants({variant: "destructive"})} onClick={() => {
                                                 const archive = canAttribute && !!ticket && !ticket.assignedUserId;
                                                 apiFetch('/v1/tickets/close', {
                                                     method: 'POST',
@@ -1559,8 +1566,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                                     socket?.emit('update')
                                                 }).catch(() => toast.error("L'écoute n'a pas été fermée"))
                                             }}>
-                                                Fermer l'écoute
-                                            </Button>
+                                                Fermer l&apos;écoute
                                         </AlertDialogAction>
                                     </AlertDialogFooter>
                                 </AlertDialogContent>

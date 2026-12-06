@@ -14,6 +14,7 @@ export const statement = {
     recruitments: ['manage'],
     shop: ['manage'],
     finance: ['manage'],
+    system: ['debug'],
     admin: ['sudo']
 } as const;
 
@@ -221,6 +222,12 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
         description: "Liste des dons avec les coordonnées des donateurs, factures de la boutique et reçus fiscaux : les consulter, les émettre, les annuler, et régler leur contenu",
         category: 'Administration'
     },
+    'system.debug': {
+        id: 'system.debug',
+        label: 'Consulter les journaux et le diagnostic',
+        description: "Journaux des services (avec adresses IP et identifiants techniques), état des services et outils de diagnostic : pour les administrateurs système",
+        category: 'Administration'
+    },
     'admin.sudo': {
         id: 'admin.sudo',
         label: 'Super-administrateur (Sudo)',
@@ -294,5 +301,6 @@ export const admin = ac.newRole({
     recruitments: ['manage'],
     shop: ['manage'],
     finance: ['manage'],
+    system: ['debug'],
     admin: ['sudo']
 });

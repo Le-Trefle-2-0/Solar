@@ -271,6 +271,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
                 '/app/recruitments': 'recruitments.manage',
                 '/app/boutique': 'shop.manage',
                 '/app/dons': 'finance.manage',
+                '/app/admin/system': 'system.debug',
             };
             const currentPath = currentPathRef.current;
             const required = Object.entries(restrictedPages).find(([route]) => currentPath.startsWith(route))?.[1];
