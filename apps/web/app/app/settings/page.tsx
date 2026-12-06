@@ -60,6 +60,7 @@ import {BugReportSettings} from "@/components/settings/bug-report-settings";
 import {DiscordProfileSync} from "@/components/settings/discord-profile-sync";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 import {describeDevice} from "@/lib/devices";
+import {cleanPseudo, isValidPseudo, PSEUDO_ERROR, PSEUDO_MAX} from "@/lib/pseudo";
 import {signOutEverywhere} from "@/lib/sign-out";
 import {cn} from "@/lib/utils";
 import {setFirstPasswordAction} from "@/app/actions/account-security";
@@ -243,19 +244,19 @@ export default function SettingsPage() {
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
         const name = formData.get("name") as string;
-        const username = formData.get("username") as string;
+        // The pseudo Solar shows, never the username used to sign in (strict, and not shown)
+        const pseudo = cleanPseudo(formData.get("pseudo"));
+        const current = cleanPseudo((user as {displayUsername?: string | null}).displayUsername);
+        if (!discordSynced && !isValidPseudo(pseudo)) return toast.error(PSEUDO_ERROR);
 
         setLoading(true);
-
-        // Synced with Discord: the pseudo follows Discord, only the full name is saved
-        const {error} = await authClient.updateUser(discordSynced ? {name} : {
-            name,
-            username,
-        });
+        // Synced with Discord: the pseudo follows Discord, only the full name is saved. Otherwise
+        // the pseudo only when it changed (empty: Solar shows the full name)
+        const {error} = await authClient.updateUser(!discordSynced && pseudo !== current ? {name, displayUsername: pseudo} : {name});
         setLoading(false);
 
         if (error) {
-            toast.error(error.message || "Erreur lors de la mise à jour");
+            toast.error(error.code === "INVALID_DISPLAY_USERNAME" ? PSEUDO_ERROR : error.message || "Erreur lors de la mise à jour");
         } else {
             toast.success("Profil mis à jour avec succès");
             router.refresh();
@@ -656,28 +657,28 @@ export default function SettingsPage() {
                                             />
                                         </div>
                                         <div className="space-y-2">
-                                            <Label htmlFor="username" className="flex items-center gap-1.5">
+                                            <Label htmlFor="pseudo" className="flex items-center gap-1.5">
                                                 Pseudo
                                                 {discordSynced && <Lock className="h-3 w-3 text-muted-foreground" aria-hidden/>}
                                             </Label>
                                             <Input
                                                 key={discordSynced ? "synced" : "own"}
-                                                id="username"
-                                                name="username"
-                                                defaultValue={discordSynced
-                                                    ? (user as any).displayUsername || (user as any).username || ""
-                                                    : (user as any).username || ""}
-                                                placeholder="mon_pseudo"
+                                                id="pseudo"
+                                                name="pseudo"
+                                                defaultValue={(user as {displayUsername?: string | null}).displayUsername || ""}
+                                                placeholder={user.name || "Votre pseudo"}
+                                                maxLength={PSEUDO_MAX}
+                                                autoComplete="nickname"
                                                 readOnly={discordSynced}
                                                 aria-readonly={discordSynced}
-                                                aria-describedby={discordSynced ? "username-synced" : undefined}
+                                                aria-describedby="pseudo-help"
                                                 className={discordSynced ? "bg-muted text-muted-foreground cursor-not-allowed" : undefined}
                                             />
-                                            {discordSynced && (
-                                                <p id="username-synced" className="text-xs text-muted-foreground">
-                                                    Suit votre pseudo Discord : arrêtez la synchronisation pour le modifier.
-                                                </p>
-                                            )}
+                                            <p id="pseudo-help" className="text-xs text-muted-foreground">
+                                                {discordSynced
+                                                    ? "Suit votre pseudo Discord : arrêtez la synchronisation pour le modifier."
+                                                    : "Le nom affiché dans Solar. Laissé vide, c'est votre nom complet."}
+                                            </p>
                                         </div>
                                     </div>
                                     <Button type="submit" disabled={loading}>
