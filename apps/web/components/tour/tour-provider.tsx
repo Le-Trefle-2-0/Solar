@@ -75,11 +75,19 @@ function placeCard(rect: Rect | null, card: {width: number; height: number}): Re
     return {left: clampX((W - card.width) / 2), top: H - card.height - GAP};
 }
 
-export function TourProvider({needsTwoFactor, autoStart, children}: {needsTwoFactor: boolean; autoStart: boolean; children: React.ReactNode}) {
+export function TourProvider({needsTwoFactor, permissions, autoStart, children}: {
+    needsTwoFactor: boolean;
+    /** The member's effective permissions: the tour follows what they may do (lib/onboarding.ts) */
+    permissions: readonly string[];
+    autoStart: boolean;
+    children: React.ReactNode;
+}) {
     const router = useRouter();
     const pathname = usePathname();
     const {isMobile, setOpenMobile} = useSidebar();
-    const steps = useMemo(() => tourSteps(needsTwoFactor), [needsTwoFactor]);
+    // Keyed by their content: the layout gives a new array at each render
+    const permissionsKey = permissions.join(",");
+    const steps = useMemo(() => tourSteps({needsTwoFactor, permissions: permissionsKey ? permissionsKey.split(",") : []}), [needsTwoFactor, permissionsKey]);
     const [index, setIndex] = useState<number | null>(null);
     const step: TourStep | null = index === null ? null : steps[index] ?? null;
 

@@ -1,10 +1,18 @@
 /**
  * The guided tour (#82): shown at first sign-in, and again from Paramètres › Profil. It takes the
- * volunteer through the real interface, one element at a time (the rest greyed out), and has them
- * use it: open the planning, then a demonstration écoute (/app/demo, made-up data, nothing sent)
- * where they answer, read the écoute's information, close it and write its transmission.
+ * volunteer through the real interface, one element at a time (under a green halo), and has them
+ * use it. It follows what the member may do:
+ * - in training (watching écoutes, not answering): short, the planning, the permanence's chat and a
+ *   demonstration écoute to watch;
+ * - écoutant·e: the planning, then a demonstration écoute (/app/demo, made-up data, nothing sent)
+ *   they answer, close and write the transmission of; the discussions, private messages, account;
+ * - référent·e (attributing écoutes): the permanence's live board too;
+ * - an administration access: a visit of the pages open to them, and the way back.
  * Played by components/tour/tour-provider.tsx.
  */
+
+import {ADMIN_PATH, firstAdminPage, openAdminPages} from "@/lib/admin-pages";
+import {openSettingsSections} from "@/lib/settings-sections";
 
 /**
  * What lets the volunteer go on:
@@ -40,14 +48,146 @@ export const DEMO_PATH = "/app/demo";
 
 const menu = (href: string) => `[data-sidebar="content"] a[href="${href}"]`;
 
-export function tourSteps(needsTwoFactor: boolean): TourStep[] {
-    const steps: TourStep[] = [
+/** Who the tour is for: what their roles let them do */
+export interface TourProfile {
+    needsTwoFactor: boolean;
+    /** Effective permissions (admin.sudo stands for all) */
+    permissions: readonly string[];
+}
+
+/** How far the tour goes */
+export type TourLevel = "training" | "listener" | "referent";
+
+export function tourLevel(permissions: readonly string[]): TourLevel {
+    const has = (p: string) => permissions.includes("admin.sudo") || permissions.includes(p);
+    if (has("tickets.attribute")) return "referent";
+    return has("tickets.send_message") ? "listener" : "training";
+}
+
+const welcome = (training: boolean): TourStep => ({
+    id: "welcome",
+    title: "Bienvenue sur Solar",
+    text: training
+        ? "Solar est l'application des bénévoles du Trèfle. Pour votre formation, je vous montre l'essentiel en une minute, et c'est vous qui cliquez. Vous pouvez quitter la visite à tout moment, et la refaire depuis vos paramètres."
+        : "Solar est l'application des bénévoles du Trèfle. En quelques minutes, je vous montre l'essentiel, et c'est vous qui cliquez. Vous pouvez quitter la visite à tout moment, et la refaire depuis vos paramètres.",
+    action: "next",
+});
+
+const planningSteps: TourStep[] = [
+    {
+        id: "planning-link",
+        title: "Le planning",
+        text: "Ouvrons le planning : cliquez sur « Planning ».",
+        target: [menu("/app/planning")],
+        action: "click",
+        inMenu: true,
+    },
+    {
+        id: "planning",
+        title: "S'inscrire à une permanence",
+        text: "Chaque jour, ses permanences. Cliquez sur l'une d'elles pour vous inscrire : jusqu'au lundi 12h de la semaine, c'est direct ; ensuite, c'est une demande qu'un·e référent·e valide.",
+        target: ['[data-tour="planning-week"]'],
+        path: "/app/planning",
+        action: "next",
+    },
+];
+
+const twoFactor: TourStep = {
+    id: "two-factor",
+    title: "Activez la double authentification",
+    text: "Votre rôle comporte des accès à responsabilités : ils restent suspendus tant que la double authentification n'est pas activée sur votre compte.",
+    action: "next",
+    link: {label: "Activer maintenant", href: "/app/settings?section=security"},
+};
+
+/** In training: the planning, the permanence's chat, an écoute to watch */
+function trainingSteps(needsTwoFactor: boolean): TourStep[] {
+    return [
+        welcome(true),
+        ...planningSteps,
         {
-            id: "welcome",
-            title: "Bienvenue sur Solar",
-            text: "Solar est l'application des bénévoles du Trèfle. En trois minutes, je vous montre l'essentiel, et c'est vous qui cliquez. Vous pouvez quitter la visite à tout moment, et la refaire depuis vos paramètres.",
+            id: "permanence",
+            title: "Pendant la permanence",
+            text: "Le soir de votre permanence, l'équipe échange ici : les écoutant·es, les référent·es et vous. N'hésitez pas à y poser vos questions.",
+            target: [menu("/app/chat")],
+            action: "next",
+            inMenu: true,
+        },
+        {
+            id: "demo-link",
+            title: "Les écoutes",
+            text: "Pendant votre formation, vous suivez des écoutes aux côtés d'un·e écoutant·e. En voici une de démonstration : ouvrez-la.",
+            target: [menu(DEMO_PATH)],
+            action: "click",
+            inMenu: true,
+            demo: true,
+        },
+        {
+            id: "demo-messages",
+            title: "Suivre une écoute",
+            text: "La personne écrit ici, et l'écoutant·e lui répond. Vous lisez l'échange en direct, sans y écrire. Rassurez-vous : ici, c'est une démonstration, personne ne lit ces messages.",
+            target: ['[data-tour="demo-messages"]'],
+            path: DEMO_PATH,
+            action: "next",
+            demo: true,
+        },
+        ...(needsTwoFactor ? [twoFactor] : []),
+        {
+            id: "end",
+            title: "C'est parti !",
+            text: "Vous avez l'essentiel pour vos premières permanences. Une question ? Un·e référent·e est là pour vous : écrivez-lui en message privé. Quand vous deviendrez écoutant·e, refaites la visite depuis vos paramètres : elle vous montrera la suite.",
             action: "next",
         },
+    ];
+}
+
+/** The administration pages open to the member, for the tour's text: "Bénévoles, Statistiques et Configuration" */
+function adminSummary(permissions: readonly string[]): string {
+    const labels: string[] = openAdminPages(permissions).map(p => p.label);
+    if (openSettingsSections(permissions).length > 0) labels.push("la configuration");
+    if (labels.length <= 1) return labels.join("");
+    return `${labels.slice(0, -1).join(", ")} et ${labels.at(-1)}`;
+}
+
+function adminSteps(permissions: readonly string[]): TourStep[] {
+    const first = firstAdminPage(permissions);
+    if (!first) return [];
+    const summary = adminSummary(permissions);
+    return [
+        {
+            id: "admin-link",
+            title: "L'administration",
+            text: "Vos rôles vous donnent des accès d'administration, rassemblés derrière cette entrée : ouvrez-la.",
+            target: [menu(ADMIN_PATH)],
+            action: "click",
+            inMenu: true,
+        },
+        {
+            id: "admin-menu",
+            title: "Son menu",
+            text: `Le menu devient celui de l'administration, avec ce qui vous est ouvert : ${summary}.`,
+            target: ['[data-sidebar="content"]'],
+            path: first,
+            action: "next",
+            inMenu: true,
+        },
+        {
+            id: "admin-back",
+            title: "Retour à Solar",
+            text: "Et pour revenir aux écoutes et aux discussions : « Retour à Solar ». Cliquez dessus.",
+            target: ['[data-tour="admin-back"]'],
+            path: first,
+            action: "click",
+            inMenu: true,
+        },
+    ];
+}
+
+export function tourSteps({needsTwoFactor, permissions}: TourProfile): TourStep[] {
+    const level = tourLevel(permissions);
+    if (level === "training") return trainingSteps(needsTwoFactor);
+    const steps: TourStep[] = [
+        welcome(false),
         {
             id: "menu",
             title: "Le menu",
@@ -74,22 +214,7 @@ export function tourSteps(needsTwoFactor: boolean): TourStep[] {
             action: "next",
             optional: true,
         },
-        {
-            id: "planning-link",
-            title: "Le planning",
-            text: "Ouvrons le planning : cliquez sur « Planning ».",
-            target: [menu("/app/planning")],
-            action: "click",
-            inMenu: true,
-        },
-        {
-            id: "planning",
-            title: "S'inscrire à une permanence",
-            text: "Chaque jour, ses permanences. Cliquez sur l'une d'elles pour vous inscrire : jusqu'au lundi 12h de la semaine, c'est direct ; ensuite, c'est une demande qu'un·e référent·e valide.",
-            target: ['[data-tour="planning-week"]'],
-            path: "/app/planning",
-            action: "next",
-        },
+        ...planningSteps,
         {
             id: "demo-link",
             title: "Vos écoutes",
@@ -180,11 +305,21 @@ export function tourSteps(needsTwoFactor: boolean): TourStep[] {
             action: {event: "demo-transmitted"},
             demo: true,
         },
+        ...(level === "referent" ? [{
+            id: "live",
+            title: "Le suivi de permanence",
+            text: "Pour les référent·es : la permanence en direct. Qui est là, les écoutes en attente et à qui les attribuer, les alertes. C'est votre tableau de bord pendant une soirée.",
+            target: [menu("/app/live")],
+            path: "/app",
+            action: "next",
+            inMenu: true,
+        } satisfies TourStep] : []),
         {
             id: "discussions",
             title: "Les discussions",
             text: "« Discussion BE libre » et « Chat bénévoles » pour échanger entre bénévoles à tout moment, « Chat Permanence » avec celles et ceux de la permanence en cours.",
             target: [menu("/app/be"), menu("/app/benevoles"), menu("/app/chat")],
+            path: "/app",
             action: "next",
             inMenu: true,
         },
@@ -196,24 +331,17 @@ export function tourSteps(needsTwoFactor: boolean): TourStep[] {
             action: "next",
             inMenu: true,
         },
+        ...adminSteps(permissions),
         {
             id: "account",
             title: "Votre compte",
-            text: "Votre profil, votre statut et vos paramètres : notifications, sons, double authentification. C'est aussi là que vous pourrez refaire cette visite.",
+            text: "Votre profil, votre statut et vos paramètres : notifications, sons, double authentification. C'est là aussi que vous pourrez refaire cette visite, ou nous signaler un problème.",
             target: ['[data-sidebar="footer"]'],
             action: "next",
             inMenu: true,
         },
     ];
-    if (needsTwoFactor) {
-        steps.push({
-            id: "two-factor",
-            title: "Activez la double authentification",
-            text: "Votre rôle comporte des accès à responsabilités : ils restent suspendus tant que la double authentification n'est pas activée sur votre compte.",
-            action: "next",
-            link: {label: "Activer maintenant", href: "/app/settings?section=security"},
-        });
-    }
+    if (needsTwoFactor) steps.push(twoFactor);
     steps.push({
         id: "end",
         title: "C'est parti !",

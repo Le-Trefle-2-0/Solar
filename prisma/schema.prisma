@@ -36,57 +36,57 @@ model NewsletterSubscriber {
 }
 
 model User {
-  id                     String              @id
-  name                   String              @db.Text
-  email                  String              @unique
+  id                     String                  @id
+  name                   String                  @db.Text
+  email                  String                  @unique
   emailVerified          Boolean
-  image                  String?             @db.LongText
+  image                  String?                 @db.LongText
   createdAt              DateTime
   updatedAt              DateTime
   banExpires             DateTime?
-  banReason              String?             @db.Text
+  banReason              String?                 @db.Text
   banned                 Boolean?
-  role                   String?             @db.Text
+  role                   String?                 @db.Text
   twoFactorEnabled       Boolean?
-  displayUsername        String?             @db.Text
-  username               String?             @unique
+  displayUsername        String?                 @db.Text
+  username               String?                 @unique
   documentsRenewalAt     DateTime?
   /// Last sign-in (any method), to spot volunteers who no longer come
   lastLoginAt            DateTime?
   /// Last "we miss you" e-mail sent from the Bénévoles page
   lastReminderAt         DateTime?
   documentsSentAt        DateTime?
-  documentsStatus        String?             @default("missing")
-  documentsText          String?             @db.Text
+  documentsStatus        String?                 @default("missing")
+  documentsText          String?                 @db.Text
   documentsValidatedAt   DateTime?
-  addressCity            String?             @db.Text
-  addressNumber          String?             @db.Text
-  addressPostalCode      String?             @db.Text
-  addressStreet          String?             @db.Text
+  addressCity            String?                 @db.Text
+  addressNumber          String?                 @db.Text
+  addressPostalCode      String?                 @db.Text
+  addressStreet          String?                 @db.Text
   birthDate              DateTime?
   /// Given with the membership documents, to reach the volunteer
-  phoneNumber            String?             @db.VarChar(40)
+  phoneNumber            String?                 @db.VarChar(40)
   casierFileId           String?
-  casierRejectReason     String?             @db.Text
-  casierStatus           String?             @default("missing")
-  firstName              String?             @db.Text
+  casierRejectReason     String?                 @db.Text
+  casierStatus           String?                 @default("missing")
+  firstName              String?                 @db.Text
   idCardFileId           String?
-  idCardRejectReason     String?             @db.Text
-  idCardStatus           String?             @default("missing")
-  lastName               String?             @db.Text
-  newsletterSubscription Boolean             @default(false)
+  idCardRejectReason     String?                 @db.Text
+  idCardStatus           String?                 @default("missing")
+  lastName               String?                 @db.Text
+  newsletterSubscription Boolean                 @default(false)
   onboardedAt            DateTime?
   /// Pseudo (displayUsername), photo and banner follow the linked Discord account. Read from
   /// Discord only: nothing of Solar (full name, membership details) is ever sent there
-  discordSync            Boolean             @default(false)
+  discordSync            Boolean                 @default(false)
   /// Profile banner (from Discord when synced), as a data URL
-  banner                 String?             @db.LongText
+  banner                 String?                 @db.LongText
   discordAvatarHash      String?
   discordBannerHash      String?
   discordSyncedAt        DateTime?
-  discordSyncError       String?             @db.Text
+  discordSyncError       String?                 @db.Text
   /// Status shown to other members: "idle" or "dnd"; null when online
-  presence               String?             @db.VarChar(8)
+  presence               String?                 @db.VarChar(8)
   /// When that status ends (back to online); null: until changed
   presenceUntil          DateTime?
   accounts               Account[]
@@ -129,12 +129,12 @@ model Role {
 }
 
 model File {
-  id        String   @id @default(uuid())
-  filename  String   @db.Text
-  content   Bytes
-  mime      String   @db.Text
-  size      Int
-  createdAt DateTime @default(now())
+  id           String   @id @default(uuid())
+  filename     String   @db.Text
+  content      Bytes
+  mime         String   @db.Text
+  size         Int
+  createdAt    DateTime @default(now())
   /// User who uploaded the file, checked before it can be read or linked (#211)
   uploadedById String?
 
@@ -235,22 +235,22 @@ model Invitation {
 }
 
 model TwoFactor {
-  id          String  @id
-  secret      String  @db.Text
-  backupCodes String  @db.Text
-  userId      String
-  verified    Boolean
+  id                      String    @id
+  secret                  String    @db.Text
+  backupCodes             String    @db.Text
+  userId                  String
+  verified                Boolean
   /// better-auth 1.7: wrong-code counter and lockout
   failedVerificationCount Int       @default(0)
   lockedUntil             DateTime?
-  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId], map: "two_factor_userId_fkey")
   @@map("two_factor")
 }
 
 model Channel {
-  id           String            @id @default(cuid())
+  id           String              @id @default(cuid())
   name         String
   events       Event[]
   messages     Message[]
@@ -303,30 +303,30 @@ model UserChannelRead {
 }
 
 model Message {
-  id        Int        @id @default(autoincrement())
-  createdAt DateTime
-  userId    String?
-  channelId String
-  content   Bytes
-  discordID String?
-  edited    Boolean    @default(false)
-  replyID   Int?
-  ticketId  Int?
+  id             Int              @id @default(autoincrement())
+  createdAt      DateTime
+  userId         String?
+  channelId      String
+  content        Bytes
+  discordID      String?
+  edited         Boolean          @default(false)
+  replyID        Int?
+  ticketId       Int?
   /// Discord écoutes: when the bot delivered this volunteer message to the user (#298)
-  relayedAt   DateTime?
+  relayedAt      DateTime?
   /// Discord écoutes: the user could not be reached (DMs closed, account gone)
-  relayFailed Boolean   @default(false)
+  relayFailed    Boolean          @default(false)
   /// Note of the team in the transcript (e.g. an identity revealed): never shown to the
   /// visitor nor sent to the Discord user
-  internal    Boolean   @default(false)
+  internal       Boolean          @default(false)
   /// Written on Discord by someone with no linked Solar account (volunteers' chat bridge):
   /// {name, avatarUrl, discordUserId}, shown as its author
   externalAuthor Json?
-  channel   Channel    @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  ticket    Ticket?    @relation(fields: [ticketId], references: [id])
-  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  reactions Reaction[]
-  mentions  MessageMention[]
+  channel        Channel          @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  ticket         Ticket?          @relation(fields: [ticketId], references: [id])
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reactions      Reaction[]
+  mentions       MessageMention[]
 
   @@index([channelId], map: "message_channelId_fkey")
   @@index([ticketId], map: "message_ticketId_fkey")
@@ -365,26 +365,26 @@ model Reaction {
 }
 
 model Event {
-  id            String              @id @default(cuid())
-  title         String
-  description   String?
-  start         DateTime
-  end           DateTime
+  id               String               @id @default(cuid())
+  title            String
+  description      String?
+  start            DateTime
+  end              DateTime
   /// Cancelled without being deleted (#329): still shown on the planning, never opens, takes no
   /// new registration. Null while it takes place; setting it back to null restores it.
-  cancelledAt   DateTime?
+  cancelledAt      DateTime?
   /// Why it was cancelled, shown to volunteers (optional)
-  cancelReason  String?             @db.Text
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @updatedAt
-  userId        String
-  channelID     String
-  channel       Channel             @relation(fields: [channelID], references: [id])
-  user          User                @relation(fields: [userId], references: [id])
-  registrations EventRegistration[]
-  roleSlots     RoleSlot[]
-  presences     PermanencePresence[]
-  managers      PermanenceManager[]
+  cancelReason     String?              @db.Text
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  userId           String
+  channelID        String
+  channel          Channel              @relation(fields: [channelID], references: [id])
+  user             User                 @relation(fields: [userId], references: [id])
+  registrations    EventRegistration[]
+  roleSlots        RoleSlot[]
+  presences        PermanencePresence[]
+  managers         PermanenceManager[]
   spectateRequests SpectateRequest[]
   liveActivities   LiveActivityToken[]
 
@@ -470,17 +470,17 @@ model RoleSlot {
 }
 
 model EventRegistration {
-  id           String   @id @default(cuid())
-  userId       String
-  roleSlotId   String
-  registeredAt DateTime @default(now())
-  eventId      String?
-  status       String   @default("confirmed")
+  id                    String    @id @default(cuid())
+  userId                String
+  roleSlotId            String
+  registeredAt          DateTime  @default(now())
+  eventId               String?
+  status                String    @default("confirmed")
   /// After the deadline a volunteer asks to leave instead of leaving: they stay on the slot until a manager agrees
   withdrawalRequestedAt DateTime?
-  event        Event?   @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  roleSlot     RoleSlot @relation(fields: [roleSlotId], references: [id], onDelete: Cascade)
-  user         User     @relation(fields: [userId], references: [id])
+  event                 Event?    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  roleSlot              RoleSlot  @relation(fields: [roleSlotId], references: [id], onDelete: Cascade)
+  user                  User      @relation(fields: [userId], references: [id])
 
   @@unique([userId, roleSlotId])
   @@index([eventId], map: "event_registration_eventId_fkey")
@@ -489,9 +489,9 @@ model EventRegistration {
 }
 
 model Ticket {
-  id             Int          @id @default(autoincrement())
+  id             Int               @id @default(autoincrement())
   discordUserID  String
-  channelId      String?      @unique
+  channelId      String?           @unique
   createdAt      DateTime
   updatedAt      DateTime
   assignedUserId String?
@@ -501,18 +501,18 @@ model Ticket {
   info           String?
   observations   String?
   problematic    String?
-  voice          Boolean      @default(false)
+  voice          Boolean           @default(false)
   /// When the écoute last switched to a voice call: how long it has lasted (#336)
   voiceStartedAt DateTime?
   metadata       Json?
-  source         String       @default("discord")
+  source         String            @default("discord")
   categories     Json?
   feedback       Json?
   messages       Message[]
   spectators     SpectateRequest[]
-  user           User?        @relation(fields: [assignedUserId], references: [id])
-  channel        Channel?     @relation(fields: [channelId, channelName], references: [id, name], onDelete: Cascade)
-  status         TicketStatus @relation(fields: [statusName, statusLabel], references: [name, label])
+  user           User?             @relation(fields: [assignedUserId], references: [id])
+  channel        Channel?          @relation(fields: [channelId, channelName], references: [id, name], onDelete: Cascade)
+  status         TicketStatus      @relation(fields: [statusName, statusLabel], references: [name, label])
 
   @@unique([channelId, channelName])
   @@index([assignedUserId], map: "ticket_assignedUserId_fkey")
@@ -563,9 +563,9 @@ model Apikey {
 }
 
 model Jwks {
-  id         String   @id
-  publicKey  String   @db.Text
-  privateKey String   @db.Text
+  id         String    @id
+  publicKey  String    @db.Text
+  privateKey String    @db.Text
   createdAt  DateTime
   expiresAt  DateTime?
   alg        String?
@@ -646,22 +646,22 @@ model TeamCategory {
 }
 
 model TeamPerson {
-  id        String       @id @default(cuid())
-  name      String       @unique
-  image     String?      @db.LongText
-  bio       String?      @db.Text
+  id                String       @id @default(cuid())
+  name              String       @unique
+  image             String?      @db.LongText
+  bio               String?      @db.Text
   /// Discord account the name and photo are imported from (optional)
-  discordId         String?   @unique @db.VarChar(32)
+  discordId         String?      @unique @db.VarChar(32)
   /// Whether the name / photo follow Discord; turned off when customised
-  syncName          Boolean   @default(true)
-  syncImage         Boolean   @default(true)
+  syncName          Boolean      @default(true)
+  syncImage         Boolean      @default(true)
   /// Avatar imported last, to download the photo again only when it changed
   discordAvatarHash String?
   discordSyncedAt   DateTime?
-  discordSyncError  String?   @db.Text
-  members   TeamMember[]
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  discordSyncError  String?      @db.Text
+  members           TeamMember[]
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   @@map("team_person")
 }
@@ -699,31 +699,31 @@ model Settings {
 
 /// What a volunteer is notified about outside the app (the desktop app for now). No row: the defaults.
 model NotificationPreference {
-  userId          String   @id
+  userId                   String    @id
   /// A message in one of the écoutes assigned to them
-  ticketMessage   Boolean  @default(true)
+  ticketMessage            Boolean   @default(true)
   /// An écoute assigned to them
-  ticketAssigned  Boolean  @default(true)
+  ticketAssigned           Boolean   @default(true)
   /// A new écoute waiting, while on a permanence they are registered for (those who may assign écoutes)
-  ticketOpened    Boolean  @default(true)
+  ticketOpened             Boolean   @default(true)
   /// A permanence they are registered for is about to start
-  permanenceStart Boolean  @default(true)
+  permanenceStart          Boolean   @default(true)
   /// How many minutes before the permanence starts
-  permanenceLead  Int      @default(15)
+  permanenceLead           Int       @default(15)
   /// An écoute of theirs still waiting for its transmission, a while after it ended
-  transmissionReminder Boolean @default(true)
+  transmissionReminder     Boolean   @default(true)
   /// A permanence in the coming days with unfilled roles (those who open permanences)
-  planningGaps    Boolean  @default(true)
+  planningGaps             Boolean   @default(true)
   /// A manager on a permanence calls for reinforcement (volunteers who may take écoutes)
-  reinforcementCalls Boolean @default(true)
+  reinforcementCalls       Boolean   @default(true)
   /// A direct message from another member
-  directMessage   Boolean  @default(true)
+  directMessage            Boolean   @default(true)
   /// Reinforcement calls paused until then (time off)
   reinforcementPausedUntil DateTime?
   /// The desktop app last said it was open: the phone is not sent what the desktop app shows
-  desktopSeenAt   DateTime?
-  updatedAt       DateTime @updatedAt
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  desktopSeenAt            DateTime?
+  updatedAt                DateTime  @updatedAt
+  user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preference")
 }
@@ -797,14 +797,14 @@ model EngagementMarker {
 /// A document every volunteer signs (the association's statutes, the internal rules…): a PDF the
 /// administrators upload. A new version replaces the old one and asks everyone to sign again.
 model MemberDocument {
-  id          String   @id @default(cuid())
-  title       String   @db.VarChar(160)
+  id          String               @id @default(cuid())
+  title       String               @db.VarChar(160)
   /// The PDF (File.id)
   fileId      String
-  version     Int      @default(1)
-  active      Boolean  @default(true)
+  version     Int                  @default(1)
+  active      Boolean              @default(true)
   createdById String
-  createdAt   DateTime @default(now())
+  createdAt   DateTime             @default(now())
   acceptances DocumentAcceptance[]
 
   @@index([active])
@@ -835,16 +835,16 @@ model DocumentAcceptance {
 /// (DocumentAcceptance, same userId) remain provable. Erased with those signatures 5 years after
 /// the departure (purgeAfter), by the API's retention job.
 model MembershipRecord {
-  id         String    @id @default(cuid())
+  id         String   @id @default(cuid())
   /// The closed account's id (its row stays, emptied, for the history of écoutes)
-  userId     String    @unique
-  name       String    @db.VarChar(191)
-  email      String    @db.VarChar(191)
-  firstName  String?   @db.VarChar(191)
-  lastName   String?   @db.VarChar(191)
+  userId     String   @unique
+  name       String   @db.VarChar(191)
+  email      String   @db.VarChar(191)
+  firstName  String?  @db.VarChar(191)
+  lastName   String?  @db.VarChar(191)
   /// When the account was created (registration)
   joinedAt   DateTime
-  leftAt     DateTime  @default(now())
+  leftAt     DateTime @default(now())
   /// The account manager who closed it
   closedById String?
   purgeAfter DateTime
@@ -1120,4 +1120,29 @@ model DocumentCounter {
   next Int    @default(1)
 
   @@map("document_counter")
+}
+
+/// A problem a member reported from Paramètres › Signaler un problème: what they wrote, their
+/// screenshots (stored files) and, if they agreed, what the app logged in their browser. Read by
+/// the system administrators in Administration › Système › Problèmes signalés.
+model BugReport {
+  id           String    @id @default(cuid())
+  /// Who reported it (no relation: the report stays if the account goes)
+  userId       String?
+  description  String    @db.Text
+  /// The page they were on before opening the settings
+  page         String?   @db.VarChar(500)
+  /// Versions, browser, screen… (JSON)
+  context      String?   @db.Text
+  /// Stored files (ids), the screenshots
+  screenshots  Json
+  /// The app's last log lines in their browser (JSON), when they agreed to send them
+  clientLogs   String?   @db.LongText
+  resolvedAt   DateTime?
+  resolvedById String?
+  createdAt    DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([userId])
+  @@map("bug_report")
 }

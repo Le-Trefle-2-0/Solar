@@ -26,6 +26,7 @@ import {
     ArrowLeft,
     ArrowRight,
     Bell,
+    Bug,
     Contrast,
     Copy,
     Info,
@@ -55,6 +56,7 @@ import {AudioSettings} from "@/components/settings/audio-settings";
 import {VoiceModeSettings} from "@/components/settings/voice-mode-settings";
 import {SoundSettings} from "@/components/settings/sound-settings";
 import {AboutSettings} from "@/components/settings/about-settings";
+import {BugReportSettings} from "@/components/settings/bug-report-settings";
 import {DiscordProfileSync} from "@/components/settings/discord-profile-sync";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 import {describeDevice} from "@/lib/devices";
@@ -62,6 +64,9 @@ import {signOutEverywhere} from "@/lib/sign-out";
 import {cn} from "@/lib/utils";
 import {setFirstPasswordAction} from "@/app/actions/account-security";
 import {useTour} from "@/components/tour/tour-provider";
+
+/** How long the settings take to go back behind the app when closed (settings-out in globals.css) */
+const SETTINGS_OUT_MS = 150;
 
 /** The sections of the settings, in the order of the menu; `?section=` opens one directly. */
 const SECTIONS = [
@@ -79,6 +84,7 @@ const SECTIONS = [
     ]},
     {group: "Solar", items: [
         {value: "about", label: "À propos", icon: Info},
+        {value: "bug", label: "Signaler un problème", icon: Bug},
     ]},
 ] as const;
 
@@ -100,7 +106,10 @@ export default function SettingsPage() {
      * Back to the Solar page the settings were opened from. Not the browser's "back": after linking
      * Discord, the previous page in the tab's history is Discord's own.
      */
+    // Leaving: the settings go back behind the app (as Discord's), then the page changes
+    const [leaving, setLeaving] = useState(false);
     const close = useCallback(() => {
+        if (leaving) return;
         let back = "/app";
         try {
             const last = sessionStorage.getItem(LAST_APP_PAGE_KEY);
@@ -108,8 +117,13 @@ export default function SettingsPage() {
         } catch {
             // Storage refused (private window): the home page
         }
-        router.push(back);
-    }, [router]);
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            router.push(back);
+            return;
+        }
+        setLeaving(true);
+        window.setTimeout(() => router.push(back), SETTINGS_OUT_MS);
+    }, [router, leaving]);
 
     // Escape closes the settings, as in Discord, unless a dialog or a menu is open: Escape is theirs then
     useEffect(() => {
@@ -534,7 +548,12 @@ export default function SettingsPage() {
 
     return (
         // The whole window, over the app and its sidebar, as Discord's settings
-        <div role="region" aria-label="Paramètres" className="fixed inset-0 z-40 flex bg-background">
+        // Comes forward from behind the app when opened, goes back behind it when closed (as Discord's)
+        <div role="region" aria-label="Paramètres"
+             className={cn("fixed inset-0 z-40 flex bg-background",
+                 leaving
+                     ? "pointer-events-none motion-safe:animate-[settings-out_160ms_ease-in_forwards]"
+                     : "motion-safe:animate-[settings-in_220ms_cubic-bezier(0.2,0.8,0.2,1)]")}>
                 <Tabs value={section} onValueChange={openSection} orientation="vertical"
                       className="flex h-full w-full flex-col gap-0 md:flex-row">
                     {/* The menu: a column on the left (its grey reaching the window's edge); a row on phones */}
@@ -996,6 +1015,10 @@ export default function SettingsPage() {
 
                     <TabsContent value="about" className="min-w-0 space-y-6">
                         <AboutSettings userId={user.id}/>
+                    </TabsContent>
+
+                    <TabsContent value="bug" className="min-w-0 space-y-6">
+                        <BugReportSettings/>
                     </TabsContent>
                             </div>
 

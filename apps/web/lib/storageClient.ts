@@ -55,5 +55,7 @@ export async function getFileOwnership(meta: StorageMeta): Promise<FileOwnership
     });
     // Statutes, internal rules… (Bénévoles > Documents à signer): every member reads them, old versions included
     const memberDocument = !!await prisma.memberDocument.findFirst({where: {fileId: meta.id}, select: {id: true}});
-    return {uploadedById: meta.uploadedById, linkedUserIds: linked.map(u => u.id), memberDocument};
+    // A bug report's screenshot: the system administrators read it (Problèmes signalés)
+    const bugReport = !!await prisma.bugReport.findFirst({where: {screenshots: {array_contains: [meta.id]}}, select: {id: true}});
+    return {uploadedById: meta.uploadedById, linkedUserIds: linked.map(u => u.id), memberDocument, bugReport};
 }

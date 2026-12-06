@@ -61,3 +61,12 @@ test("the documents volunteers sign (statutes, internal rules) are readable by e
     assert.equal(canReadFile(volunteer, {uploadedById: "admin", linkedUserIds: [], memberDocument: true}), true);
     assert.equal(canReadFile(volunteer, {uploadedById: "admin", linkedUserIds: []}), false);
 });
+
+test('a bug report screenshot: its uploader and the system administrators, no other volunteer', () => {
+    const shot = {uploadedById: 'u1', linkedUserIds: [], bugReport: true};
+    assert.equal(canReadFile(volunteer('u1'), shot), true);
+    assert.equal(canReadFile(volunteer('u2'), shot), false);
+    assert.equal(canReadFile({userId: 'admin', role: 'x', permissions: ['system.debug']}, shot), true);
+    // system.debug alone opens no other document
+    assert.equal(canReadFile({userId: 'admin', role: 'x', permissions: ['system.debug']}, orphan), false);
+});

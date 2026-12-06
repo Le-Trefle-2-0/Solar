@@ -13,6 +13,7 @@ import {DocumentSubmissionDialog} from "@/components/users/document-submission-d
 import {AccountOnHold} from "@/components/users/account-on-hold";
 import {TwoFactorRequired} from "@/components/users/two-factor-required";
 import {TourProvider} from "@/components/tour/tour-provider";
+import {ClientLogRecorder} from "@/components/client-log-recorder";
 import {DesktopNotifications} from "@/components/desktop/desktop-notifications";
 import {addDays, differenceInDays, format} from "date-fns";
 import {fr} from "date-fns/locale";
@@ -174,7 +175,9 @@ export default async function RootLayout({
                 <DirectCallProvider userId={access.userId}>
                 <SidebarProvider>
                     {/* The guided tour: at first sign-in, and again from the settings */}
-                    <TourProvider needsTwoFactor={access.needsTwoFactor} autoStart={showTour}>
+                    <TourProvider needsTwoFactor={access.needsTwoFactor} permissions={access.permissions} autoStart={showTour}>
+                    {/* The app's last log lines, for a bug report (Paramètres › Signaler un problème) */}
+                    <ClientLogRecorder/>
                     <AppSidebar
                         className="border-r-main border-r"
                         pendingDocsCount={pendingDocsCount}

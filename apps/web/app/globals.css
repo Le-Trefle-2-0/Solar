@@ -628,3 +628,8 @@ html[data-density="compact"] [data-slot="message-gutter"] [data-slot="avatar"] {
     0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--main) 55%, transparent); }
     50% { box-shadow: 0 0 0 8px color-mix(in oklab, var(--main) 0%, transparent); }
 }
+
+/* The settings (app/app/settings/page.tsx): forward from behind the app when opened, back behind it
+   when closed, as Discord's */
+@keyframes settings-in { from { opacity: 0; transform: scale(0.94); } }
+@keyframes settings-out { to { opacity: 0; transform: scale(0.94); } }

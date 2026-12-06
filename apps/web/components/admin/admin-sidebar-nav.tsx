@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {usePathname, useRouter} from "next/navigation";
-import {ArrowLeft, ChartLine, HandHeart, History, type LucideIcon, Mail, ShieldUser, ShoppingBag, SquareTerminal, Users} from "lucide-react";
+import {ArrowLeft, Bug, ChartLine, HandHeart, History, type LucideIcon, Mail, ShieldUser, ShoppingBag, SquareTerminal, Users} from "lucide-react";
 import {
     SidebarGroup,
     SidebarGroupLabel,
@@ -23,6 +23,7 @@ const ICONS: Record<AdminPageId, LucideIcon> = {
     donations: HandHeart,
     newsletters: Mail,
     system: SquareTerminal,
+    bugs: Bug,
 };
 
 /** Configuration sections named like a page of the menu, told apart from it there */
@@ -84,7 +85,7 @@ export function AdminSidebarNav({pages, sections, pendingDocs}: {
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <SidebarMenuButton asChild tooltip="Retour à Solar">
-                            <Link href="/app" onClick={goBack}>
+                            <Link href="/app" onClick={goBack} data-tour="admin-back">
                                 <ArrowLeft aria-hidden/>
                                 <span>Retour à Solar</span>
                             </Link>

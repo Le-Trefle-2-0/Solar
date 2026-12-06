@@ -20,6 +20,7 @@ export const ADMIN_PAGES = [
     {id: "donations", label: "Dons et factures", url: "/app/dons", group: "boutique", permission: "finance.manage"},
     {id: "newsletters", label: "Newsletter", url: "/app/newsletters", group: "boutique", permission: "newsletters.manage"},
     {id: "system", label: "Journaux et diagnostic", url: "/app/admin/system", group: "system", permission: "system.debug"},
+    {id: "bugs", label: "Problèmes signalés", url: "/app/admin/bugs", group: "system", permission: "system.debug"},
 ] as const satisfies readonly {id: string; label: string; url: string; also?: readonly string[]; group: typeof ADMIN_GROUPS[number]["id"]; permission: string}[];
 
 export type AdminPageId = typeof ADMIN_PAGES[number]["id"];

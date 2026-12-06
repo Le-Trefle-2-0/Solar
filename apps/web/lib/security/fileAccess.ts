@@ -28,12 +28,20 @@ export interface FileOwnership {
     linkedUserIds: string[];
     /** A document every volunteer signs (statutes, internal rules): any member may read it */
     memberDocument?: boolean;
+    /** A screenshot of a bug report: the system administrators read it too */
+    bugReport?: boolean;
+}
+
+/** Who reads the bug reports (Administration › Système › Problèmes signalés) */
+export function isSystemAdmin({permissions}: Viewer): boolean {
+    return permissions.includes("admin.sudo") || permissions.includes("system.debug");
 }
 
 export function canReadFile(viewer: Viewer, file: FileOwnership): boolean {
     if (file.memberDocument) return true;
     if (file.uploadedById !== null && file.uploadedById === viewer.userId) return true;
     if (file.linkedUserIds.includes(viewer.userId)) return true;
+    if (file.bugReport && isSystemAdmin(viewer)) return true;
     return isDocumentReviewer(viewer);
 }
 
