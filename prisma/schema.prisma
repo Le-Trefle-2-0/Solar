@@ -1144,11 +1144,48 @@ model BugReport {
   screenshots  Json
   /// The app's last log lines in their browser (JSON), when they agreed to send them
   clientLogs   String?   @db.LongText
+  /// What the member chose; null on the reports sent before the question was asked
+  kind         BugReportKind?
+  urgency      BugReportUrgency?
+  status       BugReportStatus  @default(NEW)
+  /// Higher first in the admin list: bugPriority(kind, urgency) in apps/web/lib/bug-reports.ts.
+  /// 22 is the priority of a report without type nor urgency.
+  priority     Int              @default(22)
+  /// When it went to RESOLVED, and who moved it there
   resolvedAt   DateTime?
   resolvedById String?
   createdAt    DateTime  @default(now())
 
   @@index([createdAt])
   @@index([userId])
+  @@index([status, priority])
   @@map("bug_report")
+}
+
+/// What a report is about, as the member saw it
+enum BugReportKind {
+  /// A feature cannot be used at all
+  BLOCKING
+  /// It works, but badly
+  ANNOYING
+  /// Nothing is broken: an idea to make it better
+  IMPROVEMENT
+}
+
+/// How soon it matters, as the member saw it
+enum BugReportUrgency {
+  /// Listenings going on right now are hindered
+  HIGH
+  MEDIUM
+  LOW
+}
+
+/// Where the developer is with it
+enum BugReportStatus {
+  NEW
+  IN_PROGRESS
+  PLANNED
+  /// Declined, or put off
+  DEFERRED
+  RESOLVED
 }
