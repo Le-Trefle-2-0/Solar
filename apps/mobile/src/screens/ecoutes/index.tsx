@@ -15,8 +15,6 @@ import { PresenceCard } from '@/screens/ecoutes/presence-card';
 import { Ecoute } from '@/screens/ecoute';
 import { SpectateCard } from '@/screens/ecoutes/spectate-card';
 
-const sourceLabel = (t: Ticket) => (t.source === 'discord' ? 'Discord' : 'Site');
-
 export function Ecoutes() {
   const router = useRouter();
   const { mine, waiting, others, reports, unread, loading, error, refresh, manager } = useEcoutes();
@@ -82,7 +80,7 @@ export function Ecoutes() {
           <Row
             key={t.id}
             title={ecouteTitle(t.id)}
-            subtitle={`${unread.has(t.channelId ?? '') ? 'Nouveau message · ' : ''}${sourceLabel(t)}${t.voice ? ' · appel vocal' : ''}`}
+            subtitle={[unread.has(t.channelId ?? '') && 'Nouveau message', t.voice && 'Appel vocal'].filter(Boolean).join(' · ') || undefined}
             detail={formatAgo(t.updatedAt)}
             accessory={unread.has(t.channelId ?? '') ? <View style={styles.unread} accessibilityLabel="Non lu" /> : undefined}
             icon={{ ios: t.voice ? 'phone.fill' : 'bubble.left.and.bubble.right.fill', android: t.voice ? 'call' : 'forum', color: colors.success }}
@@ -100,7 +98,7 @@ export function Ecoutes() {
             <Row
               key={t.id}
               title={ecouteTitle(t.id)}
-              subtitle={`${sourceLabel(t)} · en attente d'attribution`}
+              subtitle="En attente d'attribution"
               detail={formatAgo(t.createdAt)}
               icon={{ ios: 'hourglass', android: 'hourglass_top', color: colors.danger }}
               onPress={() => open(t)}
@@ -116,7 +114,6 @@ export function Ecoutes() {
             <Row
               key={t.id}
               title={ecouteTitle(t.id)}
-              subtitle={sourceLabel(t)}
               detail={formatAgo(t.updatedAt)}
               icon={{ ios: 'person.2', android: 'group' }}
               onPress={() => open(t)}

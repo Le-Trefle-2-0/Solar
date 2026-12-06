@@ -99,10 +99,14 @@ const {httpServer} = createVoiceServer({
     createRouter,
     // Permanence rooms: every volunteer. Ticket calls: the ticket's channel (assigned volunteer,
     // supervisors who read every ticket), like GET /v1/voice/status. Private conversation calls:
-    // that conversation's channel, which only its two members join. Never any audio.
+    // that conversation's channel, which only its two members join. Never any audio. A ticket
+    // call's state goes to the team only (audience "staff"), never to the person's widget: it
+    // tells who listens in.
     publishState: async (state) => {
         const room = state.type === 'permanence' ? null : state.channelId;
-        await post(`${WS_BASE}/broadcast`, {room, event: 'voiceState', data: state}, {'x-ws-secret': BROADCAST_SECRET});
+        await post(`${WS_BASE}/broadcast`, {
+            room, event: 'voiceState', data: state, ...(state.type === 'ticket' ? {audience: 'staff'} : {}),
+        }, {'x-ws-secret': BROADCAST_SECRET});
     },
     internalSecret: INTERNAL_SECRET,
     corsOrigin: process.env.VOICE_CORS_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || '*',

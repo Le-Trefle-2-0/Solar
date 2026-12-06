@@ -72,6 +72,18 @@ export async function setAutostart(enabled: boolean): Promise<boolean> {
     return (await call<null>('set_autostart', {enabled})).ok;
 }
 
+/**
+ * What the window's close button does: true, it quits Solar; false (the default), Solar stays in
+ * the tray. Null when the app is too old to know (the setting is then not offered).
+ */
+export async function closeQuits(): Promise<boolean | null> {
+    return valueOf(await call<boolean>('close_quits'));
+}
+
+export async function setCloseQuits(enabled: boolean): Promise<boolean> {
+    return (await call<null>('set_close_quits', {enabled})).ok;
+}
+
 export async function desktopVersion(): Promise<string | null> {
     return valueOf(await call<string>('app_version'));
 }

@@ -498,7 +498,7 @@ export function Message(props: {
                             <span className="ml-2 text-xs text-muted-foreground italic">Modifié</span>) : null}
                         {undelivered ? (
                             <span className="ml-2 text-xs font-medium text-destructive"
-                                  title="La personne a fermé ses messages privés Discord ou quitté Discord">
+                                  title="Ce message n'a pas pu être remis à la personne">
                                 Non remis
                             </span>) : null}
                     </div>

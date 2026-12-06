@@ -8,24 +8,33 @@ import type {NextOpening} from './texts.js';
  * permanences in Solar. Checked every minute, and right at the expected opening or closing time.
  */
 
-export type PermanenceView = {open: boolean; next: NextOpening; closesAt: string | null};
+/**
+ * `notice`: the information message set in Solar, while the permanence takes no new écoute
+ * although planned to (`paused`, closed before its planned end, or in its last minutes until
+ * `endsAt`).
+ */
+export type PermanenceView = {
+    open: boolean; next: NextOpening; closesAt: string | null; paused: boolean; notice: string | null; endsAt: string | null;
+};
 
 export const POLL_MS = 60_000;
 
 export function viewOf(status: PermanenceStatus): PermanenceView {
-    return status.open
-        ? {open: true, next: null, closesAt: status.closesAt}
-        : {open: false, next: status.nextOpening, closesAt: null};
+    if (status.open) return {open: true, next: null, closesAt: status.closesAt, paused: false, notice: null, endsAt: null};
+    const notice = status.paused || status.closedEarly || status.cutOff ? status.notice || null : null;
+    return {open: false, next: status.nextOpening, closesAt: null, paused: !!status.paused, notice, endsAt: status.cutOff?.end ?? null};
 }
 
 /** Whether what Discord shows has to change. */
 export function changed(previous: PermanenceView | null, next: PermanenceView): boolean {
-    return !previous || previous.open !== next.open || (previous.next?.start ?? null) !== (next.next?.start ?? null);
+    return !previous || previous.open !== next.open || (previous.next?.start ?? null) !== (next.next?.start ?? null)
+        || previous.paused !== next.paused || previous.notice !== next.notice || previous.endsAt !== next.endsAt;
 }
 
 /** Next check: at the next expected change if it comes before the regular poll. */
 export function nextCheckDelay(view: PermanenceView, now: number): number {
-    const boundary = view.open ? view.closesAt : view.next?.start;
+    // In the last minutes: the end of the permanence, when the notice goes
+    const boundary = view.open ? view.closesAt : view.endsAt ?? view.next?.start;
     if (!boundary) return POLL_MS;
     const until = new Date(boundary).getTime() - now + 1_000;
     return Math.max(1_000, Math.min(POLL_MS, until));

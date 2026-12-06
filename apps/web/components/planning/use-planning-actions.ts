@@ -3,6 +3,7 @@
 import {useState} from 'react';
 import {toast} from 'sonner';
 import {apiFetch} from '@/lib/api';
+import {useConfirm} from '@/components/ui/confirm-dialog';
 
 const post = (url: string, body: object) => apiFetch(url, {method: 'POST', body: JSON.stringify(body)});
 
@@ -12,6 +13,28 @@ const post = (url: string, body: object) => apiFetch(url, {method: 'POST', body:
  */
 export function usePlanningActions(onChanged: () => void | Promise<void>) {
     const [busy, setBusy] = useState<string | null>(null);
+    const [confirm, dialog] = useConfirm();
+
+    /**
+     * Someone else beyond the weekly cap (digital well-being): the API asks first (409 over_cap);
+     * once confirmed, sent again. Signing oneself up beyond it is simply refused.
+     */
+    async function registerOther(eventId: string, slotId: string, user: { id: string; name: string }) {
+        const body = {roleSlotId: slotId, userId: user.id};
+        try {
+            return await post(`/v1/events/${eventId}/register`, body);
+        } catch (e: any) {
+            if (e?.body?.code !== 'over_cap') throw e;
+            const ok = await confirm({
+                title: `Inscrire ${user.name} quand même ?`,
+                description: `${user.name} est déjà inscrit·e à ${e.body.count} permanence${e.body.count > 1 ? 's' : ''} cette semaine, `
+                    + `le maximum fixé par l'association est de ${e.body.cap}. Pensez à son repos : n'insistez que pour combler un manque.`,
+                action: "Inscrire quand même",
+            });
+            if (!ok) throw new Error("Inscription annulée");
+            return post(`/v1/events/${eventId}/register`, {...body, confirmOverCap: true});
+        }
+    }
 
     async function run(key: string, action: () => Promise<any>, success: string | ((res: any) => string)) {
         setBusy(key);
@@ -30,10 +53,12 @@ export function usePlanningActions(onChanged: () => void | Promise<void>) {
 
     return {
         busy,
+        /** The confirmation asked beyond the weekly cap: render it once */
+        dialog,
         /** Myself (a request after the deadline), or someone else (confirmed straight away). */
         register: (eventId: string, slotId: string, user?: { id: string; name: string }) => run(
             slotId,
-            () => post(`/v1/events/${eventId}/register`, {roleSlotId: slotId, ...(user ? {userId: user.id} : {})}),
+            () => user ? registerOther(eventId, slotId, user) : post(`/v1/events/${eventId}/register`, {roleSlotId: slotId}),
             res => user ? `${user.name} est inscrit·e`
                 : res.registration?.status === 'pending' ? "Demande envoyée aux référents" : "Vous êtes inscrit·e",
         ),

@@ -10,6 +10,7 @@ import {Label} from "@/components/ui/label";
 import {Switch} from "@/components/ui/switch";
 import * as Icons from "lucide-react";
 import {Crown, GripVertical, Lock, Plus, RotateCcw, Shield, Trash2} from "lucide-react";
+import {useFitToScreen} from "@/hooks/use-fit-to-screen";
 import {IconPicker} from "@/components/ui/icon-picker";
 import {ALL_PERMISSIONS, PERMISSION_METADATA} from "@/lib/permissions";
 import {toast} from "sonner";
@@ -104,8 +105,10 @@ const parsePerms = (json?: string): string[] => {
 export function RolesManager() {
     const [confirm, confirmDialog] = useConfirm();
     const [roles, setRoles] = useState<Role[]>([]);
+    const gridRef = useRef<HTMLDivElement>(null);
     const [me, setMe] = useState<Me | null>(null);
     const [loading, setLoading] = useState(true);
+    useFitToScreen(gridRef, {ready: !loading});
     const [editingRole, setEditingRole] = useState<Partial<Role> | null>(null);
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
     const debounceTimeout = useRef<NodeJS.Timeout | null>(null);
@@ -323,9 +326,11 @@ export function RolesManager() {
     const editingPerms = parsePerms(editingRole?.permissions);
 
     return (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        /* On a computer the page fits the screen: each card takes at most the height left under the titles
+            and scrolls on its own, so the roles stay in view while going down the permissions */
+        <div ref={gridRef} className="grid grid-cols-1 md:grid-cols-3 md:items-start gap-6">
             {confirmDialog}
-            <Card className="md:col-span-1">
+            <Card className="md:col-span-1 flex flex-col md:max-h-[var(--fit-height,calc(100dvh-2rem))]">
                 <CardHeader>
                     <div className="flex items-center justify-between">
                         <CardTitle>Rôles</CardTitle>
@@ -354,7 +359,7 @@ export function RolesManager() {
                         </p>
                     )}
                 </CardHeader>
-                <CardContent>
+                <CardContent className="md:min-h-0 md:overflow-y-auto">
                     <div className="space-y-4">
                         {roles.map((role, index) => {
                             const manageable = canEditRoles && canManage(role);
@@ -414,7 +419,7 @@ export function RolesManager() {
                 </CardContent>
             </Card>
 
-            <Card className="md:col-span-2">
+            <Card className="md:col-span-2 flex flex-col md:max-h-[var(--fit-height,calc(100dvh-2rem))]">
                 <CardHeader>
                     <CardTitle>{editable ? "Modifier le rôle" : "Détails du rôle"}</CardTitle>
                     <CardDescription>
@@ -424,7 +429,7 @@ export function RolesManager() {
                                     : "Vous ne pouvez donner ou retirer que des permissions que vous possédez."}
                     </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="md:min-h-0 md:overflow-y-auto">
                     {!editingRole ? (
                         <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
                             <Shield className="h-12 w-12 mb-4 opacity-20"/>

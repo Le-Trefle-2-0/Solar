@@ -193,6 +193,7 @@ export function PlanningView() {
         // Laptops (xl): the side panel beside the planning. Large screens (2xl): above it, as a row,
         // so the week has the whole width for its seven columns
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-1">
+            {actions.dialog}
             <div className="flex min-w-0 flex-col gap-4">
                 {/* Where we are, and how to move */}
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card px-3 py-2">

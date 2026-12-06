@@ -22,7 +22,8 @@ import {apiFetch} from "@/lib/api";
 /**
  * "Informations" of an écoute: vigilances noted about the person in earlier écoutes,
  * volunteers who may not take them in charge (once every 30 days), their anonymity number for
- * reports, and, for managers in an emergency, their Discord id (written in the transcript).
+ * reports, and, for managers in an emergency, their Discord id (written in the transcript). Where
+ * the person comes from (website or Discord) is not shown to the volunteers.
  * For the active managers, a side bar of the écoute (#331); for its volunteer, a button that
  * opens it, so the écoute itself shows only the conversation.
  */
@@ -163,7 +164,9 @@ function TicketInfoContent({channelId, info, failed}: { channelId: string; info:
                     Le même pour toutes les écoutes de cette personne : à reporter dans les transmissions pour la désigner sans l&apos;identifier.
                 </p>
 
-                <div className="space-y-2 pt-2">
+                {/* Those who may reveal it only (referents, in an emergency): for the others, the
+                    person's origin (website or Discord) is not something to show */}
+                {(info.reveal.allowed || discordId) && <div className="space-y-2 pt-2">
                     <p className="text-sm">Identifiant Discord</p>
                     {discordId ? (
                         <div className="flex flex-wrap items-center gap-3">
@@ -177,8 +180,6 @@ function TicketInfoContent({channelId, info, failed}: { channelId: string; info:
                                 ? "Écoute ouverte depuis le site : pas d'identifiant Discord."
                                 : "Plus disponible : l'identifiant est effacé à la fermeture de l'écoute."}
                         </p>
-                    ) : !info.reveal.allowed ? (
-                        <p className="text-xs text-muted-foreground">Réservé aux référents, en cas d&apos;urgence.</p>
                     ) : !revealing ? (
                         <Button variant="outline" size="sm" onClick={() => setRevealing(true)}>
                             <ScanFace/> Révéler
@@ -202,7 +203,7 @@ function TicketInfoContent({channelId, info, failed}: { channelId: string; info:
                             </div>
                         </div>
                     )}
-                </div>
+                </div>}
             </Section>
         </div>
     );

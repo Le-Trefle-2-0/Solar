@@ -136,7 +136,8 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
         if (typeof msg === 'object') {
             msg = JSON.stringify(msg);
         }
-        throw new Error(msg);
+        // The status and the answer ride along, for callers that act on a refusal's code
+        throw Object.assign(new Error(msg), {status: res.status, body: data});
     }
     return data;
 }

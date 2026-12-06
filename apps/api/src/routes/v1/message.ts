@@ -8,10 +8,7 @@ import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {getChannelAccess} from '../../lib/channelAccess.js';
 import {isTicketWritable} from '../../lib/ticketWrites.js';
-import {pushDirectMessage, pushTicketMessage} from '../../lib/push.js';
-import {findDirectParticipants, isDirectChannel, otherParticipant} from '../../lib/directMessages.js';
-import {mentionNames, messagePreview, recordMentions} from '../../lib/mentions.js';
-import {relayToDiscord} from '../../lib/volunteersBridge.js';
+import {postMessage} from '../../lib/postMessage.js';
 
 async function checkAuth(req: any, reply: any) {
     const userId = await authenticate(req);
@@ -52,68 +49,12 @@ export async function registerMessageRoutes(app: FastifyInstance) {
             if (!(await getChannelAccess(userId, body.channelId)).write) {
                 return reply.status(403).send({success: false, error: 'forbidden'});
             }
-            body.content = neutralizeHtml(body.content);
-            const user = await prisma.user.findUnique({where: {id: userId}});
-            if (!user) return reply.status(404).send({success: false, error: 'User not found'});
-
-            const ticket = await prisma.ticket.findFirst({
-                where: {channelId: body.channelId}
-            });
-            if (!isTicketWritable(ticket)) return reply.status(409).send({success: false, error: 'ticket_closed'});
-
-            // A reply quotes a message of the same channel only
-            const replyID = body.replyID
-                ? (await prisma.message.findFirst({where: {id: body.replyID, channelId: body.channelId}, select: {id: true}}))?.id
-                : undefined;
-
-            const message = await prisma.message.create({
-                data: {
-                    userId,
-                    channelId: body.channelId,
-                    ticketId: ticket?.id,
-                    content: Buffer.from(body.content, 'utf8'),
-                    replyID,
-                    createdAt: new Date(),
-                }
-            });
-
-            const messageData = {
-                id: message.id,
-                author: {
-                    id: user.id,
-                    image: user.image,
-                    name: (user.displayUsername || user.name) as string,
-                    role: user.role,
-                },
-                content: body.content,
-                timestamp: message.createdAt.getTime(),
-                channel: {id: body.channelId},
-                discordID: message.discordID,
-                reactions: [],
-                replyID: message.replyID ?? null,
-                edited: message.edited,
-            };
-
-            await broadcast(body.channelId, 'message', messageData);
-            // Its volunteer's phone, if another person (a manager) wrote
-            pushTicketMessage(body.channelId, userId);
-            // The volunteers' chat bridged with Discord: copied there (in the background)
-            void relayToDiscord({id: message.id, channelId: body.channelId, userId, content: body.content})
-                .catch(e => console.warn('[bridge] not sent to Discord:', (e as Error).message));
-            // Those it mentions see it counted on the channel
-            await recordMentions({id: message.id, channelId: body.channelId, authorId: userId, authorName: messageData.author.name, authorImage: messageData.author.image, content: body.content})
-                .catch(e => console.warn('[mentions] not recorded:', e));
-            // A direct message: the other member hears of it wherever they are in Solar (sidebar,
-            // desktop notification), and on their phone
-            if (isDirectChannel(body.channelId)) {
-                const recipientId = otherParticipant(await findDirectParticipants(body.channelId), userId);
-                if (recipientId) {
-                    const preview = messagePreview(body.content, await mentionNames(body.content));
-                    await broadcast(null, 'directMessage', {channelId: body.channelId, messageId: message.id, from: messageData.author, preview}, {userId: recipientId});
-                    pushDirectMessage(recipientId, messageData.author.name, body.channelId);
-                }
+            const posted = await postMessage({userId, channelId: body.channelId, content: body.content, replyID: body.replyID});
+            if ('error' in posted) {
+                if (posted.error === 'user_not_found') return reply.status(404).send({success: false, error: 'User not found'});
+                return reply.status(409).send({success: false, error: 'ticket_closed'});
             }
-
+            const messageData = posted.message;
             return reply.send({success: true, message: messageData});
         } catch (e) {
             if (e instanceof z.ZodError) {

@@ -108,8 +108,11 @@ model User {
   permanenceManagers     PermanenceManager[]
   spectateRequests       SpectateRequest[]
   notificationPreference NotificationPreference?
+  preferences            UserPreference[]
   pushDevices            PushDevice[]
   liveActivities         LiveActivityToken[]
+  activeDays             ActiveDay[]
+  scheduledMessages      ScheduledMessage[]
 
   @@map("user")
 }
@@ -257,6 +260,7 @@ model Channel {
   ticket       Ticket?
   channelReads UserChannelRead[]
   direct       DirectConversation?
+  scheduled    ScheduledMessage[]
 
   @@unique([id, name])
   @@map("channel")
@@ -375,6 +379,9 @@ model Event {
   cancelledAt      DateTime?
   /// Why it was cancelled, shown to volunteers (optional)
   cancelReason     String?              @db.Text
+  /// Closed before its planned end from the permanence's dashboard: `end` became the closing
+  /// time, this keeps the end that was planned. Null when it ended as planned.
+  plannedEnd       DateTime?
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
   userId           String
@@ -504,6 +511,9 @@ model Ticket {
   voice          Boolean           @default(false)
   /// When the écoute last switched to a voice call: how long it has lasted (#336)
   voiceStartedAt DateTime?
+  /// The volunteer in the call asked for support: a manager on duty, or a holder of
+  /// tickets.voice_support, may then listen in silently (never told to the person)
+  voiceSupportAt DateTime?
   metadata       Json?
   source         String            @default("discord")
   categories     Json?
@@ -720,12 +730,38 @@ model NotificationPreference {
   directMessage            Boolean   @default(true)
   /// Reinforcement calls paused until then (time off)
   reinforcementPausedUntil DateTime?
+  /// Mentions, direct messages and their sounds only during one's own permanences (digital well-being)
+  onDutyOnly               Boolean   @default(true)
+  /// Ne pas déranger turns on by itself every day from quietStart to quietEnd (Paris time)
+  quietHours               Boolean   @default(true)
+  /// Minutes after midnight, multiples of 15: 22 h and 8 h by default
+  quietStart               Int       @default(1320)
+  quietEnd                 Int       @default(480)
+  /// Days off, Ne pas déranger all day: ISO weekdays (1 Monday … 7 Sunday), comma-separated
+  daysOff                  String    @default("") @db.VarChar(20)
+  /// The private « pense à te reposer » message after two weeks active every day
+  restReminder             Boolean   @default(true)
+  /// When it was last shown (once every 30 days at most)
+  restReminderAt           DateTime?
   /// The desktop app last said it was open: the phone is not sent what the desktop app shows
   desktopSeenAt            DateTime?
   updatedAt                DateTime  @updatedAt
   user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preference")
+}
+
+/// A member's own choices for an interface, by key (e.g. the layout of Suivi de permanence): theirs
+/// only, the same on each device they sign in on. No row: the defaults.
+model UserPreference {
+  userId    String
+  key       String   @db.VarChar(64)
+  value     Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@map("user_preference")
 }
 
 /// A phone of a volunteer, where push notifications go (the mobile app registers it after sign-in)
@@ -1138,11 +1174,78 @@ model BugReport {
   screenshots  Json
   /// The app's last log lines in their browser (JSON), when they agreed to send them
   clientLogs   String?   @db.LongText
+  /// What the member chose; null on the reports sent before the question was asked
+  kind         BugReportKind?
+  urgency      BugReportUrgency?
+  status       BugReportStatus  @default(NEW)
+  /// Higher first in the admin list: bugPriority(kind, urgency) in apps/web/lib/bug-reports.ts.
+  /// 22 is the priority of a report without type nor urgency.
+  priority     Int              @default(22)
+  /// When it went to RESOLVED, and who moved it there
   resolvedAt   DateTime?
   resolvedById String?
   createdAt    DateTime  @default(now())
 
   @@index([createdAt])
   @@index([userId])
+  @@index([status, priority])
   @@map("bug_report")
+}
+
+/// What a report is about, as the member saw it
+enum BugReportKind {
+  /// A feature cannot be used at all
+  BLOCKING
+  /// It works, but badly
+  ANNOYING
+  /// Nothing is broken: an idea to make it better
+  IMPROVEMENT
+}
+
+/// How soon it matters, as the member saw it
+enum BugReportUrgency {
+  /// Listenings going on right now are hindered
+  HIGH
+  MEDIUM
+  LOW
+}
+
+/// Where the developer is with it
+enum BugReportStatus {
+  NEW
+  IN_PROGRESS
+  PLANNED
+  /// Declined, or put off
+  DEFERRED
+  RESOLVED
+}
+
+/// A day the member used Solar (its date only, Paris time), for their own « pense à te reposer »
+/// message: never shown to anyone, nor counted in any statistic; erased after 30 days.
+model ActiveDay {
+  userId String
+  day    DateTime @db.Date
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@index([day])
+  @@map("active_day")
+}
+
+/// A message written now and sent later by the API (« Programmer l'envoi »): only its author sees
+/// it until then, and may cancel it.
+model ScheduledMessage {
+  id        String   @id @default(cuid())
+  channelId String
+  userId    String
+  content   String   @db.Text
+  replyID   Int?
+  sendAt    DateTime
+  createdAt DateTime @default(now())
+  channel   Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sendAt])
+  @@index([userId, channelId])
+  @@map("scheduled_message")
 }

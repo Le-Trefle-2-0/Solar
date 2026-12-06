@@ -20,7 +20,7 @@ import {
     presenceUntilLabel,
     type PresenceStatus,
 } from "@/lib/presence";
-import {presenceOf, setPresence, useNow, usePresences} from "@/lib/presence-store";
+import {loadOwnQuiet, loadPresences, presenceOf, setPresence, useNow, useOwnQuiet, usePresences} from "@/lib/presence-store";
 import {cn} from "@/lib/utils";
 
 /**
@@ -38,6 +38,7 @@ export function UserButton({className}: { className?: string }) {
     const [profileError, setProfileError] = useState<string | null>(null);
     const [duration, setDuration] = useState<string>(String(DEFAULT_PRESENCE_MINUTES));
     const [saving, setSaving] = useState<PresenceStatus | null>(null);
+    const quiet = useOwnQuiet(session?.user.id ?? "");
 
     if (!session) return null;
 
@@ -66,6 +67,9 @@ export function UserButton({className}: { className?: string }) {
             const res = await setPresenceAction({status, minutes});
             if (!res.presence) throw new Error(res.error);
             setPresence(user.id, res.presence);
+            // Back from Ne pas déranger during quiet hours: the schedule's status comes back
+            if (status === "online") void loadPresences(true);
+            void loadOwnQuiet();
         } catch {
             toast.error("Le statut n'a pas pu être changé.");
         } finally {
@@ -122,6 +126,15 @@ export function UserButton({className}: { className?: string }) {
                                         );
                                     })}
                                 </div>
+                                {(quiet.reason === "quietHours" || quiet.reason === "dayOff") && (
+                                    <p className="px-1 text-xs text-muted-foreground">
+                                        {quiet.reason === "quietHours" ? "Heures calmes" : "Jour de repos"}
+                                        {quiet.until ? ` ${presenceUntilLabel(quiet.until, now)}` : ""} :{" "}
+                                        <Link href="/app/settings?section=rest" onClick={() => setOpen(false)} className="underline underline-offset-2">
+                                            Paramètres › Repos
+                                        </Link>
+                                    </p>
+                                )}
                                 {/* Absent and Ne pas déranger: for a while, then online again */}
                                 <div className="space-y-1 px-1 pt-1">
                                     <label htmlFor="presence-duration" className="text-xs text-muted-foreground">

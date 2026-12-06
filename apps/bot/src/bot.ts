@@ -163,6 +163,11 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
     }
 
     socket.on('botSettings', () => void loadChannels());
+    // Reception paused or resumed, the permanence closed early, the information message or the
+    // cutoff before the end changed
+    socket.on('permanenceUpdate', () => {
+        if (watching) void watcher.tick();
+    });
 
     // ---- Opening message and permanence ----
     let opening: Message | null = null;
@@ -202,14 +207,14 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
     async function applyPermanence(view: PermanenceView, {opened}: {opened: boolean}) {
         if (cfg.openingChannelId) {
             const message = await openingMessageRef(cfg.openingChannelId);
-            await message.edit(openingMessage(view.open, view.next, cfg.links));
+            await message.edit(openingMessage(view.open, view.next, cfg.links, view.notice ? {text: view.notice, paused: view.paused, endsAt: view.endsAt} : null));
         } else {
             console.warn('[bot] no opening channel: set it in Solar, Paramètres > Bot Discord');
         }
 
         client.user?.setPresence({
-            status: view.open ? PresenceUpdateStatus.Online : PresenceUpdateStatus.DoNotDisturb,
-            activities: [{name: view.open ? 'la permanence ouverte !' : 'la permanence fermée !', type: ActivityType.Watching}],
+            status: view.open ? PresenceUpdateStatus.Online : view.paused ? PresenceUpdateStatus.Idle : PresenceUpdateStatus.DoNotDisturb,
+            activities: [{name: view.open ? 'la permanence ouverte !' : view.paused ? 'la permanence en pause' : 'la permanence fermée !', type: ActivityType.Watching}],
         });
 
         // Voice calls happen in Solar (link sent in private messages): no Discord voice channel to open
@@ -260,7 +265,8 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
                 const outcome = await relay.open(interaction.user.id);
                 const reply = outcome.kind === 'opened' ? replies.requestAccepted()
                     : outcome.kind === 'already_open' ? replies.alreadyOpen()
-                        : outcome.kind === 'permanence_closed' ? replies.permanenceClosed(outcome.nextOpening)
+                        : outcome.kind === 'permanence_closed'
+                            ? (outcome.paused ? replies.receptionPaused() : replies.permanenceClosed(outcome.nextOpening))
                             : replies.dmClosed();
                 await interaction.editReply({embeds: [reply]});
                 return;
@@ -327,7 +333,7 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
                 prune(welcomed, 10 * 60_000);
                 welcomed.set(message.author.id, Date.now());
                 const view = watcher.view;
-                await message.channel.send(dm.noTicket(!!view?.open, view?.next ?? null, cfg.links));
+                await message.channel.send(dm.noTicket(!!view?.open, view?.next ?? null, cfg.links, !!view?.paused));
             }
         } catch (e) {
             console.error(`[bot] private message not relayed: ${(e as Error).message}`);

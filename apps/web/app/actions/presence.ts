@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import {getAccess} from "@/lib/userPermissions";
 import {broadcast} from "@/lib/broadcast";
 import {MAX_PRESENCE_MINUTES, type Presence} from "@/lib/presence";
+import {ON_DUTY_EARLY_MS, quietPreferencesOf, scheduledQuietUntil} from "@/lib/quiet-time";
 
 /**
  * The member's own status (online, idle, do not disturb), for a while (24 h at most); see
@@ -34,15 +35,52 @@ export async function setPresenceAction(input: {status: Presence["status"]; minu
     return {presence};
 }
 
-/** The statuses other than online still in force, by member id (everyone else is online). */
+/**
+ * The statuses other than online in force, by member id (everyone else is online): chosen by hand,
+ * or Ne pas déranger from a member's quiet hours or day off (lib/quiet-time.ts), unless one of
+ * their permanences is on. Never "outside their permanences": that choice is theirs only.
+ */
 export async function listPresencesAction(): Promise<Record<string, Presence>> {
     const access = await getAccess();
     if (!access) return {};
-    const rows = await prisma.user.findMany({
-        where: {presence: {not: null}, presenceUntil: {gt: new Date()}},
-        select: {id: true, presence: true, presenceUntil: true},
-    });
+    const now = Date.now();
+    const at = new Date(now);
+    const soon = new Date(now + ON_DUTY_EARLY_MS);
+    const [rows, prefs, registered, present] = await Promise.all([
+        prisma.user.findMany({
+            where: {presence: {not: null}, presenceUntil: {gt: at}},
+            select: {id: true, presence: true, presenceUntil: true},
+        }),
+        prisma.notificationPreference.findMany({select: {userId: true, quietHours: true, quietStart: true, quietEnd: true, daysOff: true}}),
+        prisma.eventRegistration.findMany({
+            where: {status: "confirmed", roleSlot: {event: {cancelledAt: null, start: {lte: soon}, end: {gt: at}}}},
+            select: {userId: true},
+        }),
+        prisma.permanencePresence.findMany({
+            where: {leftAt: null, event: {cancelledAt: null, start: {lte: soon}, end: {gt: at}}},
+            select: {userId: true},
+        }),
+    ]);
     const presences: Record<string, Presence> = {};
+    // Scheduled first: a status chosen by hand wins over it
+    const onDuty = new Set([...registered, ...present].map(r => r.userId));
+    const stored = new Map(prefs.map(p => [p.userId, p]));
+    const scheduledFor = (row: Parameters<typeof quietPreferencesOf>[0]): Presence | null => {
+        const quiet = quietPreferencesOf(row);
+        const until = scheduledQuietUntil(quiet, now);
+        return until ? {status: "dnd", until} : null;
+    };
+    // Members who never saved their choices have the default quiet hours: one answer for them all
+    const byDefault = scheduledFor(null);
+    if (byDefault) {
+        const everyone = await prisma.user.findMany({where: {OR: [{banned: null}, {banned: false}]}, select: {id: true}});
+        for (const {id} of everyone) if (!stored.has(id) && !onDuty.has(id)) presences[id] = byDefault;
+    }
+    for (const [userId, row] of stored) {
+        if (onDuty.has(userId)) continue;
+        const scheduled = scheduledFor(row);
+        if (scheduled) presences[userId] = scheduled;
+    }
     for (const row of rows) {
         if (row.presence !== "idle" && row.presence !== "dnd") continue;
         presences[row.id] = {status: row.presence, until: row.presenceUntil?.getTime() ?? null};

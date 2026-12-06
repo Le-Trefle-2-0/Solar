@@ -1,5 +1,5 @@
 import { Color } from 'expo-router';
-import { Platform } from 'react-native';
+import { DynamicColorIOS, Platform } from 'react-native';
 
 /**
  * System colours, so screens follow light/dark mode and the platform's own palette: iOS semantic
@@ -24,3 +24,11 @@ export const colors = {
 export const SOLAR_GREEN = '#8cc088';
 /** A darker green, readable as text on light backgrounds. */
 export const SOLAR_GREEN_TEXT = '#3b7037';
+
+/**
+ * Solar's green as the app's accent on iOS (tab bar, back buttons, header buttons) instead of the
+ * system blue: the darker one in light mode, readable on white (5.9:1), the bright one in dark
+ * mode (10:1 on black). Android keeps Material You's colours, taken from the wallpaper.
+ */
+export const SOLAR_TINT = { light: SOLAR_GREEN_TEXT, dark: SOLAR_GREEN } as const;
+export const solarTint = Platform.OS === 'ios' ? DynamicColorIOS(SOLAR_TINT) : undefined;

@@ -25,12 +25,16 @@ import {registerPresenceRoutes} from './presence.js';
 import {registerEngagementRoutes} from './engagement.js';
 import {registerSpectateRoutes} from './spectate.js';
 import {registerReceptionRoutes} from './reception.js';
+import {registerPreferencesRoutes} from './preferences.js';
 import {registerLiveActivityRoutes} from './liveActivity.js';
 import {registerNotificationsRoutes} from './notifications.js';
+import {registerScheduledMessagesRoutes} from './scheduledMessages.js';
+import {registerTeamLoadRoutes} from './teamLoad.js';
 
 import {registerProfileSyncRoutes} from './profileSync.js';
 import {registerPermanenceBoardRoutes} from './permanenceBoard.js';
 import {registerVolunteersBridgeRoutes} from './volunteersBridge.js';
+import {registerSharedChannelsRoutes} from './sharedChannels.js';
 export async function registerV1Routes(app: FastifyInstance) {
     // GET /v1/users/:id: no part of Solar calls it. Only with API_USER_PROFILE_ROUTE=true
     if (process.env.API_USER_PROFILE_ROUTE === 'true') await registerUsersRoutes(app);
@@ -40,6 +44,8 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerTicketsRoutes(app);
     await registerKeysRoutes(app);
     await registerMessageRoutes(app);
+    await registerScheduledMessagesRoutes(app);
+    await registerTeamLoadRoutes(app);
     await registerReactionsRoutes(app);
     await registerEventsRoutes(app);
     await registerAdminRoutes(app);
@@ -61,9 +67,11 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerEngagementRoutes(app);
     await registerSpectateRoutes(app);
     await registerReceptionRoutes(app);
+    await registerPreferencesRoutes(app);
     await registerLiveActivityRoutes(app);
     await registerNotificationsRoutes(app);
     await registerProfileSyncRoutes(app);
     await registerVolunteersBridgeRoutes(app);
+    await registerSharedChannelsRoutes(app);
     await registerPermanenceBoardRoutes(app);
 }

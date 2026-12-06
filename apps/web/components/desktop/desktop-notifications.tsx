@@ -4,7 +4,7 @@ import {useEffect, useRef} from "react";
 import {usePathname, useRouter} from "next/navigation";
 import {useSocket} from "@/context/Socket";
 import {apiFetch} from "@/lib/api";
-import {applyPresenceEvent, isDoNotDisturb, loadPresences} from "@/lib/presence-store";
+import {applyPresenceEvent, loadPresences, silencedForMe, watchOwnQuiet} from "@/lib/presence-store";
 import {isDesktop, isWindowActive, PREFERENCES_CHANGED_EVENT, showNotification} from "@/lib/desktop";
 import {
     assignedEcoutes,
@@ -121,6 +121,12 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         return () => window.clearInterval(timer);
     }, [desktop]);
 
+    // Whether Solar leaves me alone now: kept current while the app is open
+    useEffect(() => {
+        if (!enabled) return;
+        return watchOwnQuiet(userId);
+    }, [enabled, userId]);
+
     // Preferences: on start, and whenever the settings page changes them
     useEffect(() => {
         if (!enabled) return;
@@ -197,8 +203,9 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         };
         // A direct message for me: shown unless I am reading that conversation
         const onDirectMessage = (event: DirectMessageEvent) => {
-            // Ne pas déranger: silent (écoutes still ring)
-            if (isDoNotDisturb(userId)) return debug('direct message: silent, ne pas déranger');
+            // Ne pas déranger (by hand, the night, a day off) or outside my permanences: silent,
+            // still unread (écoutes still ring)
+            if (silencedForMe('addressed')) return debug('direct message: silent, left alone');
             const notice = directMessageNotice(event, prefs.current);
             if (notice) void notify.current(notice);
             const heard = directMessageNotice(event, ALL_ON);
@@ -215,7 +222,7 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
         const onMention = (event: DirectMessageEvent) => {
             // In a direct conversation, the message itself is already announced
             if (event?.channelId?.startsWith('dm-')) return;
-            if (isDoNotDisturb(userId)) return debug('mention: silent, ne pas déranger');
+            if (silencedForMe('addressed')) return debug('mention: silent, left alone');
             const notice = mentionNotice(event, prefs.current);
             if (notice) void notify.current(notice);
             const heard = mentionNotice(event, ALL_ON);
@@ -261,8 +268,8 @@ export function DesktopNotifications({userId, mayAttribute}: { userId: string, m
             for (const notice of permanencesDue(permanences.current, Date.now(), {...prefs.current, permanenceStart: true}, shown)) {
                 shown.add(notice.key.slice('permanence:'.length));
                 saveShown(shown);
-                // Ne pas déranger: the reminder is skipped, not kept for later
-                if (isDoNotDisturb(userId)) continue;
+                // Ne pas déranger chosen by hand: the reminder is skipped, not kept for later
+                if (silencedForMe('reminder')) continue;
                 if (prefs.current.permanenceStart) void notify.current(notice);
                 playEvent('permanenceStart');
             }

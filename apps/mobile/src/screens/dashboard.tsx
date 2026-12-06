@@ -136,7 +136,6 @@ export function Dashboard() {
             <Row
               key={t.id}
               title={ecouteTitle(t.id)}
-              subtitle={t.source === 'discord' ? 'Discord' : 'Site'}
               detail={formatSpan(waits[i] / 1000)}
               icon={{ ios: 'hourglass', android: 'hourglass_top', color: colors.danger }}
               onPress={t.channelId && manager ? () => router.push({ pathname: '/attribuer/[channelId]', params: { channelId: t.channelId! } }) : undefined}

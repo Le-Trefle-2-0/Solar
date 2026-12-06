@@ -6,30 +6,83 @@ import {CheckCircle2, Download, Loader2, RotateCcw} from "lucide-react";
 import {toast} from "sonner";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
-import {setBugReportResolved} from "@/app/actions/bug-reports";
+import {Label} from "@/components/ui/label";
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
+import {updateBugReport} from "@/app/actions/bug-reports";
+import {
+    BUG_KINDS, BUG_STATUSES, BUG_URGENCIES, type BugKind, type BugStatus, type BugUrgency, KIND_OPTIONS, STATUS_LABELS,
+    URGENCY_OPTIONS,
+} from "@/lib/bug-reports";
+import {StatusBadge} from "@/components/admin/bugs/bug-report-badges";
 import type {ClientLogEntry, ClientLogLevel} from "@/lib/client-log";
 import {cn} from "@/lib/utils";
 
-/** "À traiter" or "Traité", and the button that switches it */
-export function BugReportStatus({id, resolved, resolvedLabel}: {id: string; resolved: boolean; resolvedLabel: string | null}) {
+const NOT_SAID = "none";
+
+/**
+ * Where the developer is with the report (Nouveau, En cours, Planifié, Refusé / plus tard, Résolu),
+ * and its type and urgency, which the member chose and the developer may correct
+ */
+export function BugReportTriage({id, status, kind, urgency, resolvedLabel}: {
+    id: string;
+    status: BugStatus;
+    kind: BugKind | null;
+    urgency: BugUrgency | null;
+    resolvedLabel: string | null;
+}) {
     const router = useRouter();
     const [pending, start] = useTransition();
-    const toggle = () => start(async () => {
-        const result = await setBugReportResolved(id, !resolved);
+    const save = (changes: Parameters<typeof updateBugReport>[1]) => start(async () => {
+        const result = await updateBugReport(id, changes);
         if ("error" in result) toast.error(result.error);
         else router.refresh();
     });
+    const resolved = status === "RESOLVED";
     return (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border p-3">
-            <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium",
-                resolved ? "bg-muted text-muted-foreground" : "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100")}>
-                {resolved ? "Traité" : "À traiter"}
-            </span>
-            {resolvedLabel && <span className="text-sm text-muted-foreground">{resolvedLabel}</span>}
-            <Button size="sm" variant={resolved ? "outline" : "default"} className="ml-auto" onClick={toggle} disabled={pending}>
-                {pending ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden/> : resolved ? <RotateCcw className="mr-2 size-4" aria-hidden/> : <CheckCircle2 className="mr-2 size-4" aria-hidden/>}
-                {resolved ? "Rouvrir" : "Marquer comme traité"}
-            </Button>
+        <div className="space-y-3 rounded-md border p-3">
+            <div className="flex flex-wrap items-center gap-3">
+                <StatusBadge status={status}/>
+                {resolvedLabel && <span className="text-sm text-muted-foreground">{resolvedLabel}</span>}
+                {pending && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Enregistrement"/>}
+                <Button size="sm" variant={resolved ? "outline" : "default"} className="ml-auto" disabled={pending}
+                        onClick={() => save({status: resolved ? "NEW" : "RESOLVED"})}>
+                    {resolved ? <RotateCcw className="mr-2 size-4" aria-hidden/> : <CheckCircle2 className="mr-2 size-4" aria-hidden/>}
+                    {resolved ? "Rouvrir" : "Marquer comme résolu"}
+                </Button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                    <Label htmlFor={`${id}-status`} className="text-xs text-muted-foreground">Statut</Label>
+                    <Select value={status} onValueChange={v => save({status: v as BugStatus})} disabled={pending}>
+                        <SelectTrigger id={`${id}-status`} className="w-full"><SelectValue/></SelectTrigger>
+                        <SelectContent>
+                            {BUG_STATUSES.map(s => <SelectItem key={s} value={s}>{STATUS_LABELS[s]}</SelectItem>)}
+                        </SelectContent>
+                    </Select>
+                </div>
+                <div className="space-y-1">
+                    <Label htmlFor={`${id}-urgency`} className="text-xs text-muted-foreground">Urgence</Label>
+                    <Select value={urgency ?? NOT_SAID} disabled={pending}
+                            onValueChange={v => save({urgency: v === NOT_SAID ? null : v as BugUrgency})}>
+                        <SelectTrigger id={`${id}-urgency`} className="w-full"><SelectValue/></SelectTrigger>
+                        <SelectContent>
+                            {BUG_URGENCIES.map(u => <SelectItem key={u} value={u}>{URGENCY_OPTIONS[u].label}</SelectItem>)}
+                            <SelectItem value={NOT_SAID}>Non précisée</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+                <div className="space-y-1">
+                    <Label htmlFor={`${id}-kind`} className="text-xs text-muted-foreground">Type</Label>
+                    <Select value={kind ?? NOT_SAID} disabled={pending}
+                            onValueChange={v => save({kind: v === NOT_SAID ? null : v as BugKind})}>
+                        <SelectTrigger id={`${id}-kind`} className="w-full"><SelectValue/></SelectTrigger>
+                        <SelectContent>
+                            {BUG_KINDS.map(k => <SelectItem key={k} value={k}>{KIND_OPTIONS[k].label}</SelectItem>)}
+                            <SelectItem value={NOT_SAID}>Non précisé</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+            </div>
         </div>
     );
 }

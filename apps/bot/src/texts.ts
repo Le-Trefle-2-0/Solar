@@ -45,8 +45,27 @@ export function nextOpeningText(next: NextOpening): string {
     return `La prochaine permanence aura lieu <t:${unix(next.start)}:F> (<t:${unix(next.start)}:R>).`;
 }
 
+/**
+ * Set in Solar, shown in the opening channel while the permanence takes no new écoute although it
+ * was planned to: `paused` (it goes on), in its last minutes (new écoutes stop before `endsAt`, its
+ * end), else closed before its planned end.
+ */
+export type ReceptionNotice = {text: string; paused: boolean; endsAt?: string | null} | null;
+
+const urgent = (links: Links) => `En cas de souci urgent, n'hésite pas à te rendre dans <#${links.helpChannelId}>`;
+
 /** The message of the opening channel, edited (never reposted) when the permanence opens or closes. */
-export function openingMessage(open: boolean, next: NextOpening, links: Links) {
+export function openingMessage(open: boolean, next: NextOpening, links: Links, notice: ReceptionNotice = null) {
+    if (!open && notice) {
+        const closed = notice.paused ? ''
+            : notice.endsAt ? `\n\n🔒 | La permanence se termine à <t:${unix(notice.endsAt)}:t> : plus de nouvelle écoute d'ici là. ${nextOpeningText(next)}`
+                : `\n\n🔒 | La permanence a fermé plus tôt que prévu. ${nextOpeningText(next)}`;
+        return {
+            content: null,
+            embeds: [embed(`${notice.text}${closed}\n\n${urgent(links)}`, COLOR_WARNING)],
+            components: [],
+        };
+    }
     if (open) {
         return {
             content: null,
@@ -100,6 +119,8 @@ export const replies = {
     requestAccepted: () => embed('✅ | Votre demande d\'écoute a bien été prise en compte, veuillez continuer par messages privés.'),
     alreadyOpen: () => embed('❌ | Il semblerait que vous ayez déjà un salon d\'écoute ouvert ! Veuillez le fermer avant d\'en ouvrir un nouveau.', COLOR_ERROR),
     permanenceClosed: (next: NextOpening) => embed(`🔒 | La permanence est actuellement fermée. ${nextOpeningText(next)}`, COLOR_ERROR),
+    /** The permanence goes on, but takes no new écoute for now. */
+    receptionPaused: () => embed(PAUSED_TEXT, COLOR_WARNING),
     closed: () => embed('✅ | L\'écoute a bien été fermée !'),
     noTicket: () => embed('❌ | Vous n\'avez pas d\'écoute en cours.', COLOR_ERROR),
     unavailable: () => embed('⚠️ | Le service est momentanément indisponible. Merci de réessayer dans quelques instants.', COLOR_ERROR),
@@ -112,6 +133,8 @@ export const replies = {
     ).setFooter({text: 'Si le problème persiste, merci de contacter un membre de l\'association.'}),
 };
 
+const PAUSED_TEXT = '⏸️ | Les bénévoles écoutants sont tous occupés : la permanence ne prend pas de nouvelle écoute pour le moment. Merci de réessayer un peu plus tard.';
+
 /** Private messages outside an écoute. */
 export const dm = {
     closedByUser: () => ({embeds: [embed('🍀 | Votre salon d\'écoute a été fermé. En cas de besoin, n\'hésitez pas à en réouvrir un !')]}),
@@ -119,13 +142,13 @@ export const dm = {
     unsupported: () => ({embeds: [embed('Ce type de message n\'est pas supporté, merci d\'envoyer un message texte.', COLOR_ERROR)]}),
     notDelivered: () => ({embeds: [embed('⚠️ | Votre message n\'a pas pu être transmis. Merci de le renvoyer dans quelques instants.', COLOR_ERROR)]}),
     /** Someone writes to the bot without an écoute in progress. */
-    noTicket: (open: boolean, next: NextOpening, links: Links): MessageCreateOptions => ({
+    noTicket: (open: boolean, next: NextOpening, links: Links, paused = false): MessageCreateOptions => ({
         embeds: [
             new EmbedBuilder()
                 .setColor(COLOR)
                 .setDescription(open
                     ? 'Bienvenue sur Le Trèfle 2.0 !\n\nVous pouvez dès maintenant ouvrir une écoute à l\'aide du bouton ci-dessous.'
-                    : `Bienvenue sur Le Trèfle 2.0 !\n\n🔒 | La permanence est actuellement fermée. ${nextOpeningText(next)}\n\nEn cas de souci urgent, n'hésite pas à te rendre dans <#${links.helpChannelId}>`),
+                    : `Bienvenue sur Le Trèfle 2.0 !\n\n${paused ? PAUSED_TEXT : `🔒 | La permanence est actuellement fermée. ${nextOpeningText(next)}`}\n\n${urgent(links)}`),
         ],
         components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
             openTicketButton(!open),

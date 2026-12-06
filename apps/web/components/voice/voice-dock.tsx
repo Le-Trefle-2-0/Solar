@@ -1,6 +1,6 @@
 "use client";
 
-import {Loader2, Mic, MicOff, PhoneOff, Radio} from "lucide-react";
+import {Ear, Loader2, Mic, MicOff, PhoneOff, Radio} from "lucide-react";
 import {useVoice} from "@/context/Voice";
 import {cn} from "@/lib/utils";
 
@@ -19,9 +19,14 @@ export function VoiceDock() {
                         : <Radio className="size-4 shrink-0 text-emerald-600"/>}
                     <div className="min-w-0">
                         <div className={cn("font-medium", connecting ? "text-amber-600" : "text-emerald-700 dark:text-emerald-400")}>
-                            {connecting ? (status === "reconnecting" ? "Reconnexion…" : "Connexion…") : "Vocal connecté"}
+                            {connecting ? (status === "reconnecting" ? "Reconnexion…" : "Connexion…") : room.support ? "En soutien" : "Vocal connecté"}
                         </div>
                         <div className="truncate text-muted-foreground">{room.label}</div>
+                        {room.support && !connecting && (
+                            <div className="mt-0.5 flex items-center gap-1 text-muted-foreground">
+                                <MicOff className="size-3 shrink-0" aria-hidden="true"/> <span className="truncate">Micro coupé</span>
+                            </div>
+                        )}
                         {pushToTalk && !connecting && (
                             <div role="status" className={cn("mt-0.5 truncate", pushToTalk.talking ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-muted-foreground")}>
                                 {pushToTalk.talking
@@ -32,19 +37,19 @@ export function VoiceDock() {
                     </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                    <button
+                    {!room.support && <button
                         onClick={toggleMute}
                         className={cn("rounded-md p-1.5 transition-colors hover:bg-background", muted && "text-red-600")}
                         title={muted ? "Réactiver le micro" : "Couper le micro"}
                         aria-label={muted ? "Réactiver le micro" : "Couper le micro"}
                     >
                         {muted ? <MicOff className="size-4"/> : <Mic className="size-4"/>}
-                    </button>
+                    </button>}
                     <button
                         onClick={leave}
                         className="rounded-md p-1.5 text-red-600 transition-colors hover:bg-red-50 dark:hover:bg-red-950"
-                        title="Quitter le vocal"
-                        aria-label="Quitter le vocal"
+                        title={room.support ? "Arrêter d'écouter" : "Quitter le vocal"}
+                        aria-label={room.support ? "Arrêter d'écouter" : "Quitter le vocal"}
                     >
                         <PhoneOff className="size-4"/>
                     </button>
@@ -61,7 +66,12 @@ export function VoiceDock() {
                             <span className={cn("truncate", p.self && "font-medium")}>
                                 {p.name}{p.self && <span className="sr-only"> (vous)</span>}
                             </span>
-                            {p.muted && (
+                            {p.support ? (
+                                <span className="ml-auto flex shrink-0 items-center gap-1 text-muted-foreground" title="Écoute en soutien, micro coupé">
+                                    <Ear className="size-3" aria-hidden="true"/>
+                                    <span className="sr-only">en soutien, micro coupé</span>
+                                </span>
+                            ) : p.muted && (
                                 <span className="ml-auto shrink-0">
                                     <MicOff className="size-3 text-muted-foreground" aria-hidden="true"/>
                                     <span className="sr-only">micro coupé</span>

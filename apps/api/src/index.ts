@@ -19,6 +19,7 @@ import {GLOBAL_RATE_LIMIT, trustProxySetting} from './lib/rateLimit.js';
 import {errorHandler} from './lib/errors.js';
 import {startPermanenceReminders} from './lib/push.js';
 import {startRetentionJobs} from './lib/retention.js';
+import {startScheduledMessages} from './routes/v1/scheduledMessages.js';
 import {startLiveActivitySync} from './lib/liveActivity.js';
 
 assertRequiredSecrets();
@@ -118,6 +119,8 @@ startUserDiscordSync();
 // Push reminders before the permanences volunteers registered for (mobile app)
 startPermanenceReminders();
 startRetentionJobs();
+// Messages written earlier, sent at the time their author chose
+startScheduledMessages();
 // The permanence's Live Activity on managers' iPhones, kept current with the app closed (APNs)
 startLiveActivitySync();
 

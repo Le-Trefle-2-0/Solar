@@ -21,6 +21,8 @@ const COMMANDS: &[&str] = &[
     "autostart_enabled",
     "set_autostart",
     "app_version",
+    "close_quits",
+    "set_close_quits",
 ];
 
 /// What the Solar server's pages may call (the bundled loading page has capabilities/local.json).
@@ -31,6 +33,8 @@ const SERVER_COMMANDS: &[&str] = &[
     "autostart_enabled",
     "set_autostart",
     "app_version",
+    "close_quits",
+    "set_close_quits",
 ];
 
 /// An origin only (scheme, host, optional port), https unless the host is this computer.

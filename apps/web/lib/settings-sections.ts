@@ -12,13 +12,13 @@ export const SETTINGS_SECTIONS = [
     {
         id: "ecoutes",
         label: "Écoutes",
-        description: "Les catégories des transmissions et les réponses rapides des bénévoles.",
+        description: "La fin des nouvelles écoutes avant celle des permanences, les catégories des transmissions et les réponses rapides des bénévoles.",
         permission: "settings.manage",
     },
     {
         id: "planning",
         label: "Planning",
-        description: "Les créneaux proposés à la création d'un évènement.",
+        description: "Les créneaux proposés à la création d'un évènement, et le nombre de permanences par semaine.",
         permission: "settings.manage",
     },
     {
@@ -48,7 +48,7 @@ export const SETTINGS_SECTIONS = [
     {
         id: "discord",
         label: "Discord",
-        description: "Le bot qui relie Solar au serveur Discord de l'association.",
+        description: "Le bot qui relie Solar au serveur Discord de l'association, et son message quand les écoutes sont suspendues.",
         permission: "settings.manage",
     },
 ] as const;

@@ -9,6 +9,7 @@ import {pushTicketMessage, pushTicketOpened} from '../../lib/push.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {getPermanenceStatus, type PermanenceStatus} from '../../lib/permanenceStatus.js';
 import {closeTicket} from '../../lib/ticketClosing.js';
+import {noticeFor, readReceptionNotice} from '../../lib/receptionNotice.js';
 import {
     isOpeningPublishRequested,
     openingMessagePublished,
@@ -35,6 +36,8 @@ export interface BotBridgeDeps {
     authenticate: (req: FastifyRequest) => Promise<string | null | undefined>;
     getPermissions: (userId: string) => Promise<string[]>;
     permanence: () => Promise<PermanenceStatus>;
+    /** The information message for Discord while reception is paused or closed early. */
+    receptionNotice: () => Promise<string>;
     /** Channels and message set in Solar's settings page (null: the bot's .env value). */
     discordSettings: () => Promise<DiscordBotSettings>;
     /** "Publier un nouveau message" was chosen in the set-up. */
@@ -75,6 +78,7 @@ const defaultDeps: BotBridgeDeps = {
     authenticate,
     getPermissions: getUserPermissions,
     permanence: () => getPermanenceStatus(),
+    receptionNotice: readReceptionNotice,
     discordSettings: readDiscordBotSettings,
     publishRequested: isOpeningPublishRequested,
     openingMessagePublished,
@@ -203,9 +207,17 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
         return ticket;
     }
 
+    /** The status, with the information message to show when reception is paused or closed early. */
+    async function permanenceWithNotice() {
+        const status = await deps.permanence();
+        const notice = noticeFor(status, status.open ? '' : await deps.receptionNotice());
+        return {status, notice};
+    }
+
     app.get('/v1/bot/permanence', async (req, reply) => {
         if (!await requireBot(req, reply)) return;
-        return reply.send(await deps.permanence());
+        const {status, notice} = await permanenceWithNotice();
+        return reply.send(notice ? {...status, notice} : status);
     });
 
     app.get('/v1/bot/settings', async (req, reply) => {
@@ -237,8 +249,10 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
         const existing = await deps.findOpenTicketByUser(discordUserId);
         if (existing) return reply.status(409).send({error: 'already_open', ticket: publicTicket(existing)});
 
-        const permanence = await deps.permanence();
-        if (!permanence.open) return reply.status(403).send({error: 'permanence_closed', nextOpening: permanence.nextOpening});
+        const {status: permanence, notice} = await permanenceWithNotice();
+        if (!permanence.open) {
+            return reply.status(403).send({error: 'permanence_closed', nextOpening: permanence.nextOpening, ...(notice ? {notice} : {})});
+        }
 
         const ticket = await deps.createTicket(discordUserId);
         await deps.notify(null, 'updateRequest', {channelId: ticket.channelId});

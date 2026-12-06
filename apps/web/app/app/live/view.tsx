@@ -1,10 +1,10 @@
 "use client";
 
-import {useCallback, useEffect, useState} from "react";
+import {useCallback, useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {
-    AlertTriangle, Archive, ChevronDown, Clock, Ear, Hourglass, Megaphone, MessageSquareText, NotebookPen, PhoneCall,
-    ShieldCheck, UserCheck, UserRoundPlus,
+    AlertTriangle, Archive, ChevronDown, Clock, Ear, Hourglass, Megaphone, MessageSquareText, MessagesSquare, NotebookPen, PauseCircle,
+    PhoneCall, PlayCircle, Power, ShieldCheck, UserCheck, UserRoundPlus,
 } from "lucide-react";
 import {toast} from "sonner";
 import {Badge} from "@/components/ui/badge";
@@ -14,6 +14,12 @@ import {useConfirm} from "@/components/ui/confirm-dialog";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
 import {Skeleton} from "@/components/ui/skeleton";
 import {PermanencePresence} from "@/components/permanence-presence";
+import {Chat} from "@/components/chat";
+import {useFitToScreen} from "@/hooks/use-fit-to-screen";
+import {
+    BOARD_MIN_PX, CHAT_MIN_PX, chatWidthIn, columnsFor, MIN_COLUMN_PX, spanIn, type WidgetId,
+} from "@/lib/live-layout";
+import {LayoutEditor, useLiveLayout} from "./layout-editor";
 import {SpectatePanel, useSpectate} from "@/components/spectate-panel";
 import {LONG_CALL_MS} from "@/components/ticket-timers";
 import {useSocket} from "@/context/Socket";
@@ -28,8 +34,12 @@ import {cn} from "@/lib/utils";
  * 2. each volunteer in an écoute, with what needs a look first: the person waiting for an answer,
  *    a long écoute or call, an écoute gone quiet; the last messages a click away;
  * 3. beside it, who is free, the transmissions left to write, who is expected, today's figures.
- * Kept current by the socket; the durations move every 15 seconds. A manager who is a listener
- * today sees how to take the role, not the écoutes (#334).
+ * 4. on the right, the permanence's chat, to write to the team without leaving the board (tell
+ *    the volunteer an écoute was just given to them).
+ * Kept current by the socket (an active manager follows every écoute: new écoutes, messages,
+ * closings, assignments), so the board can stay open the whole permanence without refreshing;
+ * the durations move every 15 seconds. A manager who is a listener today sees how to take the
+ * role, not the écoutes (#334).
  */
 
 type Present = {
@@ -62,6 +72,19 @@ type BoardTicket = {
 };
 
 type Today = { volume: number; totalDuration: number };
+
+/** GET /v1/permanence/reception: whether the running permanence takes new écoutes, and who may change it */
+type Reception = {
+    permanence: { id: string } | null;
+    paused: boolean;
+    /** When new écoutes stop on their own before the end (absent from an older server), and whether it has come */
+    cutoffAt?: string | null;
+    cutOff?: boolean;
+    canPause: boolean;
+    canResume: boolean;
+    /** Absent from an older server */
+    canClose?: boolean;
+};
 
 const TICK_MS = 15_000;
 /** A person waiting this long for a volunteer is shown in red. */
@@ -223,7 +246,7 @@ function WaitingTicket({ticket, now, refreshKey, onChanged, confirm}: {
                 <Link href={`/app/ticket/${ticket.channelId}`} className="font-semibold underline-offset-2 hover:underline">
                     Écoute n°{ticket.reference}
                 </Link>
-                <span className="text-xs text-muted-foreground">{ticket.source === "discord" ? "Discord" : "Site"} · arrivée à {time(ticket.createdAt)}</span>
+                <span className="text-xs text-muted-foreground">Arrivée à {time(ticket.createdAt)}</span>
                 <Chip icon={Hourglass} tone={waited >= LONG_WAIT_MS ? "alert" : "warn"}>Attend depuis <strong className="tabular-nums">{span(waited)}</strong></Chip>
                 {ticket.volunteer && <Chip icon={Ear}>Proposée à {ticket.volunteer.name}</Chip>}
             </div>
@@ -315,7 +338,7 @@ function VolunteerRow({name, ticket, now, refreshKey, onChanged}: {
                         {call !== null ? <PhoneCall className="size-4 shrink-0 self-center text-primary" aria-label="En appel"/> : <Ear className="size-4 shrink-0 self-center text-primary" aria-hidden/>}
                         <span className="truncate">{name}</span>
                     </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">n°{ticket.reference} · {ticket.source === "discord" ? "Discord" : "Site"}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">n°{ticket.reference}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                     {flag && <Chip icon={flag.icon} tone={flag.tone}>{flag.text}</Chip>}
@@ -378,10 +401,43 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     const [today, setToday] = useState<Today | null>(null);
     const [now, setNow] = useState(() => Date.now());
     const [calling, setCalling] = useState(false);
+    const [reception, setReception] = useState<Reception | null>(null);
+    const [switching, setSwitching] = useState(false);
     const [confirm, confirmDialog] = useConfirm();
+    // The referent's own layout (widgets, their size and order, the chat's width), saved on their account
+    const {layout, update: setLayout, ready: layoutReady} = useLiveLayout();
+    const board = !!presence?.permanence && !!presence.me?.manager && layoutReady;
+    // The permanence's chat fills the height left on the screen, beside the board
+    const chatRef = useRef<HTMLElement>(null);
+    useFitToScreen(chatRef, {min: 420, ready: board && !layout.chat.hidden});
+    // The room there is: the row (board and chat), the widgets' grid; side by side from 1280 px
+    const rowRef = useRef<HTMLDivElement>(null);
+    const gridRef = useRef<HTMLDivElement>(null);
+    const [rowWidth, setRowWidth] = useState(0);
+    const [gridWidth, setGridWidth] = useState(0);
+    const [sideBySide, setSideBySide] = useState(false);
+    useEffect(() => {
+        if (!board) return;
+        const wide = window.matchMedia("(min-width: 1280px)");
+        const measure = () => {
+            setSideBySide(wide.matches);
+            setRowWidth(rowRef.current?.clientWidth ?? 0);
+            setGridWidth(gridRef.current?.clientWidth ?? 0);
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        if (rowRef.current) observer.observe(rowRef.current);
+        if (gridRef.current) observer.observe(gridRef.current);
+        wide.addEventListener("change", measure);
+        return () => {
+            observer.disconnect();
+            wide.removeEventListener("change", measure);
+        };
+    }, [board, layout.chat.hidden]);
 
     const load = useCallback(() => Promise.all([
         apiFetch("/v1/permanence/presence").then(setPresence, () => undefined),
+        apiFetch("/v1/permanence/reception").then(setReception, () => undefined),
         // The active managers only: anyone else gets nothing (#333)
         apiFetch("/v1/permanence/board").then(res => setTickets(res?.tickets ?? []), () => setTickets([])),
     ]), []);
@@ -392,30 +448,29 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
         // The permanence may start or end while the page is open
         const refresh = setInterval(() => void load(), 60_000);
         const onChange = () => void load();
-        // A message in an écoute updates its last messages, at most every few seconds
+        // Messages (sent, edited, deleted) update the écoutes' last messages, gathered over a second
         let pending: ReturnType<typeof setTimeout> | null = null;
         const onMessage = () => {
             if (pending) return;
             pending = setTimeout(() => {
                 pending = null;
                 void load();
-            }, 3000);
+            }, 1000);
         };
-        socket?.on("presenceUpdate", onChange);
-        socket?.on("updateRequest", onChange);
-        socket?.on("permissionsUpdate", onChange);
-        socket?.on("ticketVoice", onChange);
-        socket?.on("message", onMessage);
+        // Who is there, new écoutes, assignments, closings, calls, the reception paused or resumed
+        // by another manager (or from the phone)
+        const changes = ["presenceUpdate", "updateRequest", "permissionsUpdate", "ticketVoice", "receptionUpdate",
+            "ticketOpened", "ticketStatusUpdate", "ticketClosed"];
+        const messages = ["message", "messageEdit", "messageDelete"];
+        for (const e of changes) socket?.on(e, onChange);
+        for (const e of messages) socket?.on(e, onMessage);
         return () => {
             clearTimeout(first);
             clearInterval(tick);
             clearInterval(refresh);
             if (pending) clearTimeout(pending);
-            socket?.off("presenceUpdate", onChange);
-            socket?.off("updateRequest", onChange);
-            socket?.off("permissionsUpdate", onChange);
-            socket?.off("ticketVoice", onChange);
-            socket?.off("message", onMessage);
+            for (const e of changes) socket?.off(e, onChange);
+            for (const e of messages) socket?.off(e, onMessage);
         };
     }, [socket, load]);
 
@@ -426,7 +481,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
             .then((res: Today) => setToday({volume: res.volume, totalDuration: res.totalDuration}), () => undefined);
     }, [mayStats]);
 
-    if (!presence) {
+    if (!presence || !layoutReady) {
         return (
             <div className="space-y-4">
                 <Skeleton className="h-12"/>
@@ -511,8 +566,155 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     // Reinforcement is the first action when people wait and nobody is free
     const shortHanded = waiting.length > 0 && available.length === 0;
 
+    // Reception of new écoutes: paused while the team is overwhelmed, the permanence going on
+    const cutoffAt = reception?.cutoffAt ?? null;
+    // The last minutes: no new écoute any more, whatever the pause (the 15-second tick moves it)
+    const cutOff = !!reception?.cutOff || (!!cutoffAt && now >= new Date(cutoffAt).getTime());
+    const paused = !!reception?.paused && !cutOff;
+    const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+    const setPaused = async (pause: boolean) => {
+        if (pause && !await confirm({
+            title: "Suspendre les nouvelles écoutes ?",
+            description: `Personne ne pourra plus ouvrir d'écoute, ni depuis le site ni avec le bouton « Ouvrir une écoute » de Discord, qui laisse place au message d'information pour les guides et les modérateurs. La permanence continue : ${started.length ? plural(started.length, "écoute en cours continue", "écoutes en cours continuent") : "les écoutes en cours continuent"}${waiting.length ? `, ${plural(waiting.length, "écoute en attente reste", "écoutes en attente restent")} à attribuer` : ""}. Vous pourrez reprendre à tout moment.`,
+            action: "Suspendre",
+        })) return;
+        setSwitching(true);
+        try {
+            setReception(await apiFetch("/v1/permanence/reception", {method: "POST", body: JSON.stringify({paused: pause})}));
+            toast.success(pause ? "Nouvelles écoutes suspendues" : "Les écoutes sont de nouveau ouvertes");
+        } catch (e) {
+            toast.error((e as Error).message === "no_permanence" ? "La permanence n'est plus en cours." : "Le changement n'a pas pu être enregistré.");
+        } finally {
+            setSwitching(false);
+        }
+    };
+    const closePermanence = async () => {
+        const ok = await confirm({
+            title: "Fermer la permanence maintenant ?",
+            description: `Elle devait se terminer à ${time(permanence.end)}. Elle se termine maintenant : plus aucune nouvelle écoute, sur le site comme sur Discord, jusqu'à la prochaine permanence. ${started.length ? `${plural(started.length, "écoute en cours continue", "écoutes en cours continuent")} jusqu'à leur fin` : "Les écoutes en cours continuent"}${waiting.length ? ` ; ${plural(waiting.length, "écoute en attente reste", "écoutes en attente restent")} à attribuer, comme après chaque permanence` : ""}. Sur Discord, le message d'information est affiché jusqu'à ${time(permanence.end)}. Cela ne peut pas être annulé.`,
+            action: "Fermer la permanence",
+            destructive: true,
+        });
+        if (!ok) return;
+        setSwitching(true);
+        try {
+            await apiFetch("/v1/permanence/close", {method: "POST", body: JSON.stringify({eventId: permanence.id})});
+            toast.success("La permanence est fermée");
+            void load();
+        } catch (e) {
+            toast.error((e as Error).message === "no_permanence" ? "La permanence n'est plus en cours." : "La permanence n'a pas pu être fermée.");
+        } finally {
+            setSwitching(false);
+        }
+    };
+
+    const columns = columnsFor(gridWidth || MIN_COLUMN_PX);
+    const chatShown = !layout.chat.hidden;
+    const chatWidth = chatWidthIn(layout.chat.width, rowWidth);
+    // Dragging the chat's edge (or the arrow keys on it) sets its width; a double click, the default
+    const resizeChat = (width: number | null) => setLayout(l => ({...l, chat: {...l.chat, width: width === null ? null : chatWidthIn(width, rowWidth)}}));
+    const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+        const row = rowRef.current;
+        if (!row || e.button !== 0) return;
+        e.preventDefault();
+        // From the width at the grab: the chat follows the pointer without jumping
+        const startX = e.clientX, startWidth = chatWidth;
+        const handle = e.currentTarget;
+        handle.setPointerCapture(e.pointerId);
+        const onMove = (ev: PointerEvent) => resizeChat(startWidth + startX - ev.clientX);
+        const onUp = () => {
+            handle.removeEventListener("pointermove", onMove);
+            handle.removeEventListener("pointerup", onUp);
+            document.body.style.removeProperty("user-select");
+        };
+        document.body.style.userSelect = "none";
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+    };
+
+    const widgets: Record<WidgetId, React.ReactNode> = {
+        // 1. Waiting for a volunteer
+        waiting: (
+            <section aria-labelledby="board-waiting" className="space-y-3">
+                <h2 id="board-waiting" className="text-lg font-semibold">
+                    À attribuer {waiting.length > 0 && <Badge variant="destructive" className="ml-1 align-middle">{waiting.length}</Badge>}
+                </h2>
+                {waiting.length === 0
+                    ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Personne n&apos;attend : toutes les écoutes ont un·e bénévole.</p>
+                    : waiting.map(t => <WaitingTicket key={t.id} ticket={t} now={now} refreshKey={refreshKey} onChanged={() => void load()} confirm={confirm}/>)}
+            </section>
+        ),
+        // 2. The volunteers in an écoute
+        listening: (
+            <section aria-labelledby="board-listening" className="space-y-3">
+                <h2 id="board-listening" className="text-lg font-semibold">En écoute <span className="text-muted-foreground">({started.length})</span></h2>
+                {inProgress.length === 0
+                    ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Aucune écoute en cours.</p>
+                    : (
+                        <ul className="divide-y overflow-hidden rounded-lg border bg-card">
+                            {inProgress.map(({ticket, name}) => (
+                                <VolunteerRow key={ticket.id} name={name} ticket={ticket} now={now} refreshKey={refreshKey} onChanged={() => void load()}/>
+                            ))}
+                        </ul>
+                    )}
+            </section>
+        ),
+        // 3. The team, the transmissions, the day
+        free: (
+            <Side title="Libres" count={available.length}>
+                {available.length === 0
+                    ? <p className="text-sm text-muted-foreground">{team?.present.length ? "Toute l'équipe présente est en écoute." : "Personne n'a encore rejoint la permanence."}</p>
+                    : (
+                        <ul className="space-y-1">
+                            {available.map(p => (
+                                <li key={p.id} className="flex items-center gap-2 py-1 text-sm">
+                                    <UserCheck className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden/> {p.name}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+            </Side>
+        ),
+        transmissions: closed.length > 0 && (
+            <Side title="Transmissions à rédiger" count={closed.length} description="Écoutes terminées, en attente de leur transmission.">
+                <ul className="space-y-1">
+                    {closed.map(t => (
+                        <li key={t.id}>
+                            <Link href={`/app/ticket/${t.channelId}`} className="flex items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-accent">
+                                <NotebookPen className="size-4 shrink-0 text-sky-700 dark:text-sky-400" aria-hidden/>
+                                <span className="flex-1 truncate">{t.volunteer?.name ?? "Bénévole"}</span>
+                                <span className="text-xs text-muted-foreground tabular-nums">n°{t.reference}</span>
+                            </Link>
+                        </li>
+                    ))}
+                </ul>
+            </Side>
+        ),
+        expected: team && team.expected.length > 0 && (
+            <Side title="Attendus" count={team.expected.length} description="Inscrits, pas encore arrivés.">
+                <ul className="space-y-1">
+                    {team.expected.map(p => (
+                        <li key={p.id} className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
+                            <Clock className="size-4" aria-hidden/> {p.name}
+                        </li>
+                    ))}
+                </ul>
+            </Side>
+        ),
+        today: today && (
+            <Side title="Aujourd'hui">
+                <div className="grid grid-cols-2 gap-3">
+                    <div><div className="text-xl font-semibold tabular-nums">{today.volume}</div><div className="text-sm text-muted-foreground">écoutes</div></div>
+                    <div><div className="text-xl font-semibold tabular-nums">{span(today.totalDuration * 1000)}</div><div className="text-sm text-muted-foreground">durée totale</div></div>
+                </div>
+            </Side>
+        ),
+    };
+    const shownWidgets = layout.order.filter(id => !layout.hidden.includes(id) && widgets[id]);
+
     return (
-        <div className="space-y-6">
+        <div ref={rowRef} className="flex flex-col gap-6 xl:flex-row xl:items-start xl:gap-0">
+        <div className="min-w-0 flex-1 space-y-6">
             {confirmDialog}
 
             {/* The state of the permanence in one line, and its actions */}
@@ -521,6 +723,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                     <p className="text-sm font-medium">
                         {permanence.title} · {time(permanence.start)} – {time(permanence.end)}
                         <span className="text-muted-foreground"> · {remaining > 0 ? `fin dans ${span(remaining)}` : "se termine"}</span>
+                        {cutoffAt && !cutOff && <span className="text-muted-foreground"> · nouvelles écoutes jusqu&apos;à {time(cutoffAt)}</span>}
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                         <SpectatePanel channelId={permanence.channelId} state={spectate} reload={reloadSpectate}/>
@@ -530,8 +733,45 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                             <Megaphone aria-hidden/>
                             {calling ? "Envoi…" : calls?.count ? `Renfort (${calls.count})` : "Appeler du renfort"}
                         </Button>
+                        {cutOff ? null : paused
+                            ? reception?.canResume && (
+                                <Button size="sm" onClick={() => void setPaused(false)} disabled={switching}>
+                                    <PlayCircle aria-hidden/> Reprendre les écoutes
+                                </Button>
+                            )
+                            : reception?.canPause && (
+                                <Button size="sm" variant="outline" onClick={() => void setPaused(true)} disabled={switching}
+                                        title="Plus aucune nouvelle écoute pour le moment, la permanence continue">
+                                    <PauseCircle aria-hidden/> Suspendre les écoutes
+                                </Button>
+                            )}
+                        {reception?.canClose && (
+                            <Button size="sm" variant="outline" onClick={() => void closePermanence()} disabled={switching}
+                                    className="text-red-700 hover:text-red-700 dark:text-red-400" title={`Terminer la permanence avant ${time(permanence.end)}`}>
+                                <Power aria-hidden/> Fermer la permanence
+                            </Button>
+                        )}
+                        <LayoutEditor layout={layout} onChange={setLayout} columns={columns}/>
                     </div>
                 </div>
+                {cutOff && cutoffAt && (
+                    <p role="status" className="flex items-start gap-2 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
+                        <Clock className="mt-0.5 size-4 shrink-0" aria-hidden/>
+                        <span>
+                            <span className="font-medium">Nouvelles écoutes fermées à {time(cutoffAt)}</span>, avant la fin à {time(permanence.end)} :
+                            le site et Discord n&apos;en ouvrent plus. Les écoutes en cours continuent.
+                        </span>
+                    </p>
+                )}
+                {paused && (
+                    <p role="status" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                        <PauseCircle className="mt-0.5 size-4 shrink-0" aria-hidden/>
+                        <span>
+                            <span className="font-medium">Nouvelles écoutes suspendues.</span> Le site et Discord n&apos;en ouvrent plus ;
+                            Discord affiche le message d&apos;information à la place du bouton. Les écoutes en cours continuent.
+                        </span>
+                    </p>
+                )}
                 <div className="flex flex-wrap gap-2">
                     <Stat value={String(waiting.length)} label="en attente" tone={waiting.length ? (longest >= LONG_WAIT_MS ? "alert" : "warn") : undefined}/>
                     {waiting.length > 0 && <Stat value={span(longest)} label="attente la plus longue" tone={longest >= LONG_WAIT_MS ? "alert" : undefined}/>}
@@ -542,87 +782,55 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                 </div>
             </div>
 
-            <div className="grid gap-6 xl:grid-cols-3">
-                <div className="space-y-6 xl:col-span-2">
-                    {/* 1. Waiting for a volunteer */}
-                    <section aria-labelledby="board-waiting" className="space-y-3">
-                        <h2 id="board-waiting" className="text-lg font-semibold">
-                            À attribuer {waiting.length > 0 && <Badge variant="destructive" className="ml-1 align-middle">{waiting.length}</Badge>}
-                        </h2>
-                        {waiting.length === 0
-                            ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Personne n&apos;attend : toutes les écoutes ont un·e bénévole.</p>
-                            : waiting.map(t => <WaitingTicket key={t.id} ticket={t} now={now} refreshKey={refreshKey} onChanged={() => void load()} confirm={confirm}/>)}
-                    </section>
-
-                    {/* 2. The volunteers in an écoute */}
-                    <section aria-labelledby="board-listening" className="space-y-3">
-                        <h2 id="board-listening" className="text-lg font-semibold">En écoute <span className="text-muted-foreground">({started.length})</span></h2>
-                        {inProgress.length === 0
-                            ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Aucune écoute en cours.</p>
-                            : (
-                                <ul className="divide-y overflow-hidden rounded-lg border bg-card">
-                                    {inProgress.map(({ticket, name}) => (
-                                        <VolunteerRow key={ticket.id} name={name} ticket={ticket} now={now} refreshKey={refreshKey} onChanged={() => void load()}/>
-                                    ))}
-                                </ul>
-                            )}
-                    </section>
-                </div>
-
-                {/* 3. Beside: the team, the transmissions, the day */}
-                <aside className="grid content-start gap-4 sm:grid-cols-2 xl:grid-cols-1">
-                    <Side title="Libres" count={available.length}>
-                        {available.length === 0
-                            ? <p className="text-sm text-muted-foreground">{team?.present.length ? "Toute l'équipe présente est en écoute." : "Personne n'a encore rejoint la permanence."}</p>
-                            : (
-                                <ul className="space-y-1">
-                                    {available.map(p => (
-                                        <li key={p.id} className="flex items-center gap-2 py-1 text-sm">
-                                            <UserCheck className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden/> {p.name}
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                    </Side>
-
-                    {closed.length > 0 && (
-                        <Side title="Transmissions à rédiger" count={closed.length} description="Écoutes terminées, en attente de leur transmission.">
-                            <ul className="space-y-1">
-                                {closed.map(t => (
-                                    <li key={t.id}>
-                                        <Link href={`/app/ticket/${t.channelId}`} className="flex items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-accent">
-                                            <NotebookPen className="size-4 shrink-0 text-sky-700 dark:text-sky-400" aria-hidden/>
-                                            <span className="flex-1 truncate">{t.volunteer?.name ?? "Bénévole"}</span>
-                                            <span className="text-xs text-muted-foreground tabular-nums">n°{t.reference}</span>
-                                        </Link>
-                                    </li>
-                                ))}
-                            </ul>
-                        </Side>
-                    )}
-
-                    {team && team.expected.length > 0 && (
-                        <Side title="Attendus" count={team.expected.length} description="Inscrits, pas encore arrivés.">
-                            <ul className="space-y-1">
-                                {team.expected.map(p => (
-                                    <li key={p.id} className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
-                                        <Clock className="size-4" aria-hidden/> {p.name}
-                                    </li>
-                                ))}
-                            </ul>
-                        </Side>
-                    )}
-
-                    {today && (
-                        <Side title="Aujourd'hui">
-                            <div className="grid grid-cols-2 gap-3">
-                                <div><div className="text-xl font-semibold tabular-nums">{today.volume}</div><div className="text-sm text-muted-foreground">écoutes</div></div>
-                                <div><div className="text-xl font-semibold tabular-nums">{span(today.totalDuration * 1000)}</div><div className="text-sm text-muted-foreground">durée totale</div></div>
-                            </div>
-                        </Side>
-                    )}
-                </aside>
+            {/* The widgets the referent chose, in their order, as wide as they set (within the columns there are room for) */}
+            <div ref={gridRef} className="grid items-start gap-6" style={{gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridAutoFlow: "row dense"}}>
+                {shownWidgets.map(id => (
+                    <div key={id} className="min-w-0" style={{gridColumn: `span ${spanIn(layout.spans[id], columns)}`}}>
+                        {widgets[id]}
+                    </div>
+                ))}
+                {shownWidgets.length === 0 && (
+                    <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" style={{gridColumn: "1 / -1"}}>
+                        Aucun widget affiché : « Personnaliser » pour en choisir.
+                    </p>
+                )}
             </div>
+        </div>
+
+            {chatShown && sideBySide && (
+                // The chat's edge: drag it (or arrows when focused) to make the chat wider or narrower
+                <div role="separator" aria-orientation="vertical" aria-label="Largeur du Chat Permanence" tabIndex={0}
+                     aria-valuenow={chatWidth} aria-valuemin={CHAT_MIN_PX} aria-valuemax={Math.max(CHAT_MIN_PX, rowWidth - BOARD_MIN_PX)}
+                     title="Glisser pour changer la largeur du chat (double-clic : largeur par défaut)"
+                     onPointerDown={startResize} onDoubleClick={() => resizeChat(null)}
+                     onKeyDown={(e) => {
+                         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                             e.preventDefault();
+                             resizeChat(chatWidth + (e.key === "ArrowLeft" ? 32 : -32));
+                         }
+                     }}
+                     className="group sticky top-4 hidden h-[var(--fit-height,40rem)] w-6 shrink-0 cursor-col-resize touch-none items-center justify-center outline-none xl:flex">
+                    <span className="h-16 w-1 rounded-full bg-border transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary"/>
+                </div>
+            )}
+
+            {/* 4. The permanence's chat, live: to tell a volunteer an écoute is theirs (@name), to be told */}
+            {chatShown && (
+            <section ref={chatRef} aria-labelledby="board-chat" style={sideBySide ? {width: chatWidth} : undefined}
+                     className="flex h-[var(--fit-height,40rem)] min-h-[420px] shrink-0 flex-col overflow-hidden rounded-lg border bg-card xl:sticky xl:top-4">
+                <header className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+                    <h2 id="board-chat" className="flex items-center gap-2 font-semibold">
+                        <MessagesSquare className="size-4 text-muted-foreground" aria-hidden/> Chat Permanence
+                    </h2>
+                    <Link href="/app/chat" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                        Ouvrir en grand
+                    </Link>
+                </header>
+                <div className="flex min-h-0 flex-1">
+                    <Chat key={permanence.channelId} channelID={permanence.channelId} statusID={0} compact/>
+                </div>
+            </section>
+            )}
         </div>
     );
 }

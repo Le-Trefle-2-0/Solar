@@ -2,7 +2,7 @@ import {after, before, test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {AddressInfo} from 'node:net';
 import {io as connect, type Socket as ClientSocket} from 'socket.io-client';
-import {createVoiceServer, MAX_JOINS_PER_MINUTE, type Grant, type RoomState, type RouterLike} from './server.js';
+import {createVoiceServer, MAX_JOINS_PER_MINUTE, MAX_SUPPORT_PEERS, type Grant, type RoomState, type RouterLike} from './server.js';
 
 // ---- a fake mediasoup: enough to exercise signalling and rules ----
 let seq = 0;
@@ -34,7 +34,9 @@ const token = (t: string, channelId = 'live') => ({channelId, exp: Date.now() + 
 
 // Fake API: "perm" is a permanence channel, "live" a voice ticket handled by "vol", "dm-ab" a
 // private conversation (c is let in too, to check the room holds two).
-const authorize = async ({room, userId, token}: {room: {type: string; channelId: string}; userId?: string; token?: unknown}): Promise<Grant> => {
+const authorize = async ({room, userId, token, support}: {room: {type: string; channelId: string}; userId?: string; token?: unknown; support?: true}): Promise<Grant> => {
+    // "boss" may listen in on "live" (the volunteer asked for support), as "Paul"
+    if (support) return userId === 'boss' && room.channelId === 'live' ? {allowed: true, role: 'support', userId, name: 'Paul'} : {allowed: false, reason: 'forbidden'};
     if (room.type === 'direct') {
         return userId && room.channelId === 'dm-ab' && ['a', 'b', 'c'].includes(userId) ? {allowed: true, role: 'volunteer', userId, name: userId} : {allowed: false, reason: 'forbidden'};
     }
@@ -113,10 +115,10 @@ test('voice: a ticket call is one volunteer and one visitor, who only see aliase
     assert.deepEqual(await ask(vol2, 'join', {room: {type: 'ticket', channelId: 'live'}}), {error: 'room_full'});
     await tick();
     const last = states.filter(s => s.channelId === 'live').at(-1);
-    assert.deepEqual(last, {type: 'ticket', channelId: 'live', volunteer: true, visitor: true});
+    assert.deepEqual(last, {type: 'ticket', channelId: 'live', volunteer: true, visitor: true, support: 0});
     vol.disconnect();
     await tick();
-    assert.deepEqual(states.filter(s => s.channelId === 'live').at(-1), {type: 'ticket', channelId: 'live', volunteer: false, visitor: true});
+    assert.deepEqual(states.filter(s => s.channelId === 'live').at(-1), {type: 'ticket', channelId: 'live', volunteer: false, visitor: true, support: 0});
     visitor.disconnect();
     vol2.disconnect();
 });
@@ -190,7 +192,7 @@ test('voice: the API can close a room, which disconnects everyone in it', async 
     await tick();
     assert.equal(visitor.connected, false);
     assert.equal(vol.connected, false);
-    assert.deepEqual(states.filter(s => s.channelId === 'live').at(-1), {type: 'ticket', channelId: 'live', volunteer: false, visitor: false});
+    assert.deepEqual(states.filter(s => s.channelId === 'live').at(-1), {type: 'ticket', channelId: 'live', volunteer: false, visitor: false, support: 0});
 });
 
 test('voice: malformed or expired visitor tokens are refused at connection', async () => {
@@ -222,4 +224,62 @@ test('voice: a private conversation call holds its two members, its state goes t
     a.disconnect();
     b.disconnect();
     c.disconnect();
+});
+
+test('voice: support listens in without a microphone; the volunteer sees them, the visitor never learns of them', async () => {
+    const vol = await client({jwt: 'jwt-vol'});
+    const visitor = await client({voiceToken: token(GOOD)});
+    await ask(vol, 'join', {room: {type: 'ticket', channelId: 'live'}});
+    await ask(visitor, 'join', {room: {type: 'ticket', channelId: 'live'}});
+    const toVisitor: string[] = [];
+    for (const e of ['peerJoined', 'peerLeft', 'peerMuted', 'supportEnded']) visitor.on(e, () => toVisitor.push(e));
+    const volSaw = new Promise<any>(r => vol.once('peerJoined', r));
+
+    // Only with the API's say-so, and only as support
+    const other = await client({jwt: 'jwt-vol2'});
+    assert.deepEqual(await ask(other, 'join', {room: {type: 'ticket', channelId: 'live'}, support: true}), {error: 'forbidden'});
+    const guest = await client({voiceToken: token(GOOD)});
+    assert.deepEqual(await ask(guest, 'join', {room: {type: 'ticket', channelId: 'live'}, support: true}), {error: 'forbidden'});
+
+    const boss = await client({jwt: 'jwt-boss'});
+    const joined = await ask(boss, 'join', {room: {type: 'ticket', channelId: 'live'}, support: true});
+    assert.equal(joined.self.role, 'support');
+    // The supporter hears both: the volunteer by name, the person by alias
+    assert.deepEqual(joined.peers.map((p: any) => p.name).sort(), ['Visiteur', 'vol']);
+    const seen = await volSaw;
+    assert.equal(seen.name, 'Paul');
+    assert.equal(seen.support, true);
+
+    // Never a microphone
+    const t = await ask(boss, 'createTransport', {direction: 'send'});
+    assert.deepEqual(await ask(boss, 'produce', {transportId: t.id, kind: 'audio', rtpParameters: {}}), {error: 'listen_only'});
+    assert.deepEqual(await ask(boss, 'setMuted', {muted: false}), {error: 'listen_only'});
+    await tick();
+    assert.deepEqual(states.filter(s => s.channelId === 'live').at(-1), {type: 'ticket', channelId: 'live', volunteer: true, visitor: true, support: 1});
+
+    // A visitor arriving later is not told either
+    visitor.disconnect();
+    await tick();
+    const visitor2 = await client({voiceToken: token(GOOD)});
+    const r2 = await ask(visitor2, 'join', {room: {type: 'ticket', channelId: 'live'}});
+    assert.deepEqual(r2.peers.map((p: any) => p.name), ['Bénévole Écoutant']);
+    assert.ok(r2.peers.every((p: any) => !('support' in p)));
+    assert.deepEqual(toVisitor, []);
+
+    // The volunteer withdraws the request: the supporter is let out, the call goes on
+    const ended = new Promise(r => boss.once('supportEnded', r));
+    const visitor2Events: string[] = [];
+    for (const e of ['peerLeft', 'supportEnded']) visitor2.on(e, () => visitor2Events.push(e));
+    const res = await fetch(`${base}/internal/rooms/support/end`, {
+        method: 'POST', headers: {authorization: 'Bearer internal'}, body: JSON.stringify({channelId: 'live'}),
+    });
+    assert.deepEqual(await res.json(), {left: 1});
+    await ended;
+    await tick();
+    assert.deepEqual(visitor2Events, []);
+    assert.deepEqual(states.filter(s => s.channelId === 'live').at(-1), {type: 'ticket', channelId: 'live', volunteer: true, visitor: true, support: 0});
+    assert.equal((await fetch(`${base}/internal/rooms/support/end`, {method: 'POST', body: '{}'})).status, 401);
+    assert.ok(MAX_SUPPORT_PEERS >= 1);
+    for (const s of [vol, visitor2, other, guest, boss]) s.disconnect();
+    await tick();
 });

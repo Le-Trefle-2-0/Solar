@@ -26,6 +26,16 @@ export interface NotificationPreferences {
     reinforcementPausedUntil: string | null;
     /** A direct message from another member, or a mention */
     directMessage: boolean;
+    /** Mentions and direct messages only during my permanences (digital well-being) */
+    onDutyOnly: boolean;
+    /** Ne pas déranger every day from quietStart to quietEnd (minutes after midnight, Paris time) */
+    quietHours: boolean;
+    quietStart: number;
+    quietEnd: number;
+    /** Days off (ISO weekdays, 1 Monday … 7 Sunday): Ne pas déranger all day */
+    daysOff: number[];
+    /** The private « pense à te reposer » message */
+    restReminder: boolean;
 }
 
 export const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -39,6 +49,12 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
     reinforcementCalls: true,
     reinforcementPausedUntil: null,
     directMessage: true,
+    onDutyOnly: true,
+    quietHours: true,
+    quietStart: 22 * 60,
+    quietEnd: 8 * 60,
+    daysOff: [],
+    restReminder: true,
 };
 
 export const LEAD_OPTIONS = [0, 5, 10, 15, 30, 60] as const;

@@ -144,7 +144,6 @@ export function History() {
                     selected.user?.name ?? 'Sans bénévole',
                     `${formatShortDay(selected.createdAt)}, ${formatTime(selected.createdAt)} – ${formatTime(selected.updatedAt)}`,
                     formatSpan(selected.duration),
-                    selected.source === 'discord' ? 'Discord' : 'Site',
                     selected.statusName === 'commented' ? 'transmission écrite' : 'transmission à écrire',
                   ].join(' · ')}
                 </Text>

@@ -113,7 +113,7 @@ export const MessageBubble = memo(function MessageBubble({ message, mine, showAu
         </Text>
       </Pressable>
       <Reactions message={message} myId={myId} mine={mine} onToggle={onToggleReaction} />
-      {message.undelivered && <Text style={styles.undelivered}>Non remis sur Discord</Text>}
+      {message.undelivered && <Text style={styles.undelivered}>Non remis</Text>}
     </View>
   );
 });

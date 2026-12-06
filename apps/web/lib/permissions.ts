@@ -3,8 +3,8 @@ import {adminAc, defaultStatements} from "better-auth/plugins/admin/access";
 
 export const statement = {
     ...defaultStatements,
-    tickets: ['open', 'close', 'read_all', 'attribute', 'launch_voice', 'send_message_all', 'send_message', 'transmission', 'reveal_identity', 'spectate'],
-    management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats'],
+    tickets: ['open', 'close', 'read_all', 'attribute', 'launch_voice', 'send_message_all', 'send_message', 'transmission', 'reveal_identity', 'spectate', 'voice_support'],
+    management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats', 'view_team_load'],
     permanence: ['open', 'close', 'register', 'unregister', 'unregister_other_all', 'unregister_other_user', 'register_other_all', 'register_other_user'],
     messages: ['manage'],
     newsletters: ['manage'],
@@ -87,6 +87,12 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
         description: "Pour les bénévoles en formation : permet de demander, depuis le salon de la permanence, à suivre en lecture seule une écoute en cours ; un référent valide la demande",
         category: 'Écoutes'
     },
+    'tickets.voice_support': {
+        id: 'tickets.voice_support',
+        label: 'Soutenir les écoutes vocales',
+        description: "Quand le bénévole d'une écoute vocale demande du soutien, permet de rejoindre l'appel en écoute silencieuse, micro coupé, à tout moment ; les référents de service le peuvent pendant leur permanence",
+        category: 'Écoutes'
+    },
 
     // Management
     'management.manage_accounts': {
@@ -111,6 +117,12 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
         id: 'management.view_stats',
         label: 'Voir les statistiques',
         description: 'Accès au tableau de bord d\'activité et indicateurs',
+        category: 'Gestion'
+    },
+    'management.view_team_load': {
+        id: 'management.view_team_load',
+        label: 'Voir la charge des équipes',
+        description: 'Chiffres agrégés pour repérer la surcharge des bénévoles : aucun nom, aucun classement',
         category: 'Gestion'
     },
 
@@ -291,8 +303,8 @@ export const bot = ac.newRole({
 
 export const admin = ac.newRole({
     ...adminAc.statements,
-    tickets: ['open', 'close', 'read_all', 'attribute', 'launch_voice', 'send_message_all', 'send_message', 'transmission', 'reveal_identity', 'spectate'],
-    management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats'],
+    tickets: ['open', 'close', 'read_all', 'attribute', 'launch_voice', 'send_message_all', 'send_message', 'transmission', 'reveal_identity', 'spectate', 'voice_support'],
+    management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats', 'view_team_load'],
     permanence: ['open', 'close', 'register', 'unregister', 'unregister_other_all', 'unregister_other_user', 'register_other_all', 'register_other_user'],
     messages: ['manage'],
     users: ['read_all'],

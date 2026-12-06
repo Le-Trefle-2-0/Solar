@@ -5,7 +5,10 @@
 //! The window first shows the bundled loading page (../src), which waits for the server and then
 //! opens it. The server's pages may call only the commands build.rs grants them.
 
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 
 #[cfg(all(windows, debug_assertions))]
 mod dev_notifications;
@@ -36,6 +39,9 @@ const HOME: &str = "/app";
 const SIGN_IN_HOSTS: &[&str] = &["discord.com"];
 /// Marks that the "Solar keeps running" notice was shown once.
 const TRAY_HINT_FILE: &str = "tray-hint-shown";
+/// Marks the choice "the close button quits Solar" (Paramètres › Notifications › Application de
+/// bureau). Without it, closing the window keeps Solar in the tray, as before.
+const CLOSE_QUITS_FILE: &str = "close-quits";
 /// Added to the webview's user agent, so the server tells the app from a browser (the "Sessions
 /// actives" list names it "Application Solar").
 const USER_AGENT_TAG: &str = concat!("SolarDesktop/", env!("CARGO_PKG_VERSION"));
@@ -259,6 +265,34 @@ fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+/// What the window's close button does: true, it quits Solar (no more notifications until it is
+/// opened again); false (the default), the window hides and Solar stays in the tray.
+struct CloseQuits(AtomicBool);
+
+fn close_quits_marker(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|dir| dir.join(CLOSE_QUITS_FILE))
+}
+
+#[tauri::command]
+fn close_quits(state: tauri::State<'_, CloseQuits>) -> bool {
+    state.0.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn set_close_quits(app: AppHandle, state: tauri::State<'_, CloseQuits>, enabled: bool) -> Result<(), String> {
+    let marker = close_quits_marker(&app).ok_or("no configuration folder")?;
+    if enabled {
+        if let Some(dir) = marker.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&marker, b"").map_err(|e| e.to_string())?;
+    } else if marker.exists() {
+        std::fs::remove_file(&marker).map_err(|e| e.to_string())?;
+    }
+    state.0.store(enabled, Ordering::Relaxed);
+    Ok(())
+}
+
 // ---- Setup ----
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -403,6 +437,7 @@ pub fn run() {
                 .build(),
         )
         .manage(StartPath(Mutex::new(None)))
+        .manage(CloseQuits(AtomicBool::new(false)))
         .invoke_handler(tauri::generate_handler![
             server_url,
             start_path,
@@ -411,12 +446,19 @@ pub fn run() {
             open_external,
             autostart_enabled,
             set_autostart,
-            app_version
+            app_version,
+            close_quits,
+            set_close_quits
         ])
         .on_window_event(|window, event| {
-            // Closing the window keeps Solar running in the tray, to keep notifying
+            // Closing the window keeps Solar running in the tray, to keep notifying, unless the
+            // volunteer chose that it quits
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == MAIN {
+                    if window.app_handle().state::<CloseQuits>().0.load(Ordering::Relaxed) {
+                        window.app_handle().exit(0);
+                        return;
+                    }
                     api.prevent_close();
                     let _ = window.hide();
                     tray_hint_once(window.app_handle());
@@ -425,6 +467,9 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
+            if close_quits_marker(&handle).is_some_and(|marker| marker.exists()) {
+                app.state::<CloseQuits>().0.store(true, Ordering::Relaxed);
+            }
 
             // Development on Windows: notifications signed "Solar", not "Windows PowerShell"
             #[cfg(all(windows, debug_assertions))]

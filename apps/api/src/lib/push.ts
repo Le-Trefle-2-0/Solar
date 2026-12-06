@@ -5,6 +5,8 @@ import {canHandleTickets} from './presence.js';
 import {gapsOf, gapStage, planningGapNotice, reinforcementNotice, reinforcementWanted, transmissionNotice, transmissionStage} from './pushReminders.js';
 import {activeManagerIds} from './activeManagers.js';
 import {unreadEcoutes} from './unread.js';
+import {type NoticeKind, parseDaysOff, silences} from './quietTime.js';
+import {quietReasons} from './quietUsers.js';
 
 /**
  * Push notifications to the mobile app, through Expo's push service (which relays them to
@@ -177,7 +179,7 @@ async function preferencesOf(userIds: string[]): Promise<Map<string, Notificatio
     const rows = await prisma.notificationPreference.findMany({where: {userId: {in: userIds}}});
     const byUser = new Map<string, NotificationPreferences>();
     for (const id of userIds) byUser.set(id, DEFAULT_PREFERENCES);
-    for (const row of rows) byUser.set(row.userId, {...DEFAULT_PREFERENCES, ...row});
+    for (const row of rows) byUser.set(row.userId, {...DEFAULT_PREFERENCES, ...row, daysOff: parseDaysOff(row.daysOff)});
     return byUser;
 }
 
@@ -205,14 +207,13 @@ export function doNotDisturb(presence: string | null | undefined, until: Date | 
     return presence === 'dnd' && !!until && until.getTime() > now;
 }
 
-/** Of these volunteers, those in "Ne pas déranger" now. */
-async function inDoNotDisturb(userIds: string[], now = Date.now()): Promise<Set<string>> {
-    if (!userIds.length) return new Set();
-    const rows = await prisma.user.findMany({
-        where: {id: {in: userIds}, presence: 'dnd', presenceUntil: {gt: new Date(now)}},
-        select: {id: true, presence: true, presenceUntil: true},
-    });
-    return new Set(rows.filter(r => doNotDisturb(r.presence, r.presenceUntil, now)).map(r => r.id));
+/**
+ * Of these volunteers, those Solar leaves alone now for this kind of notice: Ne pas déranger (by
+ * hand, quiet hours, a day off) or outside their permanences (lib/quietTime.ts).
+ */
+async function leftAlone(userIds: string[], kind: NoticeKind, now = Date.now()): Promise<Set<string>> {
+    const reasons = await quietReasons(userIds, now);
+    return new Set([...reasons].filter(([, reason]) => silences(reason, kind)).map(([id]) => id));
 }
 
 async function tokensOf(userIds: string[]): Promise<Map<string, string[]>> {
@@ -250,7 +251,7 @@ async function send(messages: ExpoMessage[]) {
 }
 
 /** Sends `notice` to these volunteers' phones, those whose preference `pref` is on. */
-async function pushTo(userIds: string[], notice: PushNotice, pref: keyof NotificationPreferences, options: {throttle?: boolean; badge?: boolean; quietInDoNotDisturb?: boolean} = {}) {
+async function pushTo(userIds: string[], notice: PushNotice, pref: keyof NotificationPreferences, options: {throttle?: boolean; badge?: boolean; quiet?: NoticeKind} = {}) {
     const ids = [...new Set(userIds)];
     if (!ids.length) return;
     const tokens = await tokensOf(ids);
@@ -260,7 +261,7 @@ async function pushTo(userIds: string[], notice: PushNotice, pref: keyof Notific
     const now = Date.now();
     // What the desktop app shows itself: not on the phone too while it is open
     const desktop = await withDesktopOpen(withPhone, now);
-    const quiet = options.quietInDoNotDisturb ? await inDoNotDisturb(withPhone, now) : new Set<string>();
+    const quiet = options.quiet ? await leftAlone(withPhone, options.quiet, now) : new Set<string>();
     const recipients = withPhone
         .filter(id => prefs.get(id)?.[pref])
         .filter(id => !desktop.has(id))
@@ -291,12 +292,12 @@ export function pushTicketMessage(channelId: string, authorId: string | null) {
 
 /** A direct message, to the other member of the conversation. */
 export function pushDirectMessage(recipientId: string, authorName: string, channelId: string) {
-    background(() => pushTo([recipientId], directMessageNotice(authorName, channelId), 'directMessage', {quietInDoNotDisturb: true}));
+    background(() => pushTo([recipientId], directMessageNotice(authorName, channelId), 'directMessage', {quiet: 'addressed'}));
 }
 
 /** A call in a private conversation, to the one called: every time, like a ringing phone. */
 export function pushDirectCall(recipientId: string, callerName: string, channelId: string) {
-    background(() => pushTo([recipientId], directCallNotice(callerName, channelId), 'directMessage', {throttle: false, quietInDoNotDisturb: true}));
+    background(() => pushTo([recipientId], directCallNotice(callerName, channelId), 'directMessage', {throttle: false, quiet: 'addressed'}));
 }
 
 /** An écoute assigned to someone, unless they took it themselves. */
@@ -355,6 +356,21 @@ export function spectateApprovedNotice(permanenceChannelId: string): PushNotice 
     };
 }
 
+/** The volunteer in a voice écoute asks for support: the managers on duty and the holders of tickets.voice_support */
+export function voiceSupportNotice(ticketId: number, channelId: string, name: string): PushNotice {
+    return {
+        title: 'Demande de soutien',
+        body: `${name} demande du soutien sur l'appel de l'écoute n°${reference(ticketId)}.`,
+        data: {kind: 'ticket', channelId},
+        key: `support:${channelId}`,
+    };
+}
+
+export function pushVoiceSupportRequested(userIds: string[], ticketId: number, channelId: string, name: string) {
+    if (!userIds.length) return;
+    background(() => pushTo(userIds, voiceSupportNotice(ticketId, channelId, name), 'ticketOpened', {throttle: false}));
+}
+
 /** A trainee asks to observe: the active managers, who approve. */
 export function pushSpectateRequested(name: string) {
     background(async () => pushTo(await managersOnDuty(), spectateRequestedNotice(name), 'ticketOpened'));
@@ -393,7 +409,8 @@ export async function sendDueReminders(now = Date.now()) {
         const prefs = await preferencesOf(withPhone);
         // The desktop app announces permanences too
         const desktop = await withDesktopOpen(withPhone, now);
-        const quiet = await inDoNotDisturb(withPhone, now);
+        // Only Ne pas déranger chosen by hand: a day off or the night do not hide one's own permanence
+        const quiet = await leftAlone(withPhone, 'reminder', now);
         for (const userId of withPhone) {
             const p = prefs.get(userId)!;
             if (!p.permanenceStart || !reminderDue(event.start, p.permanenceLead, now)) continue;
@@ -434,10 +451,12 @@ export async function sendTransmissionReminders(now = Date.now()) {
     const userIds = [...new Set(tickets.map(t => t.assignedUserId!))];
     const tokens = await tokensOf(userIds);
     const prefs = await preferencesOf(userIds.filter(id => tokens.has(id)));
+    // The night, a day off: not now, and not recorded either, so it comes once they are back
+    const quiet = await leftAlone(userIds.filter(id => tokens.has(id)), 'planning', now);
     for (const t of tickets) {
         const userId = t.assignedUserId!;
         const stage = transmissionStage(seen.get(seenKey(t.id)) ?? now, now);
-        if (!stage || !tokens.has(userId) || !prefs.get(userId)?.transmissionReminder) continue;
+        if (!stage || !tokens.has(userId) || !prefs.get(userId)?.transmissionReminder || quiet.has(userId)) continue;
         if (!await once(`transmission:${t.id}:${stage}:${userId}`)) continue;
         await send(expoMessages(tokens.get(userId) ?? [], transmissionNotice(t.id, t.channelId!, stage)));
     }
@@ -476,10 +495,13 @@ export async function sendPlanningGapAlerts(now = Date.now()) {
         .filter(e => e.gaps.length > 0);
     if (!withGaps.length) return;
     const recipients = await planners();
+    // The night, a day off: not now, and not recorded, so the alert comes once they are back
+    const quiet = await leftAlone([...recipients.keys()], 'planning', now);
     for (const {event, gaps} of withGaps) {
         const stage = gapStage(event.start.getTime(), now);
         if (!stage) continue;
         for (const [userId, phoneTokens] of recipients) {
+            if (quiet.has(userId)) continue;
             // A permanence created late: the 48-hour alert is not sent after the 12-hour one
             if (stage === '12h') await once(`gaps:${event.id}:48h:${userId}`);
             if (!await once(`gaps:${event.id}:${stage}:${userId}`)) continue;
@@ -511,7 +533,9 @@ export async function callReinforcement(event: {id: string; title: string}, now 
         if (canHandleTickets(await getUserPermissions(id))) able.push(id);
     }
     const prefs = await preferencesOf(able);
-    const recipients = able.filter(id => reinforcementWanted(prefs.get(id)!, now));
+    // Not those resting: the night, a day off, Ne pas déranger
+    const resting = await leftAlone(able, 'planning', now);
+    const recipients = able.filter(id => reinforcementWanted(prefs.get(id)!, now) && !resting.has(id));
     if (!recipients.length) return {sent: 0};
     const waiting = await prisma.ticket.count({where: {statusName: 'waiting'}});
     const tokens = await tokensOf(recipients);
