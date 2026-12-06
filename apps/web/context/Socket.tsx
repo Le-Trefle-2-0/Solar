@@ -219,44 +219,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
     useEffect(() => {
         if (!socket) return;
 
-        const onMessage = async (data: any) => {
-            const currentPath = currentPathRef.current;
-            // ... (rest of onMessage)
-            let channelID = "";
-            if (currentPath.endsWith("/app/chat")) {
-                channelID = "1";
-            } else if (currentPath.startsWith("/app/ticket")) {
-                const splits = currentPath.split("/");
-                channelID = splits[splits.length - 1];
-            }
-
-            const msgLink = data.channel.id === "1"
-                ? `/app/chat`
-                : `/app/ticket/${data.channel.id}`;
-
-            if (channelID === "" || data.channel.id === channelID) return;
-
-            try {
-                const res = await apiFetch(`/v1/channel/${data.channel.id}`);
-                toast(null, {
-                    description: (
-                        <div onClick={() => router.push(msgLink)} className="cursor-pointer flex flex-col">
-                            <code
-                                className="bg-muted relative rounded px-[0.3rem] py-[0.2rem] font-mono text-sm font-semibold">
-                                {data.author.name} - {res.name}
-                            </code>
-                            <h3 className="text-md text-gray-900 whitespace-pre-wrap break-words max-w-full">
-                                {data.content}
-                            </h3>
-                        </div>
-                    ),
-                });
-            } catch {
-                // silent
-            }
-        };
-
-        socket.on('message', onMessage);
+        // Messages are announced by InAppNotifications (mentions and direct messages only) and the
+        // sidebar's unread marks
 
         // A role was edited, reordered, deleted or (re)assigned: re-check the current page.
         const onPermissionsUpdate = async () => {
@@ -291,7 +255,6 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({childre
         socket.on('permissionsUpdate', onPermissionsUpdate);
 
         return () => {
-            socket.off('message', onMessage);
             socket.off('permissionsUpdate', onPermissionsUpdate);
             if (overlayTimerRef.current) {
                 clearTimeout(overlayTimerRef.current);

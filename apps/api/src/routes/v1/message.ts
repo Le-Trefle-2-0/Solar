@@ -10,7 +10,7 @@ import {getChannelAccess} from '../../lib/channelAccess.js';
 import {isTicketWritable} from '../../lib/ticketWrites.js';
 import {pushDirectMessage, pushTicketMessage} from '../../lib/push.js';
 import {findDirectParticipants, isDirectChannel, otherParticipant} from '../../lib/directMessages.js';
-import {recordMentions} from '../../lib/mentions.js';
+import {mentionNames, messagePreview, recordMentions} from '../../lib/mentions.js';
 import {relayToDiscord} from '../../lib/volunteersBridge.js';
 
 async function checkAuth(req: any, reply: any) {
@@ -101,14 +101,15 @@ export async function registerMessageRoutes(app: FastifyInstance) {
             void relayToDiscord({id: message.id, channelId: body.channelId, userId, content: body.content})
                 .catch(e => console.warn('[bridge] not sent to Discord:', (e as Error).message));
             // Those it mentions see it counted on the channel
-            await recordMentions({id: message.id, channelId: body.channelId, authorId: userId, authorName: messageData.author.name, content: body.content})
+            await recordMentions({id: message.id, channelId: body.channelId, authorId: userId, authorName: messageData.author.name, authorImage: messageData.author.image, content: body.content})
                 .catch(e => console.warn('[mentions] not recorded:', e));
             // A direct message: the other member hears of it wherever they are in Solar (sidebar,
             // desktop notification), and on their phone
             if (isDirectChannel(body.channelId)) {
                 const recipientId = otherParticipant(await findDirectParticipants(body.channelId), userId);
                 if (recipientId) {
-                    await broadcast(null, 'directMessage', {channelId: body.channelId, from: messageData.author}, {userId: recipientId});
+                    const preview = messagePreview(body.content, await mentionNames(body.content));
+                    await broadcast(null, 'directMessage', {channelId: body.channelId, messageId: message.id, from: messageData.author, preview}, {userId: recipientId});
                     pushDirectMessage(recipientId, messageData.author.name, body.channelId);
                 }
             }

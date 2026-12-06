@@ -14,6 +14,7 @@ import {AccountOnHold} from "@/components/users/account-on-hold";
 import {TwoFactorRequired} from "@/components/users/two-factor-required";
 import {TourProvider} from "@/components/tour/tour-provider";
 import {DesktopAppOffer} from "@/components/desktop-app-offer";
+import {InAppNotifications} from "@/components/in-app-notifications";
 import {ClientLogRecorder} from "@/components/client-log-recorder";
 import {DesktopNotifications} from "@/components/desktop/desktop-notifications";
 import {addDays, differenceInDays, format} from "date-fns";
@@ -182,6 +183,8 @@ export default async function RootLayout({
                     <ClientLogRecorder/>
                     {/* On a computer in a browser: the desktop app, now and then */}
                     <DesktopAppOffer/>
+                    {/* Mentions and direct messages, while elsewhere in Solar */}
+                    <InAppNotifications userId={access.userId}/>
                     <AppSidebar
                         className="border-r-main border-r"
                         pendingDocsCount={pendingDocsCount}
