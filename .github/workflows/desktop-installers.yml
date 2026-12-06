@@ -169,7 +169,7 @@ jobs:
             exit 0
           fi
           base="https://github.com/$GH_REPO/releases/download/$TAG"
-          jq -n             --arg version "${TAG#v}"             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"             --arg notes "https://github.com/$GH_REPO/releases/tag/$TAG"             --arg win_url "$base/${win%.sig}" --rawfile win_sig "$win"             --arg mac_url "$base/${mac%.sig}" --rawfile mac_sig "$mac"             '($win_sig | gsub("\s"; "")) as $win_sig | ($mac_sig | gsub("\s"; "")) as $mac_sig |
+          jq -n             --arg version "${TAG#v}"             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"             --arg notes "https://github.com/$GH_REPO/releases/tag/$TAG"             --arg win_url "$base/${win%.sig}" --rawfile win_sig "$win"             --arg mac_url "$base/${mac%.sig}" --rawfile mac_sig "$mac"             '($win_sig | gsub("[[:space:]]"; "")) as $win_sig | ($mac_sig | gsub("[[:space:]]"; "")) as $mac_sig |
              {version: $version, notes: $notes, pub_date: $date, platforms: {
               "windows-x86_64": {url: $win_url, signature: $win_sig},
               "darwin-aarch64": {url: $mac_url, signature: $mac_sig},

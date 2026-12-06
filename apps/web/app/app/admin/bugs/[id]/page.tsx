@@ -49,7 +49,7 @@ export default async function BugReportPage({params}: {params: Promise<{id: stri
     return (
         <Page title="Problème signalé" back={{href: "/app/admin/bugs", label: "Problèmes signalés"}}
               description={`Le ${when(report.createdAt)}, par ${reporter ? `${reporter.username || reporter.name} (${reporter.email})` : "un compte supprimé depuis"}.`}>
-            <div className="max-w-4xl space-y-8 p-6 pl-14 pt-2">
+            <div className="max-w-4xl space-y-8 p-6 pl-14 pt-2 md:pl-6">
                 <BugReportStatus id={report.id} resolved={!!report.resolvedAt}
                                  resolvedLabel={report.resolvedAt ? `Traité le ${when(report.resolvedAt)}${resolver ? ` par ${resolver.username || resolver.name}` : ""}.` : null}/>
 

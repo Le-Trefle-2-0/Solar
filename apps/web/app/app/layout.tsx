@@ -173,7 +173,8 @@ export default async function RootLayout({
             <VoiceProvider>
                 {/* Calls in private conversations: ringing, and the incoming call's card */}
                 <DirectCallProvider userId={access.userId}>
-                <SidebarProvider>
+                {/* Always open on a computer, where the page leaves it room; on phones it slides in and out */}
+                <SidebarProvider open>
                     {/* The guided tour: at first sign-in, and again from the settings */}
                     <TourProvider needsTwoFactor={access.needsTwoFactor} permissions={access.permissions} autoStart={showTour}>
                     {/* The app's last log lines, for a bug report (Paramètres › Signaler un problème) */}
@@ -190,7 +191,7 @@ export default async function RootLayout({
                     />
                     <div className="flex flex-col h-full w-full overflow-hidden relative">
                         <SidebarTrigger
-                            className="absolute top-2 left-2 z-50 bg-background/50 backdrop-blur shadow-sm border rounded-md"/>
+                            className="absolute top-2 left-2 z-50 md:hidden bg-background/50 backdrop-blur shadow-sm border rounded-md"/>
                         {access.needsTwoFactor && <TwoFactorRequired/>}
                         {/* The page's main region: target of the "Aller au contenu" link */}
                         <main id="contenu" className="flex flex-col flex-1 min-h-0 w-full focus:outline-none">
