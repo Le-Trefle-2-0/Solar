@@ -375,6 +375,9 @@ model Event {
   cancelledAt      DateTime?
   /// Why it was cancelled, shown to volunteers (optional)
   cancelReason     String?              @db.Text
+  /// Closed before its planned end from the permanence's dashboard: `end` became the closing
+  /// time, this keeps the end that was planned. Null when it ended as planned.
+  plannedEnd       DateTime?
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
   userId           String

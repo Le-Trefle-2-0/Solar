@@ -35,7 +35,7 @@ type Tracked = {ticketId: number; channelId: string; reference: string; discordU
 export type OpenOutcome =
     | {kind: 'opened'; reference: string}
     | {kind: 'already_open'}
-    | {kind: 'permanence_closed'; nextOpening: {start: string; end: string} | null}
+    | {kind: 'permanence_closed'; nextOpening: {start: string; end: string} | null; paused?: boolean}
     | {kind: 'dm_closed'};
 
 export type UserMessageOutcome = 'relayed' | 'no_ticket' | 'unsupported' | 'closed' | 'duplicate';

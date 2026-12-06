@@ -48,7 +48,7 @@ export const SETTINGS_SECTIONS = [
     {
         id: "discord",
         label: "Discord",
-        description: "Le bot qui relie Solar au serveur Discord de l'association.",
+        description: "Le bot qui relie Solar au serveur Discord de l'association, et son message quand les écoutes sont suspendues.",
         permission: "settings.manage",
     },
 ] as const;

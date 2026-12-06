@@ -6,10 +6,14 @@ import {prisma} from '../prisma.js';
  * is overwhelmed). Écoutes already open can always be continued.
  */
 
-export type PermanenceWindow = {id?: string; start: Date; end: Date};
+export type PermanenceWindow = {id?: string; start: Date; end: Date; plannedEnd?: Date | null};
+/**
+ * `paused`: the running permanence takes no new écoute for now. `closedEarly`: its managers closed
+ * the last one before its planned end, which has not come yet.
+ */
 export type PermanenceStatus =
     | {open: true; closesAt: string}
-    | {open: false; nextOpening: {start: string; end: string} | null; paused?: true};
+    | {open: false; nextOpening: {start: string; end: string} | null; paused?: true; closedEarly?: true};
 
 /** Settings key: the id of the permanence whose reception is paused. Another permanence is not. */
 export const RECEPTION_PAUSED_KEY = 'reception_paused';
@@ -30,7 +34,9 @@ export function computePermanenceStatus(events: PermanenceWindow[], now: Date, p
     const next = events
         .filter(e => e.start.getTime() > t)
         .sort((a, b) => a.start.getTime() - b.start.getTime())[0];
-    return {open: false, nextOpening: next ? {start: next.start.toISOString(), end: next.end.toISOString()} : null};
+    const nextOpening = next ? {start: next.start.toISOString(), end: next.end.toISOString()} : null;
+    const closedEarly = events.some(e => e.plannedEnd && e.end.getTime() <= t && e.plannedEnd.getTime() > t);
+    return closedEarly ? {open: false, nextOpening, closedEarly: true} : {open: false, nextOpening};
 }
 
 export async function pausedPermanenceId(): Promise<string | null> {
@@ -41,10 +47,11 @@ export async function pausedPermanenceId(): Promise<string | null> {
 export async function getPermanenceStatus(now = new Date()): Promise<PermanenceStatus> {
     const [events, paused] = await Promise.all([
         prisma.event.findMany({
-            where: {end: {gt: now}, cancelledAt: null},
+            // Closed early: until its planned end, said so on Discord
+            where: {OR: [{end: {gt: now}}, {plannedEnd: {gt: now}}], cancelledAt: null},
             orderBy: {start: 'asc'},
             take: 20,
-            select: {id: true, start: true, end: true},
+            select: {id: true, start: true, end: true, plannedEnd: true},
         }),
         pausedPermanenceId(),
     ]);

@@ -20,6 +20,7 @@ function build(overrides: Partial<BotBridgeDeps> = {}, as: string | null = 'bot_
         authenticate: async () => as,
         getPermissions: async () => perms,
         permanence: async () => ({open: true, closesAt: '2026-11-27T22:00:00.000Z'}),
+        receptionNotice: async () => 'Écoutes suspendues',
         discordSettings: async () => ({
             openingChannelId: '885276175696547890', openingMessageId: null, announceChannelId: null,
             helpChannelId: null,
@@ -109,6 +110,10 @@ test('opening: one écoute per person, only during a permanence', async () => {
     assert.equal(closed.statusCode, 403);
     assert.deepEqual(closed.json(), {error: 'permanence_closed', nextOpening: {start: 's', end: 'e'}});
 
+    // Paused, or closed before its planned end: the bot shows the information message set in Solar
+    const paused = await open({permanence: async () => ({open: false, nextOpening: null, paused: true})});
+    assert.deepEqual(paused.json(), {error: 'permanence_closed', nextOpening: null, notice: 'Écoutes suspendues'});
+
     const {app, calls} = build();
     const created = await app.inject({method: 'POST', url: '/v1/bot/tickets', payload: {discordUserId: USER}});
     assert.equal(created.statusCode, 201);
@@ -185,4 +190,14 @@ test('closing by the user: only an open écoute', async () => {
     const withdrawn = await app.inject({method: 'POST', url: '/v1/bot/tickets/chan42/close', payload: {withdraw: true}});
     assert.deepEqual(withdrawn.json(), {success: true, withdrawn: true});
     assert.deepEqual(calls, ['close', 'withdraw', 'notify:updateRequest']);
+});
+
+test('permanence for the bot: the information message only while paused or closed early', async () => {
+    const status = async (permanence: BotBridgeDeps['permanence']) => (await build({permanence}).app.inject('/v1/bot/permanence')).json();
+    assert.deepEqual(await status(async () => ({open: true, closesAt: 'c'})), {open: true, closesAt: 'c'});
+    assert.deepEqual(await status(async () => ({open: false, nextOpening: null})), {open: false, nextOpening: null});
+    assert.deepEqual(await status(async () => ({open: false, nextOpening: null, paused: true})),
+        {open: false, nextOpening: null, paused: true, notice: 'Écoutes suspendues'});
+    assert.deepEqual(await status(async () => ({open: false, nextOpening: {start: 's', end: 'e'}, closedEarly: true})),
+        {open: false, nextOpening: {start: 's', end: 'e'}, closedEarly: true, notice: 'Écoutes suspendues'});
 });

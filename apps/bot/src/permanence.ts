@@ -8,19 +8,24 @@ import type {NextOpening} from './texts.js';
  * permanences in Solar. Checked every minute, and right at the expected opening or closing time.
  */
 
-export type PermanenceView = {open: boolean; next: NextOpening; closesAt: string | null};
+/**
+ * `notice`: the information message set in Solar, while the permanence takes no new écoute
+ * although planned to (`paused`, or closed before its planned end).
+ */
+export type PermanenceView = {open: boolean; next: NextOpening; closesAt: string | null; paused: boolean; notice: string | null};
 
 export const POLL_MS = 60_000;
 
 export function viewOf(status: PermanenceStatus): PermanenceView {
-    return status.open
-        ? {open: true, next: null, closesAt: status.closesAt}
-        : {open: false, next: status.nextOpening, closesAt: null};
+    if (status.open) return {open: true, next: null, closesAt: status.closesAt, paused: false, notice: null};
+    const notice = status.paused || status.closedEarly ? status.notice || null : null;
+    return {open: false, next: status.nextOpening, closesAt: null, paused: !!status.paused, notice};
 }
 
 /** Whether what Discord shows has to change. */
 export function changed(previous: PermanenceView | null, next: PermanenceView): boolean {
-    return !previous || previous.open !== next.open || (previous.next?.start ?? null) !== (next.next?.start ?? null);
+    return !previous || previous.open !== next.open || (previous.next?.start ?? null) !== (next.next?.start ?? null)
+        || previous.paused !== next.paused || previous.notice !== next.notice;
 }
 
 /** Next check: at the next expected change if it comes before the regular poll. */

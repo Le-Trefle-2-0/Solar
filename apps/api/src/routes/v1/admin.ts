@@ -13,6 +13,7 @@ import {DISCORD_BOT_SETTING_KEY} from '../../lib/discordBotSettings.js';
 import {withOtherCategory} from '../../lib/ticketCategories.js';
 import {parseQuickReplies, QUICK_REPLIES_KEY} from '../../lib/quickReplies.js';
 import {forgetWidgetSwitch, WIDGET_ENABLED_KEY} from '../../lib/widgetSwitch.js';
+import {isValidReceptionNotice, RECEPTION_NOTICE_KEY} from '../../lib/receptionNotice.js';
 
 /** Authenticated user holding `permission` (admin.sudo and the owner hold every permission). */
 async function requirePermission(req: any, reply: any, permission: string) {
@@ -81,6 +82,7 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         if (key === OWNER_SETTING_KEY) return reply.status(403).send('forbidden: reserved setting');
         // Checked and applied by its own route (PUT /v1/bot/discord-settings)
         if (key === DISCORD_BOT_SETTING_KEY) return reply.status(400).send('use /v1/bot/discord-settings');
+        if (key === RECEPTION_NOTICE_KEY && !isValidReceptionNotice(value)) return reply.status(400).send('notice too long');
 
         try {
             // @ts-ignore
@@ -95,6 +97,8 @@ export async function registerAdminRoutes(app: FastifyInstance) {
                 // Switched off: visitors' realtime connections close too, not only the API routes
                 if (value === 'false') await broadcast(null, 'widgetDisabled', {}, {audience: 'guests'});
             }
+            // Shown on Discord right away if reception is paused or closed early
+            if (key === RECEPTION_NOTICE_KEY) await broadcast(null, 'permanenceUpdate', {updatedAt: Date.now()}, {audience: 'bots'});
             return reply.send({setting});
         } catch (e) {
             console.error("[Settings] Failed to upsert setting in API:", e);

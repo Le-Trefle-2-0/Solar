@@ -3,8 +3,8 @@
 import {useCallback, useEffect, useState} from "react";
 import Link from "next/link";
 import {
-    AlertTriangle, Archive, ChevronDown, Clock, Ear, Hourglass, Megaphone, MessageSquareText, NotebookPen, PhoneCall,
-    ShieldCheck, UserCheck, UserRoundPlus,
+    AlertTriangle, Archive, ChevronDown, Clock, Ear, Hourglass, Megaphone, MessageSquareText, NotebookPen, PauseCircle,
+    PhoneCall, PlayCircle, Power, ShieldCheck, UserCheck, UserRoundPlus,
 } from "lucide-react";
 import {toast} from "sonner";
 import {Badge} from "@/components/ui/badge";
@@ -62,6 +62,16 @@ type BoardTicket = {
 };
 
 type Today = { volume: number; totalDuration: number };
+
+/** GET /v1/permanence/reception: whether the running permanence takes new écoutes, and who may change it */
+type Reception = {
+    permanence: { id: string } | null;
+    paused: boolean;
+    canPause: boolean;
+    canResume: boolean;
+    /** Absent from an older server */
+    canClose?: boolean;
+};
 
 const TICK_MS = 15_000;
 /** A person waiting this long for a volunteer is shown in red. */
@@ -378,10 +388,13 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     const [today, setToday] = useState<Today | null>(null);
     const [now, setNow] = useState(() => Date.now());
     const [calling, setCalling] = useState(false);
+    const [reception, setReception] = useState<Reception | null>(null);
+    const [switching, setSwitching] = useState(false);
     const [confirm, confirmDialog] = useConfirm();
 
     const load = useCallback(() => Promise.all([
         apiFetch("/v1/permanence/presence").then(setPresence, () => undefined),
+        apiFetch("/v1/permanence/reception").then(setReception, () => undefined),
         // The active managers only: anyone else gets nothing (#333)
         apiFetch("/v1/permanence/board").then(res => setTickets(res?.tickets ?? []), () => setTickets([])),
     ]), []);
@@ -405,6 +418,8 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
         socket?.on("updateRequest", onChange);
         socket?.on("permissionsUpdate", onChange);
         socket?.on("ticketVoice", onChange);
+        // Paused, resumed or closed by another manager (or from the phone)
+        socket?.on("receptionUpdate", onChange);
         socket?.on("message", onMessage);
         return () => {
             clearTimeout(first);
@@ -415,6 +430,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
             socket?.off("updateRequest", onChange);
             socket?.off("permissionsUpdate", onChange);
             socket?.off("ticketVoice", onChange);
+            socket?.off("receptionUpdate", onChange);
             socket?.off("message", onMessage);
         };
     }, [socket, load]);
@@ -511,6 +527,45 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     // Reinforcement is the first action when people wait and nobody is free
     const shortHanded = waiting.length > 0 && available.length === 0;
 
+    // Reception of new écoutes: paused while the team is overwhelmed, the permanence going on
+    const paused = !!reception?.paused;
+    const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+    const setPaused = async (pause: boolean) => {
+        if (pause && !await confirm({
+            title: "Suspendre les nouvelles écoutes ?",
+            description: `Personne ne pourra plus ouvrir d'écoute, ni depuis le site ni avec le bouton « Ouvrir une écoute » de Discord, qui laisse place au message d'information pour les guides et les modérateurs. La permanence continue : ${started.length ? plural(started.length, "écoute en cours continue", "écoutes en cours continuent") : "les écoutes en cours continuent"}${waiting.length ? `, ${plural(waiting.length, "écoute en attente reste", "écoutes en attente restent")} à attribuer` : ""}. Vous pourrez reprendre à tout moment.`,
+            action: "Suspendre",
+        })) return;
+        setSwitching(true);
+        try {
+            setReception(await apiFetch("/v1/permanence/reception", {method: "POST", body: JSON.stringify({paused: pause})}));
+            toast.success(pause ? "Nouvelles écoutes suspendues" : "Les écoutes sont de nouveau ouvertes");
+        } catch (e) {
+            toast.error((e as Error).message === "no_permanence" ? "La permanence n'est plus en cours." : "Le changement n'a pas pu être enregistré.");
+        } finally {
+            setSwitching(false);
+        }
+    };
+    const closePermanence = async () => {
+        const ok = await confirm({
+            title: "Fermer la permanence maintenant ?",
+            description: `Elle devait se terminer à ${time(permanence.end)}. Elle se termine maintenant : plus aucune nouvelle écoute, sur le site comme sur Discord, jusqu'à la prochaine permanence. ${started.length ? `${plural(started.length, "écoute en cours continue", "écoutes en cours continuent")} jusqu'à leur fin` : "Les écoutes en cours continuent"}${waiting.length ? ` ; ${plural(waiting.length, "écoute en attente reste", "écoutes en attente restent")} à attribuer, comme après chaque permanence` : ""}. Sur Discord, le message d'information est affiché jusqu'à ${time(permanence.end)}. Cela ne peut pas être annulé.`,
+            action: "Fermer la permanence",
+            destructive: true,
+        });
+        if (!ok) return;
+        setSwitching(true);
+        try {
+            await apiFetch("/v1/permanence/close", {method: "POST", body: JSON.stringify({eventId: permanence.id})});
+            toast.success("La permanence est fermée");
+            void load();
+        } catch (e) {
+            toast.error((e as Error).message === "no_permanence" ? "La permanence n'est plus en cours." : "La permanence n'a pas pu être fermée.");
+        } finally {
+            setSwitching(false);
+        }
+    };
+
     return (
         <div className="space-y-6">
             {confirmDialog}
@@ -530,8 +585,35 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                             <Megaphone aria-hidden/>
                             {calling ? "Envoi…" : calls?.count ? `Renfort (${calls.count})` : "Appeler du renfort"}
                         </Button>
+                        {paused
+                            ? reception?.canResume && (
+                                <Button size="sm" onClick={() => void setPaused(false)} disabled={switching}>
+                                    <PlayCircle aria-hidden/> Reprendre les écoutes
+                                </Button>
+                            )
+                            : reception?.canPause && (
+                                <Button size="sm" variant="outline" onClick={() => void setPaused(true)} disabled={switching}
+                                        title="Plus aucune nouvelle écoute pour le moment, la permanence continue">
+                                    <PauseCircle aria-hidden/> Suspendre les écoutes
+                                </Button>
+                            )}
+                        {reception?.canClose && (
+                            <Button size="sm" variant="outline" onClick={() => void closePermanence()} disabled={switching}
+                                    className="text-red-700 hover:text-red-700 dark:text-red-400" title={`Terminer la permanence avant ${time(permanence.end)}`}>
+                                <Power aria-hidden/> Fermer la permanence
+                            </Button>
+                        )}
                     </div>
                 </div>
+                {paused && (
+                    <p role="status" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                        <PauseCircle className="mt-0.5 size-4 shrink-0" aria-hidden/>
+                        <span>
+                            <span className="font-medium">Nouvelles écoutes suspendues.</span> Le site et Discord n&apos;en ouvrent plus ;
+                            Discord affiche le message d&apos;information à la place du bouton. Les écoutes en cours continuent.
+                        </span>
+                    </p>
+                )}
                 <div className="flex flex-wrap gap-2">
                     <Stat value={String(waiting.length)} label="en attente" tone={waiting.length ? (longest >= LONG_WAIT_MS ? "alert" : "warn") : undefined}/>
                     {waiting.length > 0 && <Stat value={span(longest)} label="attente la plus longue" tone={longest >= LONG_WAIT_MS ? "alert" : undefined}/>}
