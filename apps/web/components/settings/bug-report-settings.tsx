@@ -8,9 +8,14 @@ import {Button} from "@/components/ui/button";
 import {Label} from "@/components/ui/label";
 import {Textarea} from "@/components/ui/textarea";
 import {Checkbox} from "@/components/ui/checkbox";
+import {RadioGroup, RadioGroupItem} from "@/components/ui/radio-group";
 import {sendBugReport} from "@/app/actions/bug-reports";
 import {clientLogs, lastPageBefore, MAX_SENT_CHARS} from "@/lib/client-log";
-import {DESCRIPTION_MAX, DESCRIPTION_MIN, MAX_SCREENSHOTS, SCREENSHOT_MAX_BYTES, SCREENSHOT_TYPES} from "@/lib/bug-reports";
+import {
+    BUG_KINDS, BUG_URGENCIES, type BugKind, type BugUrgency, DESCRIPTION_MAX, DESCRIPTION_MIN, KIND_OPTIONS,
+    MAX_SCREENSHOTS, SCREENSHOT_MAX_BYTES, SCREENSHOT_TYPES, URGENCY_OPTIONS,
+} from "@/lib/bug-reports";
+import {cn} from "@/lib/utils";
 import {desktopVersion} from "@/lib/desktop";
 
 type Shot = {key: string; preview: string; name: string; id: string | null; error?: string};
@@ -25,13 +30,52 @@ async function upload(file: File): Promise<string> {
     return id;
 }
 
+/** One required question: a choice per line, with a short help under each */
+function Choices<T extends string>({legend, hint, values, options, value, onChange, invalid}: {
+    legend: string;
+    hint?: string;
+    values: readonly T[];
+    options: Record<T, {label: string; hint: string}>;
+    value: T | null;
+    onChange: (value: T) => void;
+    invalid: boolean;
+}) {
+    const id = useId();
+    return (
+        <fieldset className="space-y-2" aria-describedby={hint ? `${id}-hint` : undefined}>
+            <legend className="text-sm font-medium leading-none">{legend}</legend>
+            {hint && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
+            <RadioGroup value={value ?? ""} onValueChange={v => onChange(v as T)} aria-invalid={invalid || undefined}
+                        aria-required className="gap-2">
+                {values.map(v => (
+                    <Label key={v} htmlFor={`${id}-${v}`}
+                           className={cn("flex cursor-pointer items-start gap-3 rounded-md border p-3 font-normal leading-normal transition-colors hover:bg-muted/50",
+                               value === v && "border-primary bg-primary/5",
+                               invalid && "border-destructive/60")}>
+                        <RadioGroupItem id={`${id}-${v}`} value={v} className="mt-0.5" aria-describedby={`${id}-${v}-hint`}
+                                        aria-invalid={invalid || undefined}/>
+                        <span className="space-y-1">
+                            <span className="block text-sm font-medium">{options[v].label}</span>
+                            <span id={`${id}-${v}-hint`} className="block text-xs text-muted-foreground">{options[v].hint}</span>
+                        </span>
+                    </Label>
+                ))}
+            </RadioGroup>
+        </fieldset>
+    );
+}
+
 /**
- * Paramètres › Signaler un problème: a description, screenshots (chosen, dropped or pasted) and,
+ * Paramètres › Signaler un problème: its type and urgency (required), a description, screenshots (chosen, dropped or pasted) and,
  * if the member agrees, the app's last log lines in this browser. Read in Administration ›
  * Système › Problèmes signalés.
  */
 export function BugReportSettings() {
     const {resolvedTheme} = useTheme();
+    const [kind, setKind] = useState<BugKind | null>(null);
+    const [urgency, setUrgency] = useState<BugUrgency | null>(null);
+    const [missing, setMissing] = useState(false);
+    const [sentUrgent, setSentUrgent] = useState(false);
     const [description, setDescription] = useState("");
     const [shots, setShots] = useState<Shot[]>([]);
     const [withLogs, setWithLogs] = useState(true);
@@ -97,8 +141,13 @@ export function BugReportSettings() {
     const submit = async (event: React.FormEvent) => {
         event.preventDefault();
         setError(null);
+        if (!kind || !urgency) {
+            setMissing(true);
+            setError(!kind ? "Choisissez le type de signalement." : "Choisissez le degré d'urgence.");
+            return;
+        }
         if (length < DESCRIPTION_MIN) {
-            setError(`Décrivez le problème en quelques mots (au moins ${DESCRIPTION_MIN} caractères).`);
+            setError(`Décrivez-le en quelques mots (au moins ${DESCRIPTION_MIN} caractères).`);
             return;
         }
         setSending(true);
@@ -115,6 +164,8 @@ export function BugReportSettings() {
         const desktop = await desktopVersion().catch(() => null);
         if (desktop) context.desktopVersion = desktop;
         const result = await sendBugReport({
+            kind,
+            urgency,
             description,
             screenshots: shots.flatMap(s => s.id ? [s.id] : []),
             page: lastPageBefore("/app/settings"),
@@ -126,6 +177,10 @@ export function BugReportSettings() {
             setError(result.error);
             return;
         }
+        setSentUrgent(urgency === "HIGH");
+        setKind(null);
+        setUrgency(null);
+        setMissing(false);
         setDescription("");
         setShots([]);
         setSent(true);
@@ -139,9 +194,10 @@ export function BugReportSettings() {
                         <CheckCircle2 className="size-5 text-primary" aria-hidden/>
                         Merci, votre signalement est envoyé.
                     </p>
-                    <p className="text-sm text-muted-foreground">
-                        L&apos;équipe technique le lira. Si c&apos;est urgent (une écoute bloquée, par exemple), prévenez
-                        aussi un·e référent·e en message privé.
+                    <p className={cn("text-sm", sentUrgent ? "font-medium" : "text-muted-foreground")}>
+                        {sentUrgent
+                            ? "Vous l'avez marqué comme urgent : prévenez aussi un·e référent·e en message privé, pour que les écoutes en cours soient prises en charge sans attendre."
+                            : "L'équipe technique le lira. Si c'est urgent (une écoute bloquée, par exemple), prévenez aussi un·e référent·e en message privé."}
                     </p>
                     <Button variant="outline" onClick={() => setSent(false)}>Signaler un autre problème</Button>
                 </CardContent>
@@ -156,17 +212,28 @@ export function BugReportSettings() {
             <CardHeader>
                 <CardTitle>Signaler un problème</CardTitle>
                 <CardDescription>
-                    Quelque chose ne marche pas, ou pas comme prévu ? Dites-le à l&apos;équipe technique. Ne mettez
+                    Quelque chose ne marche pas, ou pas comme prévu ? Une idée pour améliorer Solar ? Dites-le à
+                    l&apos;équipe technique. La page, la version de l&apos;application et le navigateur sont joints
+                    automatiquement. Ne mettez
                     rien d&apos;une écoute ici : ni nom, ni contenu d&apos;un échange.
                 </CardDescription>
             </CardHeader>
             <CardContent>
                 <form onSubmit={submit} className="space-y-6" noValidate>
+                    <Choices legend="De quoi s'agit-il ?" values={BUG_KINDS} options={KIND_OPTIONS}
+                             value={kind} onChange={setKind} invalid={missing && !kind}/>
+
+                    <Choices legend="Est-ce urgent ?" hint="Cela aide l'équipe technique à savoir quoi traiter en premier."
+                             values={BUG_URGENCIES} options={URGENCY_OPTIONS}
+                             value={urgency} onChange={setUrgency} invalid={missing && !urgency}/>
+
                     <div className="space-y-2">
-                        <Label htmlFor={ids.description}>Que s&apos;est-il passé ?</Label>
+                        <Label htmlFor={ids.description}>{kind === "IMPROVEMENT" ? "Quelle est votre idée ?" : "Que s'est-il passé ?"}</Label>
                         <Textarea id={ids.description} value={description} rows={6} maxLength={DESCRIPTION_MAX}
                                   onChange={e => setDescription(e.target.value)}
-                                  placeholder="Ce que vous faisiez, ce qui s'est passé, ce que vous attendiez. Par exemple : « En cliquant sur M'inscrire dans le planning, rien ne se passe. »"
+                                  placeholder={kind === "IMPROVEMENT"
+                                      ? "Ce que vous aimeriez pouvoir faire, et pourquoi. Par exemple : « Pouvoir filtrer le planning pour ne voir que mes permanences. »"
+                                      : "Ce que vous faisiez, ce qui s'est passé, ce que vous attendiez. Par exemple : « En cliquant sur M'inscrire dans le planning, rien ne se passe. »"}
                                   aria-describedby={`${ids.description}-hint`}/>
                         <p id={`${ids.description}-hint`} className="text-xs text-muted-foreground">
                             {length < DESCRIPTION_MIN ? `Au moins ${DESCRIPTION_MIN} caractères.` : `${length} / ${DESCRIPTION_MAX}`}

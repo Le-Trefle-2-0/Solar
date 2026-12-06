@@ -7,7 +7,7 @@ import {constructMetadata} from "@/lib/metadata";
 import {Page} from "@/components/ui";
 import {CONTEXT_LABELS} from "@/lib/bug-reports";
 import type {ClientLogEntry} from "@/lib/client-log";
-import {BugReportLogs, BugReportStatus} from "@/components/admin/bugs/bug-report-detail";
+import {BugReportLogs, BugReportTriage} from "@/components/admin/bugs/bug-report-detail";
 
 export const metadata = constructMetadata({title: "Problème signalé", noIndex: true});
 
@@ -50,8 +50,13 @@ export default async function BugReportPage({params}: {params: Promise<{id: stri
         <Page title="Problème signalé" back={{href: "/app/admin/bugs", label: "Problèmes signalés"}}
               description={`Le ${when(report.createdAt)}, par ${reporter ? `${reporter.username || reporter.name} (${reporter.email})` : "un compte supprimé depuis"}.`}>
             <div className="max-w-4xl space-y-8 p-6 pl-14 pt-2 md:pl-6">
-                <BugReportStatus id={report.id} resolved={!!report.resolvedAt}
-                                 resolvedLabel={report.resolvedAt ? `Traité le ${when(report.resolvedAt)}${resolver ? ` par ${resolver.username || resolver.name}` : ""}.` : null}/>
+                <BugReportTriage id={report.id} status={report.status} kind={report.kind} urgency={report.urgency}
+                                 resolvedLabel={report.status === "RESOLVED" && report.resolvedAt ? `Résolu le ${when(report.resolvedAt)}${resolver ? ` par ${resolver.username || resolver.name}` : ""}.` : null}/>
+                {(!report.kind || !report.urgency) && (
+                    <p className="text-sm text-muted-foreground">
+                        Envoyé avant que le formulaire ne demande le type et l&apos;urgence : précisez-les ci-dessus pour le classer.
+                    </p>
+                )}
 
                 <section aria-labelledby="bug-description" className="space-y-2">
                     <h2 id="bug-description" className="text-sm font-semibold">Description</h2>

@@ -18,7 +18,136 @@ export const DAILY_LIMIT = 10;
 const CONTEXT_MAX_KEYS = 20;
 const CONTEXT_MAX_VALUE = 300;
 
+/** What a report is about: chosen by the member, required since the question exists */
+export const BUG_KINDS = ["BLOCKING", "ANNOYING", "IMPROVEMENT"] as const;
+export type BugKind = typeof BUG_KINDS[number];
+/** How soon it matters, as the member sees it */
+export const BUG_URGENCIES = ["HIGH", "MEDIUM", "LOW"] as const;
+export type BugUrgency = typeof BUG_URGENCIES[number];
+/** Where the developer is with it */
+export const BUG_STATUSES = ["NEW", "IN_PROGRESS", "PLANNED", "DEFERRED", "RESOLVED"] as const;
+export type BugStatus = typeof BUG_STATUSES[number];
+/** Still to deal with: shown first in the admin list */
+export const OPEN_STATUSES: readonly BugStatus[] = ["NEW", "IN_PROGRESS", "PLANNED"];
+
+/** The form's choices: words for volunteers, not for developers */
+export const KIND_OPTIONS: Record<BugKind, {label: string; short: string; hint: string}> = {
+    BLOCKING: {
+        label: "Bug bloquant",
+        short: "Bloquant",
+        hint: "Impossible d'utiliser une fonctionnalité : un bouton ne répond pas, une page ne s'ouvre pas, une action échoue à chaque fois.",
+    },
+    ANNOYING: {
+        label: "Bug gênant",
+        short: "Gênant",
+        hint: "Ça marche, mais mal : c'est lent, l'affichage est cassé, il faut s'y reprendre à plusieurs fois.",
+    },
+    IMPROVEMENT: {
+        label: "Proposition d'amélioration",
+        short: "Amélioration",
+        hint: "Rien n'est cassé, mais une idée rendrait Solar plus simple ou plus pratique.",
+    },
+};
+
+export const URGENCY_OPTIONS: Record<BugUrgency, {label: string; short: string; hint: string}> = {
+    HIGH: {
+        label: "Urgent — gêne les écoutes en cours",
+        short: "Urgent",
+        hint: "Des écoutes sont bloquées ou perturbées en ce moment. Prévenez aussi un·e référent·e.",
+    },
+    MEDIUM: {
+        label: "Important",
+        short: "Important",
+        hint: "Gêne le travail des bénévoles et mérite d'être corrigé vite, mais les écoutes peuvent continuer.",
+    },
+    LOW: {
+        label: "Peut attendre",
+        short: "Peut attendre",
+        hint: "Un détail ou un confort : à traiter quand il y aura le temps.",
+    },
+};
+
+export const STATUS_LABELS: Record<BugStatus, string> = {
+    NEW: "Nouveau",
+    IN_PROGRESS: "En cours",
+    PLANNED: "Planifié",
+    DEFERRED: "Refusé / plus tard",
+    RESOLVED: "Résolu",
+};
+
+const URGENCY_RANK: Record<BugUrgency, number> = {HIGH: 3, MEDIUM: 2, LOW: 1};
+const KIND_RANK: Record<BugKind, number> = {BLOCKING: 3, ANNOYING: 2, IMPROVEMENT: 1};
+
+/**
+ * The order of the admin list, higher first: the urgency, then the type. Urgent and blocking
+ * first (33), "peut attendre" and an improvement last (11). Without an answer (the reports
+ * sent before the question existed), the middle of each: 22, the column's default.
+ */
+export function bugPriority(kind: BugKind | null | undefined, urgency: BugUrgency | null | undefined): number {
+    return (urgency ? URGENCY_RANK[urgency] : 2) * 10 + (kind ? KIND_RANK[kind] : 2);
+}
+
+export const isBugKind = (v: unknown): v is BugKind => typeof v === "string" && (BUG_KINDS as readonly string[]).includes(v);
+export const isBugUrgency = (v: unknown): v is BugUrgency => typeof v === "string" && (BUG_URGENCIES as readonly string[]).includes(v);
+export const isBugStatus = (v: unknown): v is BugStatus => typeof v === "string" && (BUG_STATUSES as readonly string[]).includes(v);
+
+/** The admin list's filters, read from the address (anything unknown falls back to the default) */
+export interface BugReportFilters {
+    /** "open": new, in progress or planned */
+    status: BugStatus | "open" | "all";
+    /** "none": the reports sent without a type */
+    kind: BugKind | "none" | "all";
+    urgency: BugUrgency | "none" | "all";
+    sort: "priority" | "recent";
+}
+
+export function parseBugReportFilters(params: Record<string, string | string[] | undefined>): BugReportFilters {
+    const one = (key: string) => {
+        const v = params[key];
+        return Array.isArray(v) ? v[0] : v;
+    };
+    const status = one("status");
+    const kind = one("kind");
+    const urgency = one("urgency");
+    return {
+        status: isBugStatus(status) || status === "all" ? status : "open",
+        kind: isBugKind(kind) || kind === "none" ? kind : "all",
+        urgency: isBugUrgency(urgency) || urgency === "none" ? urgency : "all",
+        sort: one("sort") === "recent" ? "recent" : "priority",
+    };
+}
+
+/** The Prisma filter of the admin list */
+export function bugReportWhere(f: BugReportFilters) {
+    return {
+        ...(f.status === "open" ? {status: {in: [...OPEN_STATUSES]}} : f.status === "all" ? {} : {status: f.status}),
+        ...(f.kind === "all" ? {} : {kind: f.kind === "none" ? null : f.kind}),
+        ...(f.urgency === "all" ? {} : {urgency: f.urgency === "none" ? null : f.urgency}),
+    };
+}
+
+/** The Prisma order of the admin list: by priority (then newest first), or newest first */
+export function bugReportOrder(f: BugReportFilters) {
+    return f.sort === "recent"
+        ? [{createdAt: "desc" as const}]
+        : [{priority: "desc" as const}, {createdAt: "desc" as const}];
+}
+
+/** The admin list's address for these filters, the defaults left out */
+export function bugReportsHref(f: BugReportFilters, page = 1): string {
+    const q = new URLSearchParams();
+    if (f.status !== "open") q.set("status", f.status);
+    if (f.kind !== "all") q.set("kind", f.kind);
+    if (f.urgency !== "all") q.set("urgency", f.urgency);
+    if (f.sort !== "priority") q.set("sort", f.sort);
+    if (page > 1) q.set("page", String(page));
+    const s = q.toString();
+    return `/app/admin/bugs${s ? `?${s}` : ""}`;
+}
+
 export interface BugReportInput {
+    kind: BugKind;
+    urgency: BugUrgency;
     description: string;
     screenshots: string[];
     page?: string | null;
@@ -27,6 +156,8 @@ export interface BugReportInput {
 }
 
 export interface CleanBugReport {
+    kind: BugKind;
+    urgency: BugUrgency;
     description: string;
     screenshots: string[];
     page: string | null;
@@ -36,8 +167,12 @@ export interface CleanBugReport {
 
 /** The report as it will be stored, or what is wrong with it (in French, for the form) */
 export function cleanBugReport(input: BugReportInput): {ok: true; report: CleanBugReport} | {ok: false; error: string} {
-    const description = typeof input?.description === "string" ? input.description.trim() : "";
-    if (description.length < DESCRIPTION_MIN) return {ok: false, error: `Décrivez le problème en quelques mots (au moins ${DESCRIPTION_MIN} caractères).`};
+    if (!isBugKind(input?.kind)) return {ok: false, error: "Choisissez le type de signalement : bug bloquant, bug gênant ou proposition d'amélioration."};
+    if (!isBugUrgency(input.urgency)) return {ok: false, error: "Choisissez le degré d'urgence."};
+    const {kind, urgency} = input;
+
+    const description = typeof input.description === "string" ? input.description.trim() : "";
+    if (description.length < DESCRIPTION_MIN) return {ok: false, error: `Décrivez-le en quelques mots (au moins ${DESCRIPTION_MIN} caractères).`};
     if (description.length > DESCRIPTION_MAX) return {ok: false, error: `La description est trop longue (${DESCRIPTION_MAX} caractères au plus).`};
 
     const screenshots = Array.isArray(input.screenshots) ? input.screenshots : [];
@@ -70,7 +205,7 @@ export function cleanBugReport(input: BugReportInput): {ok: true; report: CleanB
         logs = logs.slice(from);
     }
 
-    return {ok: true, report: {description, screenshots, page, context, logs}};
+    return {ok: true, report: {kind, urgency, description, screenshots, page, context, logs}};
 }
 
 /** Labels of the context's keys, in the order shown */
