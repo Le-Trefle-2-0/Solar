@@ -8,7 +8,7 @@ import {Button} from "@/components/ui/button";
 import {Switch} from "@/components/ui/switch";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 import {apiFetch} from "@/lib/api";
-import {desktopVersion, isAutostartEnabled, isDesktop, PREFERENCES_CHANGED_EVENT, sendTestNotification, setAutostart, windowActiveCheck} from "@/lib/desktop";
+import {closeQuits, desktopVersion, isAutostartEnabled, isDesktop, PREFERENCES_CHANGED_EVENT, sendTestNotification, setAutostart, setCloseQuits, windowActiveCheck} from "@/lib/desktop";
 import {DEFAULT_PREFERENCES, LEAD_OPTIONS, type NotificationPreferences} from "@/lib/notification-rules";
 import {ReinforcementSettings} from "@/components/settings/reinforcement-settings";
 
@@ -38,6 +38,8 @@ export function NotificationSettings() {
     const desktop = useSyncExternalStore(noSubscription, isDesktop, () => false);
     const [version, setVersion] = useState<string | null>(null);
     const [autostart, setAutostartState] = useState<boolean | null>(null);
+    /** The close button: true quits, false keeps Solar in the tray; null with an older app */
+    const [quitOnClose, setQuitOnClose] = useState<boolean | null>(null);
 
     useEffect(() => {
         apiFetch('/v1/notifications/preferences')
@@ -52,6 +54,7 @@ export function NotificationSettings() {
         if (!desktop) return;
         void desktopVersion().then(setVersion);
         void isAutostartEnabled().then(setAutostartState);
+        void closeQuits().then(setQuitOnClose);
     }, [desktop]);
 
     const save = async (changes: Partial<NotificationPreferences>) => {
@@ -90,6 +93,16 @@ export function NotificationSettings() {
         if (!await setAutostart(enabled)) {
             setAutostartState(!enabled);
             toast.error("Impossible de modifier le lancement au démarrage");
+        }
+    };
+
+    const changeClose = async (quits: boolean) => {
+        setQuitOnClose(quits);
+        if (await setCloseQuits(quits)) {
+            toast.success(quits ? "La croix fermera complètement Solar" : "La croix gardera Solar en arrière-plan");
+        } else {
+            setQuitOnClose(!quits);
+            toast.error("Impossible de modifier ce réglage");
         }
     };
 
@@ -171,6 +184,22 @@ export function NotificationSettings() {
                             <Switch id={`${ids}-autostart`} aria-describedby={`${ids}-autostart-description`}
                                     disabled={autostart === null} checked={!!autostart} onCheckedChange={toggleAutostart}/>
                         </SettingRow>
+                        {quitOnClose !== null && (
+                            <SettingRow id={`${ids}-close`} label="Bouton de fermeture (croix)"
+                                        description={quitOnClose
+                                            ? "La croix ferme complètement Solar : plus aucune notification jusqu'à ce que vous le rouvriez."
+                                            : "La croix réduit Solar en arrière-plan, dans la zone de notification : il continue de vous prévenir."}>
+                                <Select value={quitOnClose ? "quit" : "tray"} onValueChange={v => void changeClose(v === "quit")}>
+                                    <SelectTrigger id={`${ids}-close`} aria-describedby={`${ids}-close-description`} className="w-[220px]">
+                                        <SelectValue/>
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="tray">Garder en arrière-plan</SelectItem>
+                                        <SelectItem value="quit">Fermer complètement</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </SettingRow>
+                        )}
                         <SettingRow id={`${ids}-test`} label="Tester les notifications"
                                     description="Affiche tout de suite une notification sur cet ordinateur.">
                             <Button id={`${ids}-test`} variant="outline" aria-describedby={`${ids}-test-description`}
