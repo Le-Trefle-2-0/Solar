@@ -61,6 +61,7 @@ import {describeDevice} from "@/lib/devices";
 import {signOutEverywhere} from "@/lib/sign-out";
 import {cn} from "@/lib/utils";
 import {setFirstPasswordAction} from "@/app/actions/account-security";
+import {useTour} from "@/components/tour/tour-provider";
 
 /** The sections of the settings, in the order of the menu; `?section=` opens one directly. */
 const SECTIONS = [
@@ -149,6 +150,7 @@ export default function SettingsPage() {
     const [accountsLoaded, setAccountsLoaded] = useState(false);
     /** Pseudo and photo follow Discord: not changed here meanwhile */
     const [discordSynced, setDiscordSynced] = useState(false);
+    const tour = useTour();
 
     const fetchSessions = async () => {
         const {data, error} = await authClient.listSessions();
@@ -667,6 +669,20 @@ export default function SettingsPage() {
                             </CardContent>
                         </Card>
                         <DiscordProfileSync linked={accounts.some(a => a.providerId === "discord")} onEnabledChange={setDiscordSynced}/>
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Visite guidée</CardTitle>
+                                <CardDescription>
+                                    La visite de vos débuts : l'essentiel de Solar en quelques minutes, avec une écoute
+                                    de démonstration pour vous entraîner (rien n'est envoyé).
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <Button type="button" variant="outline" onClick={tour.start} disabled={tour.active}>
+                                    Refaire la visite guidée
+                                </Button>
+                            </CardContent>
+                        </Card>
                     </TabsContent>
 
                     <TabsContent value="account" className="min-w-0 space-y-6">

@@ -622,3 +622,9 @@ html[data-density="compact"] [data-slot="message-gutter"] [data-slot="avatar"] {
 @keyframes nav-out-right { to { transform: translateX(100%); opacity: 0; } }
 @keyframes nav-in-right { from { transform: translateX(100%); opacity: 0; } }
 @keyframes nav-in-left { from { transform: translateX(-100%); opacity: 0; } }
+
+/* The guided tour (components/tour): the element shown breathes, softly */
+@keyframes tour-glow {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--main) 55%, transparent); }
+    50% { box-shadow: 0 0 0 8px color-mix(in oklab, var(--main) 0%, transparent); }
+}

@@ -42,6 +42,8 @@ import {useSocket} from "@/context/Socket";
 import {VoiceDock} from "@/components/voice/voice-dock";
 import {isTicketCallLive, useVoiceStatus} from "@/hooks/use-voice-status";
 import {UserButton} from "@/components/user-button";
+import {useTour} from "@/components/tour/tour-provider";
+import {DEMO_PATH} from "@/lib/onboarding";
 import {DirectMessagesNav} from "@/components/direct-messages-nav";
 import {chatPermanenceChannelAction} from "@/app/actions/permanence-chat";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
@@ -349,6 +351,9 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
         [tickets, voiceRooms],
     );
 
+    // The guided tour's demonstration écoute, in the menu while the tour is on it
+    const {demoInMenu} = useTour();
+
     const inAdmin = (adminPages.length > 0 || settingsSections.length > 0) && isAdminPath(pathname);
     // The menu being left, kept on screen while it slides out (MENU_SLIDE_MS)
     const [menuShown, setMenuShown] = useState(inAdmin);
@@ -392,6 +397,12 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
                     <div key="main" inert={inAdmin} aria-hidden={inAdmin || undefined}
                          className={cn(MENU_LAYER, inAdmin ? `${LEAVING_LAYER} nav-out-left` : menuLeaving === "admin" && "nav-in-left")}>
                 <NavProjects projects={filteredBaseData}/>
+                {demoInMenu && (
+                    <>
+                        <SidebarSeparator/>
+                        <NavProjects projects={[{name: "Écoute de démo", url: DEMO_PATH, icon: Ear, iconClassName: "text-main", status: "démonstration", hasNotification: true}]}/>
+                    </>
+                )}
                 {tickets.length > 0 && (
                     <>
                         <SidebarSeparator/>

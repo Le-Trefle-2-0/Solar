@@ -12,9 +12,8 @@ import {DirectCallProvider} from "@/context/DirectCall";
 import {DocumentSubmissionDialog} from "@/components/users/document-submission-dialog";
 import {AccountOnHold} from "@/components/users/account-on-hold";
 import {TwoFactorRequired} from "@/components/users/two-factor-required";
-import {WelcomeTour} from "@/components/users/welcome-tour";
+import {TourProvider} from "@/components/tour/tour-provider";
 import {DesktopNotifications} from "@/components/desktop/desktop-notifications";
-import {tourSteps} from "@/lib/onboarding";
 import {addDays, differenceInDays, format} from "date-fns";
 import {fr} from "date-fns/locale";
 import prisma from "@/lib/prisma";
@@ -174,6 +173,8 @@ export default async function RootLayout({
                 {/* Calls in private conversations: ringing, and the incoming call's card */}
                 <DirectCallProvider userId={access.userId}>
                 <SidebarProvider>
+                    {/* The guided tour: at first sign-in, and again from the settings */}
+                    <TourProvider needsTwoFactor={access.needsTwoFactor} autoStart={showTour}>
                     <AppSidebar
                         className="border-r-main border-r"
                         pendingDocsCount={pendingDocsCount}
@@ -193,10 +194,6 @@ export default async function RootLayout({
                             {children}
                         </main>
                     </div>
-                    {showTour && (
-                        <WelcomeTour steps={tourSteps(access.needsTwoFactor)}
-                                     needsTwoFactor={access.needsTwoFactor}/>
-                    )}
                     {mustSign && <AgreementsGate pending={agreements} defaultName={user.name ?? ""}/>}
                     {showDocDialog && (
                         <DocumentSubmissionDialog
@@ -206,6 +203,7 @@ export default async function RootLayout({
                             isDismissible={isDismissible}
                         />
                     )}
+                    </TourProvider>
                 </SidebarProvider>
                 </DirectCallProvider>
             </VoiceProvider>
