@@ -26,7 +26,7 @@ export function Page({
     return (
         <div className={cn("flex flex-col w-full", containerClassName)}>
             {!hideHeader && (title || description) && (
-                <div className="flex flex-col gap-1 p-6 pl-14 pb-2">
+                <div className="flex flex-col gap-1 p-6 pl-14 pb-2 md:pl-6">
                     {back && (
                         <Link href={back.href}
                               className="mb-1 inline-flex w-fit items-center gap-1.5 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

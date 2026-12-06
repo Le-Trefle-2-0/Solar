@@ -52,7 +52,7 @@ export default async function BugReportsPage({searchParams}: {searchParams: Prom
     return (
         <Page title="Problèmes signalés"
               description="Ce que les membres ont signalé depuis leurs paramètres (Signaler un problème), avec leurs captures d'écran et les journaux de leur navigateur.">
-            <div className="space-y-4 p-6 pl-14 pt-2">
+            <div className="space-y-4 p-6 pl-14 pt-2 md:pl-6">
                 <nav aria-label="Filtrer les signalements" className="flex flex-wrap gap-2">
                     {FILTERS.map(f => (
                         <Link key={f.id} href={link(f.id)} aria-current={f.id === status ? "page" : undefined}

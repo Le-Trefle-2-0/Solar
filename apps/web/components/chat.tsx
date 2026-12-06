@@ -1392,19 +1392,19 @@ export function Chat(props: { channelID: string, statusID: number }) {
                             <PurgeChannelButton channelId={channelID}/>
                         </div>
                     ) : !isDirect && (
-                        <div className="absolute top-6 left-14 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
+                        <div className="absolute top-6 left-14 md:left-6 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
                             <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
                             <PermanencePresence/>
                             <PermanenceVoiceControls channelId={channelID}/>
                         </div>
                     )) : observation ? (
-                        <div className="absolute top-6 left-14 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
+                        <div className="absolute top-6 left-14 md:left-6 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
                             <ObservationBar request={observation} onEnded={reloadSpectate}/>
                             {timers}
                         </div>
                     ) :
                         // Wraps on narrow screens rather than running under the menu button
-                        <div className="absolute top-6 left-14 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
+                        <div className="absolute top-6 left-14 md:left-6 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
                             <AlertDialog open={assignOpen} onOpenChange={(open) => {
                                 setAssignOpen(open);
                                 // Who joined or finished an écoute since the page was opened

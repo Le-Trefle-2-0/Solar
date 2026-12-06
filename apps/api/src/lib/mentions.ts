@@ -16,11 +16,34 @@ export function mentionedIds(content: string): string[] {
 
 const DELETED_EMAIL_DOMAIN = '@compte-supprime.invalid';
 
+/** Characters of a message shown in an in-app notice */
+export const PREVIEW_MAX = 160;
+
+/**
+ * A message as a notice shows it: mentions as "@Name" (an unknown member as "@membre"), on one
+ * line, cut at PREVIEW_MAX characters.
+ */
+export function messagePreview(content: string, names: Map<string, string>): string {
+    const text = content
+        .replace(MENTION_RE, (_m, id: string) => `@${names.get(id) ?? 'membre'}`)
+        .replace(/\s+/g, ' ')
+        .trim();
+    return text.length > PREVIEW_MAX ? `${text.slice(0, PREVIEW_MAX - 1).trimEnd()}…` : text;
+}
+
+/** The display names of the members a message mentions */
+export async function mentionNames(content: string): Promise<Map<string, string>> {
+    const ids = mentionedIds(content).slice(0, MAX_MENTIONS);
+    if (!ids.length) return new Map();
+    const users = await prisma.user.findMany({where: {id: {in: ids}}, select: {id: true, name: true, displayUsername: true}});
+    return new Map(users.map(u => [u.id, (u.displayUsername || u.name || 'membre') as string]));
+}
+
 /**
  * Who a message may mention: in a direct conversation its other member; in the shared and
  * permanence channels any member. Écoutes are left out: their messages reach the visitor.
  */
-export async function recordMentions(message: {id: number; channelId: string; authorId: string; authorName: string; content: string}) {
+export async function recordMentions(message: {id: number; channelId: string; authorId: string; authorName: string; authorImage?: string | null; content: string}) {
     const ids = mentionedIds(message.content).filter(id => id !== message.authorId).slice(0, MAX_MENTIONS);
     if (!ids.length) return;
     if (await prisma.ticket.findUnique({where: {channelId: message.channelId}, select: {id: true}})) return;
@@ -40,7 +63,10 @@ export async function recordMentions(message: {id: number; channelId: string; au
         data: allowed.map(userId => ({messageId: message.id, channelId: message.channelId, userId})),
         skipDuplicates: true,
     });
+    // The in-app notice shows who, where and the message's start (the member may read that channel)
+    const preview = messagePreview(message.content, await mentionNames(message.content));
+    const from = {id: message.authorId, name: message.authorName, image: message.authorImage ?? null};
     for (const userId of allowed) {
-        await broadcast(null, 'mention', {channelId: message.channelId, from: {id: message.authorId, name: message.authorName}}, {userId});
+        await broadcast(null, 'mention', {channelId: message.channelId, messageId: message.id, from, preview}, {userId});
     }
 }

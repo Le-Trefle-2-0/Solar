@@ -6,6 +6,8 @@
  * notification centre), only which écoute and what happened.
  */
 
+import {channelPath} from './in-app-notices';
+
 export interface NotificationPreferences {
     ticketMessage: boolean;
     ticketAssigned: boolean;
@@ -136,7 +138,7 @@ export function mentionNotice(event: DirectMessageEvent, prefs: NotificationPref
         key: `mention:${channelId}`,
         title: 'Mention',
         body: `${event.from?.name || 'Un membre'} vous a mentionné·e.`,
-        path: channelId === '1' ? '/app/be' : channelId === 'benevoles' ? '/app/benevoles' : channelId.startsWith('dm-') ? `/app/messages/${encodeURIComponent(channelId)}` : '/app/chat',
+        path: channelPath(channelId),
     };
 }
 

@@ -20,6 +20,7 @@ import {APIError, getSessionFromCtx} from "better-auth/api";
 import {allowResetEmail} from "./security/resetEmailLimit";
 import {escapeHtml} from "./security/escape";
 import {TRUSTED_PROXIES} from "./security/clientAddress";
+import {isValidPseudo} from "./pseudo";
 
 /** A profile photo (data URL) of about 300 KB at most; the WebSocket service drops larger ones. */
 const MAX_AVATAR_LENGTH = 400_000;
@@ -43,7 +44,8 @@ const pluginList: any[] = [
     }),
     organization(),
     twoFactor(),
-    username(),
+    // The pseudo Solar shows (displayUsername) is free text, checked here too (lib/pseudo.ts)
+    username({displayUsernameValidator: isValidPseudo}),
     apiKey({
         rateLimit: {
             enabled: false
