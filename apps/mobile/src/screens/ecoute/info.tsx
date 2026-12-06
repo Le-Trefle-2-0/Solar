@@ -80,7 +80,6 @@ export function EcouteInfo({ channelId }: { channelId: string }) {
     <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={[styles.content, readable]}>
       <Section footer="À indiquer dans un signalement : il identifie la personne sans révéler qui elle est.">
         <Row title="Numéro d’anonymat" detail={info.anonymityNumber} />
-        <Row title="Origine" detail={info.source === 'web' ? 'Site' : 'Discord'} />
       </Section>
 
       <Section title="Vigilances" footer={info.vigilances.length ? 'Notées lors d’écoutes précédentes avec cette personne.' : undefined}>

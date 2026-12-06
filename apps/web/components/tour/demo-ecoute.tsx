@@ -184,7 +184,7 @@ export function DemoEcoute() {
                         <Button variant="ghost" size="icon" aria-label="Fermer les informations" onClick={() => setInfoOpen(false)}><X/></Button>
                     </div>
                     <dl className="grid gap-3 text-sm">
-                        <InfoRow label="Personne" value="Anonyme, venue par le site"/>
+                        <InfoRow label="Personne" value="Anonyme"/>
                         <InfoRow label="Attente avant prise en charge" value="2 min"/>
                         <InfoRow label="Ouverte à" value={time(openedAt)}/>
                         <InfoRow label="Suivie par" value="Vous"/>

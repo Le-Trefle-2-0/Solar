@@ -124,9 +124,8 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
             const res = await apiFetch("/v1/voice/tickets", {method: "POST", body: JSON.stringify({channelId})});
             setIsVoice(true);
             setLink(res.link ?? null);
-            toast.success(res.source === "discord"
-                ? "Écoute passée en vocal : le lien a été envoyé à la personne sur Discord."
-                : "Écoute passée en vocal : la personne peut rejoindre l'appel depuis le chat du site.");
+            // Where the person comes from is not the volunteer's business: the same words either way
+            toast.success("Écoute passée en vocal : la personne est invitée à rejoindre l'appel.");
         } catch (e: any) {
             toast.error(e?.message || "Impossible de passer en vocal");
         } finally {
@@ -269,8 +268,8 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
             )}
 
             {link && (
-                <Button variant="ghost" size="icon" onClick={copyLink} title="Copier le lien envoyé sur Discord"
-                        aria-label="Copier le lien d'appel envoyé sur Discord">
+                <Button variant="ghost" size="icon" onClick={copyLink} title="Copier le lien d'appel envoyé à la personne"
+                        aria-label="Copier le lien d'appel envoyé à la personne">
                     <Copy aria-hidden="true"/>
                 </Button>
             )}

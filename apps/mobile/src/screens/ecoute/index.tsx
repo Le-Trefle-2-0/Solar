@@ -78,9 +78,7 @@ export function Ecoute({ channelId, onClose }: { channelId: string; onClose?: ()
       ? void startCall()
       : Alert.alert(
         'Passer en appel vocal ?',
-        ticket?.source === 'discord'
-          ? 'La personne recevra un lien sur Discord pour vous rejoindre.'
-          : 'La personne verra un bouton pour vous rejoindre dans sa fenêtre de discussion.',
+        'La personne sera invitée à vous rejoindre.',
         [{ text: 'Annuler', style: 'cancel' }, { text: 'Appeler', onPress: () => void startCall() }],
       );
 
@@ -96,7 +94,7 @@ export function Ecoute({ channelId, onClose }: { channelId: string; onClose?: ()
       onOpen={() => router.push('/appel')}
       summary={personJoined
         ? 'La personne est en ligne'
-        : ticket?.source === 'discord' ? 'En attente de la personne (lien envoyé sur Discord)' : 'En attente de la personne (bouton dans sa fenêtre)'}
+        : 'En attente de la personne'}
     />
   ) : ticket?.voice && open ? (
     <View style={styles.status}>
@@ -184,7 +182,6 @@ export function Ecoute({ channelId, onClose }: { channelId: string; onClose?: ()
       {ticket && (
         <Text style={styles.headerSubtitle} numberOfLines={1}>
           {STATUS[ticket.statusName] ?? ticket.statusLabel ?? ticket.statusName}
-          {ticket.source === 'discord' ? ' · Discord' : ' · Site'}
         </Text>
       )}
     </View>

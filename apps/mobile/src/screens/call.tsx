@@ -135,7 +135,7 @@ export function CallScreen() {
           <Participant key={p.peerId} p={p} label={ticket ? 'La personne' : p.name} />
         ))}
         {ticket && others.length === 0 && (
-          <Text style={styles.hint}>La personne peut vous rejoindre depuis sa fenêtre de discussion, ou le lien reçu sur Discord.</Text>
+          <Text style={styles.hint}>La personne a été invitée à vous rejoindre.</Text>
         )}
       </ScrollView>
 
