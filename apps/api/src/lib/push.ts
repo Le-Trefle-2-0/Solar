@@ -355,6 +355,21 @@ export function spectateApprovedNotice(permanenceChannelId: string): PushNotice 
     };
 }
 
+/** The volunteer in a voice écoute asks for support: the managers on duty and the holders of tickets.voice_support */
+export function voiceSupportNotice(ticketId: number, channelId: string, name: string): PushNotice {
+    return {
+        title: 'Demande de soutien',
+        body: `${name} demande du soutien sur l'appel de l'écoute n°${reference(ticketId)}.`,
+        data: {kind: 'ticket', channelId},
+        key: `support:${channelId}`,
+    };
+}
+
+export function pushVoiceSupportRequested(userIds: string[], ticketId: number, channelId: string, name: string) {
+    if (!userIds.length) return;
+    background(() => pushTo(userIds, voiceSupportNotice(ticketId, channelId, name), 'ticketOpened', {throttle: false}));
+}
+
 /** A trainee asks to observe: the active managers, who approve. */
 export function pushSpectateRequested(name: string) {
     background(async () => pushTo(await managersOnDuty(), spectateRequestedNotice(name), 'ticketOpened'));

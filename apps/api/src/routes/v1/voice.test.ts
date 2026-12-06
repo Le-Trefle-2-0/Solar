@@ -8,7 +8,7 @@ import {issueVoiceToken} from '../../lib/voiceToken.js';
 const SECRET = 'voice-route-secret';
 const NOW = 1_800_000_000_000;
 
-type T = {id: number; channelId: string; statusName: string; voice: boolean; source: string; discordUserID: string; assignedUserId: string | null};
+type T = {id: number; channelId: string; statusName: string; voice: boolean; source: string; discordUserID: string; assignedUserId: string | null; voiceSupportAt?: Date | null};
 const tickets = (): Record<string, T> => ({
     web: {id: 1, channelId: 'web', statusName: 'started', voice: false, source: 'web', discordUserID: 'web:abc', assignedUserId: 'vol'},
     disc: {id: 2, channelId: 'disc', statusName: 'started', voice: false, source: 'discord', discordUserID: '123456789', assignedUserId: 'vol'},
@@ -48,6 +48,23 @@ async function setup(opts: {as?: string | null; perms?: string[]; write?: boolea
         findDirectParticipants: async (c) => (c === 'dm-ab' ? ['vol', 'other'] : []),
         // The active manager of the permanence (#334)
         isActiveManager: async (u, perms) => u === 'rbe' && (perms.includes('tickets.attribute') || perms.includes('admin.sudo')),
+        setSupport: async (id, at) => {
+            Object.values(db).find(t => t.id === id)!.voiceSupportAt = at;
+        },
+        endSupport: async (channelId) => {
+            sent.push({channelId, event: 'supportEnded', data: null});
+        },
+        supporterIds: async (except) => ['rbe', 'resp'].filter(id => id !== except),
+        canListenIn: async (u) => u === 'rbe' || u === 'resp',
+        supportRequests: async () => Object.values(db).filter(t => t.voiceSupportAt && t.voice && t.statusName === 'started')
+            .map(t => ({channelId: t.channelId, ticketId: t.id, volunteerName: 'Vol', at: t.voiceSupportAt!.toISOString()})),
+        userName: async () => 'Vol',
+        notifyUser: async (userId, event, data) => {
+            sent.push({channelId: `user:${userId}`, event, data});
+        },
+        pushSupport: (ids) => {
+            sent.push({channelId: 'push', event: 'push', data: ids});
+        },
     };
     const app = Fastify();
     await registerVoiceRoutes(app, deps);
@@ -115,6 +132,7 @@ function voiceDeps(over: Partial<InternalVoiceDeps> = {}): InternalVoiceDeps {
         isSessionActive: async (sid) => sid !== 'signed-out',
         isPermanenceChannel: async (c) => c === 'perm',
         findTicket: async (c) => tickets()[c] ?? null,
+        canListenIn: async (id) => id === 'rbe',
         secret: () => SECRET,
         now: () => NOW,
         ...over,
@@ -198,4 +216,60 @@ test('end voice: the volunteer handling the écoute ends the call, the widget is
     assert.equal(await end(s, 'live'), 200);
     assert.equal(s.db.live.voice, false);
     assert.deepEqual(s.sent.at(-1), {channelId: 'live', event: 'ticketVoice', data: {channelId: 'live', voice: false}});
+});
+
+// ---- support: listening in at the volunteer's request ----
+
+test('support: the volunteer in the call asks; the team following the écoute and those who may come are told, never the widget', async () => {
+    const s = await setup();
+    const ask = (payload: unknown) => s.app.inject({method: 'POST', url: '/v1/voice/tickets/support', payload});
+    assert.equal((await ask({channelId: 'live'})).statusCode, 400, 'requested: true or false');
+    assert.equal((await ask({channelId: 'web', requested: true})).statusCode, 409, 'not a call');
+    const res = await ask({channelId: 'live', requested: true});
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().alerted, 2);
+    assert.ok(s.db.live.voiceSupportAt instanceof Date);
+    const team = s.sent.find(e => e.event === 'ticketVoiceSupport')!;
+    assert.equal(team.audience, 'staff', "never the person's widget");
+    assert.deepEqual(s.sent.filter(e => e.event === 'voiceSupportRequest').map(e => [e.channelId, e.data.volunteerName, e.data.requested]),
+        [['user:rbe', 'Vol', true], ['user:resp', 'Vol', true]]);
+    assert.deepEqual(s.sent.find(e => e.event === 'push')!.data, ['rbe', 'resp']);
+
+    // Withdrawn: whoever listens in leaves, the alerts go away
+    s.sent.length = 0;
+    assert.equal((await ask({channelId: 'live', requested: false})).statusCode, 200);
+    assert.equal(s.db.live.voiceSupportAt, null);
+    assert.deepEqual(s.sent.map(e => [e.event, e.audience ?? null]), [
+        ['supportEnded', null], ['ticketVoiceSupport', 'staff'], ['voiceSupportRequest', null], ['voiceSupportRequest', null],
+    ]);
+});
+
+test('support: only the volunteer handling the call asks for it', async () => {
+    const post = async (s: Awaited<ReturnType<typeof setup>>) =>
+        (await s.app.inject({method: 'POST', url: '/v1/voice/tickets/support', payload: {channelId: 'live', requested: true}})).statusCode;
+    assert.equal(await post(await setup({as: null})), 401);
+    assert.equal(await post(await setup({perms: ['tickets.send_message']})), 403);
+    assert.equal(await post(await setup({write: false})), 403);
+});
+
+test('support: the calls asking for it, for those who may listen in only', async () => {
+    const s = await setup({as: 'rbe'});
+    s.db.live.voiceSupportAt = new Date(NOW);
+    assert.deepEqual((await s.app.inject('/v1/voice/support')).json().requests.map((r: any) => r.channelId), ['live']);
+    const other = await setup({as: 'vol'});
+    other.db.live.voiceSupportAt = new Date(NOW);
+    assert.deepEqual((await other.app.inject('/v1/voice/support')).json(), {requests: []});
+});
+
+test('support: listening in on a call only while the volunteer asks, and only for those who may', async () => {
+    const asked = {...tickets().live, voiceSupportAt: new Date(NOW)};
+    const deps = voiceDeps({findTicket: async (c) => (c === 'live' ? asked : null)});
+    const room = {type: 'ticket', channelId: 'live'};
+    assert.deepEqual(await authorizeVoice(deps, {room, userId: 'rbe', support: true}), {allowed: true, role: 'support', userId: 'rbe', name: 'rbe'});
+    // Without asking to listen in, a manager still cannot join the one-to-one call
+    assert.equal((await authorizeVoice(deps, {room, userId: 'rbe'})).allowed, false);
+    assert.deepEqual(await authorizeVoice(deps, {room, userId: 'other', support: true}), {allowed: false, reason: 'forbidden'});
+    assert.deepEqual(await authorizeVoice(voiceDeps(), {room, userId: 'rbe', support: true}), {allowed: false, reason: 'no_support_request'});
+    // Listening in is for members: never with a visitor's token
+    assert.deepEqual(await authorizeVoice(deps, {room, token: issueVoiceToken(SECRET, 'live', NOW), support: true}), {allowed: false, reason: 'forbidden'});
 });

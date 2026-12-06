@@ -7,6 +7,7 @@ import {getChannelAccess, isPermanenceChannel, VOLUNTEERS_CHANNEL_ID} from '../.
 import {verifyVoiceToken} from '../../lib/voiceToken.js';
 import {isDirectChannel} from '../../lib/directMessages.js';
 import {isSessionActive} from '../../lib/sessions.js';
+import {canListenIn} from '../../lib/voiceSupport.js';
 
 /**
  * Who may join a voice room (asked by the voice service, Bearer INTERNAL_API_SECRET):
@@ -14,12 +15,14 @@ import {isSessionActive} from '../../lib/sessions.js';
  *   volunteers' chat ("Chat bénévoles") has one too, open the same way;
  * - ticket room (one to one): the volunteer handling the ticket (tickets.launch_voice and
  *   write access) and the visitor holding a voice token for it, only while the ticket is a
- *   voice ticket in progress. Supervisors see the call's state, they do not join it;
+ *   voice ticket in progress. Supervisors see the call's state, they do not join it, unless the
+ *   volunteer asks for support: a manager on duty or a holder of tickets.voice_support may then
+ *   listen in ("support"), without a microphone, and the person is not told (lib/voiceSupport.ts);
  * - direct room (a call in a private conversation): its two members only, never a visitor.
  */
 
 export type VoiceRoom = {type: 'permanence' | 'ticket' | 'direct'; channelId: string};
-export type VoiceGrant = {allowed: true; role: 'volunteer' | 'visitor'; userId: string | null; name: string} | {allowed: false; reason: string};
+export type VoiceGrant = {allowed: true; role: 'volunteer' | 'visitor' | 'support'; userId: string | null; name: string} | {allowed: false; reason: string};
 
 export interface InternalVoiceDeps {
     isInternal: (req: any) => boolean;
@@ -29,7 +32,9 @@ export interface InternalVoiceDeps {
     isSessionActive: (sid: unknown, userId: string) => Promise<boolean>;
     canWrite: (userId: string, channelId: string) => Promise<boolean>;
     isPermanenceChannel: (channelId: string) => Promise<boolean>;
-    findTicket: (channelId: string) => Promise<{voice: boolean; statusName: string} | null>;
+    findTicket: (channelId: string) => Promise<{voice: boolean; statusName: string; voiceSupportAt?: Date | null} | null>;
+    /** A manager on duty, or a holder of tickets.voice_support */
+    canListenIn: (userId: string, permissions: string[]) => Promise<boolean>;
     secret: () => string;
     now: () => number;
 }
@@ -44,7 +49,8 @@ const defaultDeps: InternalVoiceDeps = {
     isSessionActive,
     canWrite: async (userId, channelId) => (await getChannelAccess(userId, channelId)).write,
     isPermanenceChannel,
-    findTicket: (channelId) => prisma.ticket.findUnique({where: {channelId}, select: {voice: true, statusName: true}}),
+    findTicket: (channelId) => prisma.ticket.findUnique({where: {channelId}, select: {voice: true, statusName: true, voiceSupportAt: true}}),
+    canListenIn,
     secret: () => process.env.WS_GUEST_SECRET!,
     now: () => Date.now(),
 };
@@ -52,7 +58,7 @@ const defaultDeps: InternalVoiceDeps = {
 const CHANNEL_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export async function authorizeVoice(deps: InternalVoiceDeps, body: unknown): Promise<VoiceGrant> {
-    const b = (body ?? {}) as {room?: {type?: unknown; channelId?: unknown}; userId?: unknown; sid?: unknown; token?: unknown};
+    const b = (body ?? {}) as {room?: {type?: unknown; channelId?: unknown}; userId?: unknown; sid?: unknown; token?: unknown; support?: unknown};
     const type = b.room?.type;
     const channelId = b.room?.channelId;
     if ((type !== 'permanence' && type !== 'ticket' && type !== 'direct') || typeof channelId !== 'string' || !CHANNEL_RE.test(channelId)) {
@@ -85,6 +91,12 @@ export async function authorizeVoice(deps: InternalVoiceDeps, body: unknown): Pr
 
         const ticket = await deps.findTicket(channelId);
         if (!ticket?.voice || ticket.statusName !== 'started') return {allowed: false, reason: 'no_voice_call'};
+        // Listening in: only while the volunteer asks for support
+        if (b.support === true) {
+            if (!ticket.voiceSupportAt) return {allowed: false, reason: 'no_support_request'};
+            if (!(await deps.canListenIn(user.id, perms))) return {allowed: false, reason: 'forbidden'};
+            return {allowed: true, role: 'support', userId: user.id, name};
+        }
         if (!hasPermission(perms, 'tickets.launch_voice')) return {allowed: false, reason: 'forbidden'};
         if (!(await deps.canWrite(user.id, channelId))) return {allowed: false, reason: 'forbidden'};
         return {allowed: true, role: 'volunteer', userId: user.id, name};
@@ -92,7 +104,8 @@ export async function authorizeVoice(deps: InternalVoiceDeps, body: unknown): Pr
 
     // Visitor with a voice token: ticket rooms only
     if (b.token !== undefined) {
-        if (type !== 'ticket') return {allowed: false, reason: 'forbidden'};
+        // Listening in is for members only
+        if (type !== 'ticket' || b.support === true) return {allowed: false, reason: 'forbidden'};
         if (!verifyVoiceToken(deps.secret(), b.token, deps.now()) || (b.token as {channelId: string}).channelId !== channelId) {
             return {allowed: false, reason: 'invalid_token'};
         }

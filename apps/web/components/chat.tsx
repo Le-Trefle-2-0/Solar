@@ -1515,6 +1515,7 @@ export function Chat(props: { channelID: string, statusID: number }) {
                                     currentUserId={session?.user?.id}
                                     label={`Écoute ${String(ticket.id).padStart(5, "0")}`}
                                     manager={canAttribute}
+                                    supportAt={ticket.voiceSupportAt ? String(ticket.voiceSupportAt) : null}
                                 />
                             )}
 

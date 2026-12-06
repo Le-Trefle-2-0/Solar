@@ -17,6 +17,8 @@ export interface ActiveVoiceRoom {
     channelId: string;
     /** Shown in the sidebar, e.g. "Vocal de la permanence" or "Ticket-00042". */
     label: string;
+    /** Listening in on a voice écoute at the volunteer's request: no microphone */
+    support?: boolean;
 }
 
 interface VoiceContextValue {
@@ -63,6 +65,7 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
         setStatus("idle");
     }, []);
 
+
     const join = useCallback(async (next: ActiveVoiceRoom) => {
         if (sessionRef.current) leave();
         const jwt = await getJwt();
@@ -71,12 +74,15 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
             return false;
         }
         setRoom(next);
-        // Muted from the start when asked, and always with push-to-talk: the key opens the microphone
+        // Muted from the start when asked, and always with push-to-talk: the key opens the microphone.
+        // Listening in: no microphone at all
         const prefs = readAudioPrefs();
-        const startMuted = prefs.muteOnJoin || prefs.pushToTalk;
+        const startMuted = !!next.support || prefs.muteOnJoin || prefs.pushToTalk;
         setMuted(startMuted);
         // The people in the call: joins and leaves after the first list are heard (Paramètres > Sons)
         let present: Set<string> | null = null;
+        // Who listens in on this écoute: the volunteer is told when they come and go
+        let supporters = new Map<string, string>();
         let connectedOnce = false;
         const session = new VoiceSession({type: next.type, channelId: next.channelId}, {jwt}, {
             onStatus: (s, error) => {
@@ -96,6 +102,18 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
             onParticipants: (list) => {
                 if (sessionRef.current !== session) return;
                 setParticipants(list);
+                if (!next.support) {
+                    const now = new Map(list.filter(p => p.support && !p.self).map(p => [p.peerId, p.name]));
+                    for (const [id, name] of now) {
+                        if (!supporters.has(id)) toast(`${name} écoute l'appel en soutien`, {
+                            description: "Micro coupé : la personne ne l'entend pas et n'en est pas informée.",
+                        });
+                    }
+                    for (const [id, name] of supporters) {
+                        if (!now.has(id) && list.length) toast(`${name} a quitté l'écoute en soutien`);
+                    }
+                    supporters = now;
+                }
                 const others = new Set(list.filter(p => !p.self).map(p => p.peerId));
                 if (present) {
                     if ([...others].some(id => !present!.has(id))) playEvent("voiceJoin");
@@ -103,7 +121,7 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
                 }
                 present = others;
             },
-        });
+        }, !!next.support);
         session.muted = startMuted;
         sessionRef.current = session;
         await session.start();
@@ -112,17 +130,19 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
 
     const toggleMute = useCallback(() => {
         const s = sessionRef.current;
-        if (!s) return;
+        // Listening in: no microphone to open
+        if (!s || room?.support) return;
         const next = !s.muted;
         setMuted(next);
         playEvent(next ? "voiceMute" : "voiceUnmute");
         void s.setMuted(next);
-    }, []);
+    }, [room?.support]);
 
     // Push-to-talk: the microphone is on while the key is held, in this window (the desktop app's
     // window, or this tab, in front). Follows the settings during a call.
     useEffect(() => {
-        if (!room) return;
+        // Listening in: no microphone, so no push-to-talk
+        if (!room || room.support) return;
         let prefs = readAudioPrefs();
         let held = false;
         const set = (talking: boolean) => {

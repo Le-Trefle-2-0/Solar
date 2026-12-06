@@ -2,7 +2,7 @@
 
 import {useEffect, useState} from "react";
 import {useConfirm} from "@/components/ui/confirm-dialog";
-import {Copy, Headphones, Loader2, Phone, PhoneCall, PhoneOff, PhoneMissed} from "lucide-react";
+import {Copy, Ear, EarOff, Headphones, LifeBuoy, Loader2, Phone, PhoneCall, PhoneOff, PhoneMissed} from "lucide-react";
 import {toast} from "sonner";
 import {Button} from "@/components/ui/button";
 import {apiFetch} from "@/lib/api";
@@ -60,6 +60,8 @@ interface TicketVoiceProps {
     label: string;
     /** An active manager of the permanence (#334): may step into the call */
     manager?: boolean;
+    /** The volunteer in the call asks for support (when, ISO), else null */
+    supportAt?: string | null;
 }
 
 /**
@@ -67,27 +69,38 @@ interface TicketVoiceProps {
  * on the website or through the Discord bot), joins the one-to-one call, and can end it.
  * The active managers see whether a call is going on.
  */
-export function TicketVoiceControls({channelId, status, voice, assignedUserId, currentUserId, label, manager = false}: TicketVoiceProps) {
+export function TicketVoiceControls({channelId, status, voice, assignedUserId, currentUserId, label, manager = false, supportAt = null}: TicketVoiceProps) {
     const [confirm, confirmDialog] = useConfirm();
-    const {room, status: voiceStatus, join, leave} = useVoice();
+    const {room, status: voiceStatus, participants, join, leave} = useVoice();
     const {rooms, available} = useVoiceStatus();
     const {socket} = useSocket();
-    const {can} = usePermissions();
+    const {can, permissions} = usePermissions();
     const [isVoice, setIsVoice] = useState(voice);
     const [link, setLink] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const [supportRequested, setSupportRequested] = useState(!!supportAt);
 
     useEffect(() => setIsVoice(voice), [voice]);
+    useEffect(() => setSupportRequested(!!supportAt), [supportAt]);
     useEffect(() => {
         if (!socket) return;
         const onVoice = (d: {channelId?: string; voice?: boolean}) => {
             if (d?.channelId !== channelId) return;
             setIsVoice(d.voice !== false);
-            if (d.voice === false) setLink(null);
+            if (d.voice === false) {
+                setLink(null);
+                setSupportRequested(false);
+            }
+        };
+        // The team only: never sent to the person's widget
+        const onSupport = (d: {channelId?: string; requested?: boolean}) => {
+            if (d?.channelId === channelId) setSupportRequested(d.requested === true);
         };
         socket.on("ticketVoice", onVoice);
+        socket.on("ticketVoiceSupport", onSupport);
         return () => {
             socket.off("ticketVoice", onVoice);
+            socket.off("ticketVoiceSupport", onSupport);
         };
     }, [socket, channelId]);
 
@@ -95,8 +108,13 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
     const canCall = can("tickets.launch_voice") && handles;
     const call = rooms[channelId];
     const ticketCall = call?.type === "ticket" ? call : null;
-    const inThisCall = room?.type === "ticket" && room.channelId === channelId;
-    const otherVolunteerIn = !!ticketCall?.volunteer && !inThisCall;
+    const inThisCall = room?.type === "ticket" && room.channelId === channelId && !room.support;
+    const listeningIn = room?.type === "ticket" && room.channelId === channelId && !!room.support;
+    const otherVolunteerIn = !!ticketCall?.volunteer && !inThisCall && !listeningIn;
+    // Support: asked by the volunteer in the call; a manager on duty or a holder of the permission listens in
+    // (the permission itself: admin.sudo alone does not, as for the calls' state, #333)
+    const mayListenIn = !handles && (manager || permissions.includes("tickets.voice_support"));
+    const listeners = inThisCall ? participants.filter(p => p.support && !p.self) : [];
 
     if (status !== 2 && !ticketCall?.volunteer && !ticketCall?.visitor) return null;
 
@@ -132,6 +150,28 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
             toast.success("Vocal arrêté : l'écoute continue par écrit.");
         } catch (e: any) {
             toast.error(e?.message || "Impossible d'arrêter le vocal");
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const askSupport = async (requested: boolean) => {
+        setBusy(true);
+        try {
+            const res = await apiFetch("/v1/voice/tickets/support", {method: "POST", body: JSON.stringify({channelId, requested})});
+            setSupportRequested(requested);
+            if (!requested) toast.success("Demande de soutien retirée.");
+            else if (res.alerted > 0) {
+                toast.success("Soutien demandé", {
+                    description: "Les référent·es de service et la direction du pôle sont prévenu·es. La personne n'en est pas informée.",
+                });
+            } else {
+                toast("Soutien demandé, mais personne n'est disponible pour l'instant", {
+                    description: "Personne de l'encadrement n'est prévenu pour l'instant. La demande reste visible jusqu'à ce que vous la retiriez.",
+                });
+            }
+        } catch (e: any) {
+            toast.error(e?.message || "Impossible de demander du soutien");
         } finally {
             setBusy(false);
         }
@@ -184,6 +224,39 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
                     title={otherVolunteerIn ? "Un autre bénévole est déjà dans l'appel" : "Rejoindre l'appel"}
                 >
                     {voiceStatus === "connecting" ? <Loader2 className="animate-spin"/> : <Phone/>} Rejoindre l&apos;appel
+                </Button>
+            ))}
+
+            {/* Support: the volunteer in the call asks for it, or withdraws it (whoever listens in leaves) */}
+            {canCall && isVoice && status === 2 && inThisCall && (supportRequested ? (
+                <Button variant="outline" onClick={() => askSupport(false)} disabled={busy}
+                        className="border-sky-500/50 text-sky-800 dark:text-sky-300"
+                        title={listeners.length
+                            ? `${listeners.map(p => p.name).join(", ")} écoute en soutien. Retirer la demande le fait quitter l'appel.`
+                            : "Soutien demandé : un·e référent·e peut rejoindre l'appel, micro coupé. Cliquez pour retirer la demande."}>
+                    <LifeBuoy/>
+                    {listeners.length ? `${listeners.map(p => p.name).join(", ")} en soutien · Retirer` : "Soutien demandé · Retirer"}
+                </Button>
+            ) : (
+                <Button variant="outline" onClick={() => askSupport(true)} disabled={busy}
+                        title="Un·e référent·e de service ou la direction du pôle peut rejoindre l'appel pour écouter, micro coupé. La personne n'en est pas informée.">
+                    <LifeBuoy/> Demander du soutien
+                </Button>
+            ))}
+
+            {/* Listening in, at the volunteer's request: no microphone */}
+            {mayListenIn && isVoice && status === 2 && (listeningIn ? (
+                <Button variant="outline" onClick={leave}>
+                    <EarOff/> Arrêter d&apos;écouter
+                </Button>
+            ) : supportRequested && (
+                <Button variant="outline" onClick={() => join({type: "ticket", channelId, label, support: true})}
+                        disabled={!available || !ticketCall?.volunteer || voiceStatus === "connecting"}
+                        className="border-sky-500/50 text-sky-800 dark:text-sky-300"
+                        title={ticketCall?.volunteer
+                            ? "Le bénévole demande du soutien : écouter l'appel, micro coupé. Il voit que vous écoutez ; la personne n'en est pas informée."
+                            : "Le bénévole n'est pas dans l'appel en ce moment"}>
+                    {voiceStatus === "connecting" ? <Loader2 className="animate-spin"/> : <Ear/>} Écouter en soutien
                 </Button>
             ))}
 

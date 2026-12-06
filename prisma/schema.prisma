@@ -504,6 +504,9 @@ model Ticket {
   voice          Boolean           @default(false)
   /// When the écoute last switched to a voice call: how long it has lasted (#336)
   voiceStartedAt DateTime?
+  /// The volunteer in the call asked for support: a manager on duty, or a holder of
+  /// tickets.voice_support, may then listen in silently (never told to the person)
+  voiceSupportAt DateTime?
   metadata       Json?
   source         String            @default("discord")
   categories     Json?

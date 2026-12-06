@@ -20,6 +20,8 @@ export interface VoiceParticipant {
     muted: boolean;
     speaking: boolean;
     self?: boolean;
+    /** Listening in on a voice écoute at the volunteer's request: no microphone (never sent to the person) */
+    support?: boolean;
 }
 
 export interface VoiceSessionEvents {
@@ -34,6 +36,8 @@ export const VOICE_ERRORS: Record<string, string> = {
     room_full: "L'appel est déjà complet.",
     already_connected: "Vous êtes déjà connecté à ce salon depuis un autre onglet.",
     no_voice_call: "Cet appel n'est pas (ou plus) disponible.",
+    no_support_request: "Le bénévole ne demande plus de soutien sur cet appel.",
+    no_volunteer: "Le bénévole n'est pas dans l'appel en ce moment.",
     invalid_token: "Ce lien d'appel n'est plus valable.",
     forbidden: "Vous n'avez pas accès à ce salon vocal.",
     api_unavailable: "Le service vocal est momentanément indisponible.",
@@ -66,11 +70,17 @@ export class VoiceSession {
     private started = false;
     muted = false;
 
+    /**
+     * `listenOnly`: listening in on a voice écoute (support), at the volunteer's request: no
+     * microphone is opened, nothing is sent; the volunteer sees who listens, the person never.
+     */
     constructor(
         private readonly room: {type: VoiceRoomType; channelId: string},
         private readonly auth: VoiceAuth,
         private readonly events: VoiceSessionEvents = {},
+        private readonly listenOnly = false,
     ) {
+        if (listenOnly) this.muted = true;
     }
 
     private status(s: VoiceStatus, error?: string) {
@@ -102,20 +112,22 @@ export class VoiceSession {
             if (this.closed) throw new Error("closed");
         };
         try {
-            // Microphone first: nothing is joined if the visitor refuses it
-            try {
-                // The microphone and processing chosen in Paramètres > Audio
-                this.stream = await navigator.mediaDevices.getUserMedia({
-                    audio: microphoneConstraints(readAudioPrefs()),
-                    video: false,
-                });
-            } catch {
-                throw new Error("microphone");
+            // Microphone first: nothing is joined if the visitor refuses it. Listening in: none at all
+            if (!this.listenOnly) {
+                try {
+                    // The microphone and processing chosen in Paramètres > Audio
+                    this.stream = await navigator.mediaDevices.getUserMedia({
+                        audio: microphoneConstraints(readAudioPrefs()),
+                        video: false,
+                    });
+                } catch {
+                    throw new Error("microphone");
+                }
+                stillWanted();
+                // Muted before joining (Paramètres > Audio): not a sound goes out until unmuted
+                const own = this.stream.getAudioTracks()[0];
+                if (own) own.enabled = !this.muted;
             }
-            stillWanted();
-            // Muted before joining (Paramètres > Audio): not a sound goes out until unmuted
-            const own = this.stream.getAudioTracks()[0];
-            if (own) own.enabled = !this.muted;
 
             this.socket = io(voiceServiceUrl(), {
                 auth: this.auth,
@@ -133,22 +145,28 @@ export class VoiceSession {
             const joined = await this.request<{
                 rtpCapabilities: any;
                 self: {peerId: string};
-                peers: {peerId: string; name: string; muted: boolean; producerId: string | null}[];
-            }>("join", {room: this.room});
+                peers: {peerId: string; name: string; muted: boolean; producerId: string | null; support?: boolean}[];
+            }>("join", {room: this.room, ...(this.listenOnly ? {support: true} : {})});
             this.selfId = joined.self.peerId;
-            this.participants.set(this.selfId, {peerId: this.selfId, name: "Vous", muted: this.muted, speaking: false, self: true});
-            for (const p of joined.peers) this.participants.set(p.peerId, {peerId: p.peerId, name: p.name, muted: p.muted, speaking: false});
+            this.participants.set(this.selfId, {
+                peerId: this.selfId, name: "Vous", muted: this.muted, speaking: false, self: true,
+                ...(this.listenOnly ? {support: true} : {}),
+            });
+            for (const p of joined.peers) {
+                this.participants.set(p.peerId, {peerId: p.peerId, name: p.name, muted: p.muted, speaking: false, ...(p.support ? {support: true} : {})});
+            }
             this.emitParticipants();
 
             this.device = new Device();
             await this.device.load({routerRtpCapabilities: joined.rtpCapabilities});
-            this.sendTransport = await this.createTransport("send");
             this.recvTransport = await this.createTransport("recv");
-
-            const track = this.stream.getAudioTracks()[0];
-            this.producer = await this.sendTransport.produce({track, codecOptions: {opusStereo: false, opusDtx: true}});
-            // The others see the muted microphone from the start
-            if (this.muted) await this.request("setMuted", {muted: true}).catch(() => undefined);
+            if (this.stream) {
+                this.sendTransport = await this.createTransport("send");
+                const track = this.stream.getAudioTracks()[0];
+                this.producer = await this.sendTransport.produce({track, codecOptions: {opusStereo: false, opusDtx: true}});
+                // The others see the muted microphone from the start
+                if (this.muted) await this.request("setMuted", {muted: true}).catch(() => undefined);
+            }
 
             for (const p of joined.peers) if (p.producerId) await this.consume(p.producerId);
             // Someone who started speaking while the transports were being set up: heard too
@@ -215,8 +233,8 @@ export class VoiceSession {
 
     private listen() {
         const s = this.socket!;
-        s.on("peerJoined", (p: {peerId: string; name: string; muted: boolean}) => {
-            this.participants.set(p.peerId, {peerId: p.peerId, name: p.name, muted: p.muted, speaking: false});
+        s.on("peerJoined", (p: {peerId: string; name: string; muted: boolean; support?: boolean}) => {
+            this.participants.set(p.peerId, {peerId: p.peerId, name: p.name, muted: p.muted, speaking: false, ...(p.support ? {support: true} : {})});
             this.emitParticipants();
         });
         s.on("peerLeft", ({peerId}: {peerId: string}) => {
@@ -238,6 +256,12 @@ export class VoiceSession {
         s.on("speaking", ({peerIds}: {peerIds: string[]}) => {
             for (const p of this.participants.values()) p.speaking = peerIds.includes(p.peerId);
             this.emitParticipants();
+        });
+        // Listening in: the volunteer withdrew their request, or left the call
+        s.on("supportEnded", () => {
+            if (this.closed) return;
+            this.cleanup();
+            this.status("ended", "Le bénévole n'a plus besoin de soutien : vous avez quitté l'appel.");
         });
         // The volunteer ended the call, or the écoute was closed
         s.on("roomClosed", () => {
@@ -261,6 +285,8 @@ export class VoiceSession {
     }
 
     async setMuted(muted: boolean) {
+        // Listening in: never a microphone
+        if (this.listenOnly) return;
         this.muted = muted;
         const track = this.stream?.getAudioTracks()[0];
         if (track) track.enabled = !muted;

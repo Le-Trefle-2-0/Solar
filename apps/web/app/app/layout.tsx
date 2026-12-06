@@ -15,6 +15,7 @@ import {TwoFactorRequired} from "@/components/users/two-factor-required";
 import {TourProvider} from "@/components/tour/tour-provider";
 import {DesktopAppOffer} from "@/components/desktop-app-offer";
 import {InAppNotifications} from "@/components/in-app-notifications";
+import {VoiceSupportAlerts} from "@/components/voice/voice-support-alerts";
 import {ClientLogRecorder} from "@/components/client-log-recorder";
 import {DesktopNotifications} from "@/components/desktop/desktop-notifications";
 import {addDays, differenceInDays, format} from "date-fns";
@@ -185,6 +186,8 @@ export default async function RootLayout({
                     <DesktopAppOffer/>
                     {/* Mentions and direct messages, while elsewhere in Solar */}
                     <InAppNotifications userId={access.userId}/>
+                    {/* A volunteer in a voice écoute asks for support: those who may listen in */}
+                    <VoiceSupportAlerts/>
                     <AppSidebar
                         className="border-r-main border-r"
                         pendingDocsCount={pendingDocsCount}
