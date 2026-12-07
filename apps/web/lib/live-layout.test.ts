@@ -9,7 +9,9 @@ test("layout: empty until arranged, anything broken ignored", () => {
     for (const v of [null, "{oops", "42", "[]", JSON.stringify({v: 2, screens: 3})]) assert.deepEqual(parseLayout(v), emptyLayout());
     // Nothing arranged: the default board on every screen
     assert.deepEqual(screenLayout(emptyLayout(), "wide"), defaultScreen());
-    assert.deepEqual(defaultScreen().tiles.map(t => t.id), ["stats", "alerts", "waiting", "listening", "free", "transmissions", "expected", "today"]);
+    assert.deepEqual(defaultScreen().tiles.map(t => t.id), ["stats", "alerts", "waiting", "watch", "free", "transmissions", "expected", "today"]);
+    // « En écoute » stays in the gallery: « Écoutes en parallèle » takes its place
+    assert.ok(!defaultScreen().tiles.some(t => t.id === "listening"));
 });
 
 test("layout: tiles kept as saved, unknown widgets, sizes and options dropped, no widget twice", () => {
@@ -65,8 +67,8 @@ test("editing: drag onto another tile, move, remove, add first, resize, options"
     s = moveTo(s, "today", "stats");
     assert.deepEqual(s.tiles.slice(0, 2).map(t => t.id), ["today", "stats"]);
     // Forward: it takes the target's place, the target moving back one
-    s = moveTo(s, "today", "listening");
-    assert.deepEqual(s.tiles.slice(0, 5).map(t => t.id), ["stats", "alerts", "waiting", "listening", "today"]);
+    s = moveTo(s, "today", "watch");
+    assert.deepEqual(s.tiles.slice(0, 5).map(t => t.id), ["stats", "alerts", "waiting", "watch", "today"]);
     s = moveTo(s, "today", "stats");
     assert.equal(moveBy(s, "today", -1), s);
     s = moveBy(s, "today", 1);
@@ -78,18 +80,18 @@ test("editing: drag onto another tile, move, remove, add first, resize, options"
     assert.equal(addTile(s, "notes"), s);
     // A size the widget doesn't come in: its default
     assert.deepEqual(addTile(removeTile(s, "notes"), "notes", "xl").tiles[0], {id: "notes", size: "m"});
-    assert.equal(optionOf(s, "listening", "sort"), "signal");
-    s = updateTile(s, "listening", {options: {sort: "duration"}, collapsed: true});
-    assert.equal(optionOf(s, "listening", "sort"), "duration");
-    assert.equal(optionOf(s, "listening", "previews"), "shown");
+    assert.equal(optionOf(s, "watch", "columns"), "auto");
+    s = updateTile(s, "watch", {options: {columns: "3"}, collapsed: true});
+    assert.equal(optionOf(s, "watch", "columns"), "3");
+    assert.equal(optionOf(s, "watch", "show"), "started");
 });
 
 test("dragging: before a tile, last, or nothing when already there", () => {
     const s = defaultScreen();
     const ids = (x: typeof s) => x.tiles.map(t => t.id).join(",");
-    assert.equal(ids(moveBefore(s, "today", "stats")), "today,stats,alerts,waiting,listening,free,transmissions,expected");
-    assert.equal(ids(moveBefore(s, "stats", null)), "alerts,waiting,listening,free,transmissions,expected,today,stats");
-    assert.equal(ids(moveBefore(s, "stats", "waiting")), "alerts,stats,waiting,listening,free,transmissions,expected,today");
+    assert.equal(ids(moveBefore(s, "today", "stats")), "today,stats,alerts,waiting,watch,free,transmissions,expected");
+    assert.equal(ids(moveBefore(s, "stats", null)), "alerts,waiting,watch,free,transmissions,expected,today,stats");
+    assert.equal(ids(moveBefore(s, "stats", "waiting")), "alerts,stats,waiting,watch,free,transmissions,expected,today");
     // Already before it, or before itself: the same layout (nothing to save, nothing to draw)
     assert.equal(moveBefore(s, "stats", "alerts"), s);
     assert.equal(moveBefore(s, "stats", "stats"), s);

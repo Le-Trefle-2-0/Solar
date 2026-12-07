@@ -39,13 +39,13 @@ export const WIDGETS = [
     {id: "stats", label: "Compteurs", description: "En attente, libres, en écoute, à surveiller : un clic mène au widget.", sizes: ["band", "m", "s"], size: "band", shown: true},
     {id: "alerts", label: "Alertes", description: "Seulement ce qui demande d'agir : attente longue, sans réponse, appel long, demande de soutien.", sizes: ["s", "m", "t", "l"], size: "m", shown: true},
     {id: "waiting", label: "À attribuer", description: "Les personnes qui attendent un·e bénévole, et qui peut les prendre.", sizes: ["m", "l", "xl", "t"], size: "l", shown: true},
-    {id: "listening", label: "En écoute", description: "Chaque bénévole en écoute, ce qui demande un regard d'abord.", sizes: ["m", "l", "xl"], size: "l", shown: true},
+    {id: "watch", label: "Écoutes en parallèle", description: "Plusieurs écoutes en cours côte à côte, une colonne chacune, leur conversation en direct : pour en superviser 3 ou 4 à la fois, et les attribuer ou réattribuer.", sizes: ["l", "xl", "full"], size: "full", shown: true},
     {id: "free", label: "Libres", description: "Les bénévoles présents sans écoute. Glissez une écoute sur un nom pour la lui attribuer.", sizes: ["s", "t", "m"], size: "s", shown: true},
     {id: "transmissions", label: "Transmissions à rédiger", description: "Les écoutes terminées qui attendent leur transmission.", sizes: ["s", "t", "m"], size: "t", shown: true},
     {id: "expected", label: "Attendus", description: "Inscrits, pas encore arrivés.", sizes: ["s", "t"], size: "s", shown: true},
     {id: "schedule", label: "Planning de la soirée", description: "Qui vient quand, d'après les créneaux du planning : là, attendu, parti.", sizes: ["s", "t", "m", "l"], size: "t", shown: false},
     {id: "timeline", label: "Chronologie", description: "Arrivées, écoutes ouvertes, prises en charge, terminées, transmissions.", sizes: ["t", "m", "l"], size: "t", shown: false},
-    {id: "watch", label: "Écoutes en parallèle", description: "Plusieurs écoutes en cours côte à côte, une colonne chacune, leur conversation en direct : pour en superviser 3 ou 4 à la fois, et les attribuer ou réattribuer.", sizes: ["l", "xl", "full"], size: "full", shown: false},
+    {id: "listening", label: "En écoute", description: "Chaque bénévole en écoute, ce qui demande un regard d'abord.", sizes: ["m", "l", "xl"], size: "l", shown: false},
     {id: "notes", label: "Notes", description: "Un bloc-notes pour vous seul·e, le temps de la permanence.", sizes: ["s", "m", "t"], size: "m", shown: false},
     {id: "clock", label: "Horloge", description: "L'heure, le temps écoulé et restant de la permanence, la fermeture des nouvelles écoutes.", sizes: ["s", "m", "band"], size: "s", shown: false},
     {id: "evening", label: "Bilan de la soirée", description: "Écoutes ouvertes, prises en charge, terminées, transmises, attente moyenne et la plus longue.", sizes: ["s", "m", "t"], size: "m", shown: false},
@@ -283,31 +283,31 @@ export const PRESETS = [
     {
         id: "essential", label: "L'essentiel", screens: ["compact"],
         description: "Pour un portable ou une fenêtre étroite : ce qui demande d'agir, rien d'autre.",
-        tiles: [{id: "stats", size: "band"}, {id: "alerts", size: "m"}, {id: "waiting", size: "m"}, {id: "listening", size: "m"}, {id: "free", size: "s"}, {id: "transmissions", size: "s"}],
+        tiles: [{id: "stats", size: "band"}, {id: "alerts", size: "m"}, {id: "waiting", size: "m"}, {id: "watch", size: "full"}, {id: "free", size: "s"}, {id: "transmissions", size: "s"}],
     },
     {
         id: "busy", label: "Soirée chargée", screens: ["standard", "wide"],
         description: "Beaucoup d'attente : les personnes à attribuer en grand, qui est libre et qui arrive juste à côté.",
-        tiles: [{id: "stats", size: "band"}, {id: "waiting", size: "xl"}, {id: "free", size: "t"}, {id: "alerts", size: "m"}, {id: "expected", size: "s"}, {id: "clock", size: "s"}, {id: "listening", size: "l"}, {id: "transmissions", size: "t"}],
+        tiles: [{id: "stats", size: "band"}, {id: "waiting", size: "xl"}, {id: "free", size: "t"}, {id: "alerts", size: "m"}, {id: "expected", size: "s"}, {id: "clock", size: "s"}, {id: "watch", size: "full"}, {id: "transmissions", size: "t"}],
     },
     {
         id: "supervision", label: "Supervision", screens: ["standard", "wide"],
         description: "Suivre les écoutes en cours de près : leurs conversations côte à côte, ce qui demande un regard, la chronologie.",
-        tiles: [{id: "stats", size: "band"}, {id: "watch", size: "full"}, {id: "listening", size: "xl"}, {id: "alerts", size: "t"}, {id: "waiting", size: "m"}, {id: "free", size: "s"}, {id: "transmissions", size: "s"}, {id: "timeline", size: "l"}, {id: "team", size: "t"}],
+        tiles: [{id: "stats", size: "band"}, {id: "watch", size: "full"}, {id: "alerts", size: "t"}, {id: "waiting", size: "m"}, {id: "free", size: "s"}, {id: "transmissions", size: "s"}, {id: "timeline", size: "l"}, {id: "team", size: "t"}],
     },
     {
         id: "wall", label: "Grand écran", screens: ["wide"],
         description: "Pour un écran large ou un second écran : tout d'un coup d'œil, l'horloge et le bilan compris.",
         tiles: [
             {id: "stats", size: "band"}, {id: "clock", size: "s"}, {id: "alerts", size: "t"}, {id: "waiting", size: "l"}, {id: "free", size: "t"}, {id: "evening", size: "s"},
-            {id: "listening", size: "xl"}, {id: "team", size: "t"}, {id: "transmissions", size: "t"}, {id: "expected", size: "s"}, {id: "today", size: "s"},
+            {id: "watch", size: "full"}, {id: "team", size: "t"}, {id: "transmissions", size: "t"}, {id: "expected", size: "s"}, {id: "today", size: "s"},
             {id: "timeline", size: "l"}, {id: "schedule", size: "t"}, {id: "notes", size: "m"}, {id: "resources", size: "t"},
         ],
     },
     {
         id: "calm", label: "Soirée calme", screens: ["compact", "standard", "wide"],
         description: "Peu d'écoutes : l'heure, le bilan, l'équipe, vos notes, et les écoutes quand elles arrivent.",
-        tiles: [{id: "clock", size: "m"}, {id: "waiting", size: "m"}, {id: "evening", size: "m"}, {id: "listening", size: "l"}, {id: "team", size: "t"}, {id: "notes", size: "m"}, {id: "resources", size: "t"}],
+        tiles: [{id: "clock", size: "m"}, {id: "waiting", size: "m"}, {id: "evening", size: "m"}, {id: "watch", size: "full"}, {id: "team", size: "t"}, {id: "notes", size: "m"}, {id: "resources", size: "t"}],
     },
 ] as const satisfies readonly Preset[];
 export type PresetId = typeof PRESETS[number]["id"];
