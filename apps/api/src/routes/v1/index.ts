@@ -33,6 +33,7 @@ import {registerTeamLoadRoutes} from './teamLoad.js';
 
 import {registerProfileSyncRoutes} from './profileSync.js';
 import {registerPermanenceBoardRoutes} from './permanenceBoard.js';
+import {registerPermanenceEveningRoutes} from './permanenceEvening.js';
 import {registerVolunteersBridgeRoutes} from './volunteersBridge.js';
 import {registerSharedChannelsRoutes} from './sharedChannels.js';
 export async function registerV1Routes(app: FastifyInstance) {
@@ -74,4 +75,5 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerVolunteersBridgeRoutes(app);
     await registerSharedChannelsRoutes(app);
     await registerPermanenceBoardRoutes(app);
+    await registerPermanenceEveningRoutes(app);
 }

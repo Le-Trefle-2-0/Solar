@@ -77,6 +77,14 @@ test('getAvailable: one list of ineligible volunteers, id, name and when they ma
     assert.ok(Math.abs(Date.now() - since[0].getTime() - 30 * 24 * 3600_000) < 60_000);
 });
 
+test('getAvailable: withIneligible=1 keeps them, after the others, with when they may again (a warning, not a lock)', async () => {
+    const {status, body} = await call('/v1/events/getAvailable?channelID=c&withIneligible=1', {recent: ['u1']});
+    assert.equal(status, 200);
+    assert.deepEqual(body, [{id: 'u2', name: 'Bob'}, {id: 'u1', name: 'Alice', until: '2026-12-20T10:00:00.000Z'}]);
+    // Still only the present and free ones
+    assert.deepEqual((await call('/v1/events/getAvailable?channelID=c&withIneligible=1', {recent: ['u1'], present: ['u1', 'u2'], busy: ['u1']})).body, [{id: 'u2', name: 'Bob'}]);
+});
+
 test('getAvailable: during a permanence, only volunteers who joined it and are not in an écoute', async () => {
     assert.deepEqual((await call('/v1/events/getAvailable?channelID=c', {present: ['u2']})).body, [{id: 'u2', name: 'Bob'}]);
     assert.deepEqual((await call('/v1/events/getAvailable?channelID=c', {present: ['u1', 'u2'], busy: ['u1']})).body, [{id: 'u2', name: 'Bob'}]);

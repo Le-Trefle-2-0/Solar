@@ -22,6 +22,8 @@ export type BoardTicket = {
     statusName: string;
     source: string;
     createdAt: Date;
+    /** The écoute's last change: for one ended, about when it ended */
+    updatedAt?: Date;
     voice: boolean;
     voiceStartedAt: Date | null;
     assignedUserId: string | null;
@@ -56,11 +58,11 @@ export const permanenceBoardDefaultDeps: PermanenceBoardDeps = {
         where: {statusName: {in: ['waiting', 'started', 'closed']}, channelId: {not: null}},
         orderBy: {createdAt: 'asc'},
         select: {
-            id: true, channelId: true, statusName: true, source: true, createdAt: true, voice: true, voiceStartedAt: true,
+            id: true, channelId: true, statusName: true, source: true, createdAt: true, updatedAt: true, voice: true, voiceStartedAt: true,
             assignedUserId: true, user: {select: {name: true, displayUsername: true}},
         },
     })).map(t => ({
-        id: t.id, channelId: t.channelId!, statusName: t.statusName, source: t.source, createdAt: t.createdAt,
+        id: t.id, channelId: t.channelId!, statusName: t.statusName, source: t.source, createdAt: t.createdAt, updatedAt: t.updatedAt,
         voice: t.voice, voiceStartedAt: t.voiceStartedAt, assignedUserId: t.assignedUserId,
         volunteerName: t.user ? t.user.displayUsername || t.user.name : null,
     })),
@@ -102,6 +104,8 @@ export async function registerPermanenceBoardRoutes(app: FastifyInstance, deps: 
                 statusName: t.statusName,
                 source: t.source,
                 createdAt: t.createdAt.toISOString(),
+                // Ended, waiting for its transmission: about since when (its last change)
+                endedAt: t.statusName === 'closed' && t.updatedAt ? t.updatedAt.toISOString() : null,
                 // The call's duration (#336): only while the écoute is a call
                 callStartedAt: t.voice && t.voiceStartedAt ? t.voiceStartedAt.toISOString() : null,
                 volunteer: t.assignedUserId ? {id: t.assignedUserId, name: t.volunteerName ?? 'Bénévole'} : null,

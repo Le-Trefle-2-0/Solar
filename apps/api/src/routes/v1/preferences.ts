@@ -8,7 +8,8 @@ import {authenticate} from '../../auth.js';
  * below, each a small JSON value the interface checks again when it reads it.
  */
 
-export const PREFERENCE_KEYS = ['live_layout'] as const;
+/** live_layout: Suivi de permanence's widgets; live_notes: the referent's own notes for the permanence */
+export const PREFERENCE_KEYS = ['live_layout', 'live_notes'] as const;
 export type PreferenceKey = typeof PREFERENCE_KEYS[number];
 export const MAX_PREFERENCE_BYTES = 8 * 1024;
 

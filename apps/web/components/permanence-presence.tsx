@@ -37,7 +37,7 @@ type PresenceState = {
     team: { present: Present[]; expected: { id: string; name: string }[] } | null;
 };
 
-const MANAGER_ERRORS: Record<string, string> = {
+export const MANAGER_ERRORS: Record<string, string> = {
     not_present: "Rejoignez d'abord la permanence.",
     target_not_present: "Ce bénévole n'est pas présent à la permanence.",
     target_cannot_manage: "Ce bénévole ne peut pas être référent.",
@@ -50,7 +50,11 @@ export type ManagerAction = "take" | "release" | "add" | "remove" | "handover";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"});
 
-export function PermanencePresence() {
+/**
+ * `inBoard`: on Suivi de permanence, whose « ⋯ » menu holds leaving the role and the permanence;
+ * here only who runs it and the team.
+ */
+export function PermanencePresence({inBoard = false}: {inBoard?: boolean} = {}) {
     const {socket} = useSocket();
     const [state, setState] = useState<PresenceState | null>(null);
     const [busy, setBusy] = useState(false);
@@ -129,9 +133,9 @@ export function PermanencePresence() {
     // Wraps on a phone: the chip and the buttons side by side ran off the screen
     return (
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            <ManagerChip managers={managers} me={me} busy={busy} manage={manage}/>
+            <ManagerChip managers={managers} me={me} busy={busy} manage={manage} inBoard={inBoard}/>
             {team && <TeamPopover team={team} busy={busy} onRemove={(id) => leave(id)} manage={manage}/>}
-            {me.canJoin && (me.present ? (
+            {me.canJoin && !(inBoard && me.manager) && (me.present ? (
                 <Button variant="outline" onClick={() => leave()} disabled={busy}
                         title="Vous ne recevrez plus d'écoutes">
                     {busy ? <Loader2 className="animate-spin"/> : <LogOut/>} Quitter la permanence
@@ -147,11 +151,12 @@ export function PermanencePresence() {
 }
 
 /** Who runs the permanence, for everyone; taking or leaving the role for those who may (#334). */
-function ManagerChip({managers, me, busy, manage}: {
+function ManagerChip({managers, me, busy, manage, inBoard}: {
     managers: NonNullable<PresenceState["managers"]>;
     me: PresenceState["me"];
     busy: boolean;
     manage: (action: ManagerAction, userId?: string) => Promise<void>;
+    inBoard: boolean;
 }) {
     const names = managers.map(m => m.name).join(" et ");
     return (
@@ -169,7 +174,7 @@ function ManagerChip({managers, me, busy, manage}: {
                     <ShieldPlus/> {managers.length ? "Référent aussi" : "Prendre la main"}
                 </Button>
             )}
-            {me.manager && (
+            {me.manager && !inBoard && (
                 <Button variant="ghost" disabled={busy} onClick={() => manage("release")}
                         title="Ne plus être référent : passez plutôt la main depuis l'équipe si quelqu'un vous remplace">
                     Quitter le rôle

@@ -14,8 +14,10 @@ import {
     ShieldAlert,
     TvMinimalPlay,
     UserRoundPlus,
-    X
+    X,
+    ArrowLeft,
 } from "lucide-react";
+import {diveOut} from "@/lib/dive";
 import * as LucideIcons from "lucide-react";
 import React, {FormEvent, useEffect, useMemo, useRef, useState} from "react";
 import {EventData, formVolunteer, Msg, MsgWithID} from "@/lib/interface";
@@ -1289,7 +1291,8 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
         <MentionContext.Provider value={mentionContext}>
         <ChannelMentionContext.Provider value={channelRefs}>
         <div className="flex flex-row w-full min-w-0">
-            <div className={cn("flex flex-col relative gap-4 flex-1 min-w-0", compact ? "h-full p-2" : "h-svh p-3")} ref={rootDivRef}>
+            <div className={cn("flex flex-col relative gap-4 flex-1 min-w-0", compact ? "h-full p-2" : "h-svh p-3")} ref={rootDivRef}
+                 data-dive-page={isTicket && !compact ? "" : undefined}>
                 {directOther && (() => {
                     return (
                         // Who this conversation is with (not whether they are there: statuses show
@@ -1316,8 +1319,9 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                 <div className="flex flex-col flex-grow overflow-y-auto" ref={messagesContainerRef}
                      role="log" aria-live="polite" aria-relevant="additions" aria-label={`Messages${channelName ? ` : ${channelName}` : ""}`}
                      aria-busy={loadingMessages || loadingOlder}>
-                    {/* Room for the toolbars floating above (none in a direct conversation, which has its header) */}
-                    <div className={cn("shrink-0", isDirect ? "h-2" : "h-28")}/>
+                    {/* Room for the toolbars floating above (none in a direct conversation, which has its header,
+                        nor in the permanence's chat in a panel, whose voice channel is in the panel's header) */}
+                    <div className={cn("shrink-0", isDirect || (compact && status === 0 && !isVolunteers && channelID !== "1") ? "h-2" : "h-28")}/>
                     {loadingMessages ? (
                         <div className="flex flex-col gap-4 px-2 py-2">
                             {skeletonItems.map((item, i) => (
@@ -1451,11 +1455,11 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                         <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
                             <PurgeChannelButton channelId={channelID}/>
                         </div>
-                    ) : !isDirect && (
-                        <div className={cn("absolute right-6 flex flex-row flex-wrap justify-end gap-2 z-20", compact ? "top-4 left-4" : "top-6 left-14 md:left-6")}>
-                            {/* In a panel, the page around it already has the presence and the trainees */}
-                            {!compact && <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>}
-                            {!compact && <PermanencePresence/>}
+                    ) : !isDirect && !compact && (
+                        // In a panel, the page around it has the presence, the trainees and the voice channel (in the panel's header)
+                        <div className="absolute right-6 flex flex-row flex-wrap justify-end gap-2 z-20 top-6 left-14 md:left-6">
+                            <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
+                            <PermanencePresence/>
                             <PermanenceVoiceControls channelId={channelID}/>
                         </div>
                     )) : observation ? (
@@ -1466,6 +1470,13 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                     ) :
                         // Wraps on narrow screens rather than running under the menu button
                         <div className="absolute top-6 left-14 md:left-6 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
+                            {/* The referent: back to « Suivi de permanence », the écoute shrinking into its card there */}
+                            {canAttribute && !compact && (
+                                <Button variant="outline" className="mr-auto" onClick={() => diveOut(router, channelID)}
+                                        title="Revenir au Suivi de permanence">
+                                    <ArrowLeft aria-hidden/> Suivi de permanence
+                                </Button>
+                            )}
                             <AlertDialog open={assignOpen} onOpenChange={(open) => {
                                 setAssignOpen(open);
                                 // Who joined or finished an écoute since the page was opened

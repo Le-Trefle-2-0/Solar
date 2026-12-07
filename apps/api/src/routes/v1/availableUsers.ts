@@ -96,12 +96,17 @@ export async function registerAvailableUsersRoutes(app: FastifyInstance, deps: A
             const ineligible = await ineligibleVolunteers(deps, ticket.discordUserID);
             if (lists === 'ineligible') return reply.send({ineligible});
 
-            // The picker: present in the permanence, free, and not ineligible for this person
-            const excluded = new Set(ineligible.map(u => u.id));
+            // The picker: present in the permanence, free, and not ineligible for this person.
+            // `withIneligible=1` (« Suivi de permanence »): the ineligible ones too, with `until`, for a
+            // warning to the referent: the 30-day rule is the association's, never a lock (assign takes them)
+            const until = new Map(ineligible.map(u => [u.id, u.until]));
+            const withIneligible = (req.query as {withIneligible?: unknown}).withIneligible === '1';
             const {permanenceOn, present, busy} = await deps.assignable();
             return reply.send((await deps.findUsers())
-                .filter(u => !excluded.has(u.id) && !busy.has(u.id) && (!permanenceOn || present.has(u.id)))
-                .map(u => ({id: u.id, name: u.name})));
+                .filter(u => (withIneligible || !until.has(u.id)) && !busy.has(u.id) && (!permanenceOn || present.has(u.id)))
+                .map(u => until.has(u.id) ? {id: u.id, name: u.name, until: until.get(u.id)} : {id: u.id, name: u.name})
+                // Those who may take it first
+                .sort((a, b) => Number('until' in a) - Number('until' in b)));
         } catch (e) {
             console.error('Failed to compute available users:', e);
             return reply.status(500).send({success: false, error: 'Failed to compute available users'});
