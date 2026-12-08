@@ -25,7 +25,8 @@ export const DEFAULT_ROLES: {name: string; weight: number; icon: string; permiss
         name: 'Référent Bénévole Écoutant', weight: 50, icon: 'UserCheck', permissions: [
             'tickets.attribute', 'tickets.read_all', 'tickets.send_message_all', 'tickets.send_message',
             'tickets.close', 'tickets.transmission', 'tickets.launch_voice',
-            'management.view_transmission',
+            // The écoutes history and the statistics: these two pages of the administration only
+            'management.view_transmission', 'management.ticket_history', 'management.view_stats',
             'permanence.open', 'permanence.close', 'permanence.register', 'permanence.unregister',
             'permanence.register_other_all', 'permanence.register_other_user',
             'permanence.unregister_other_all', 'permanence.unregister_other_user',
