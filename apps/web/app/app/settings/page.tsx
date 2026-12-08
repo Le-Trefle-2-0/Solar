@@ -39,7 +39,6 @@ import {
     Fingerprint,
     Key,
     Loader2,
-    Lock,
     LogOut,
     Music,
     X,
@@ -59,7 +58,8 @@ import {VoiceModeSettings} from "@/components/settings/voice-mode-settings";
 import {SoundSettings} from "@/components/settings/sound-settings";
 import {AboutSettings} from "@/components/settings/about-settings";
 import {BugReportSettings} from "@/components/settings/bug-report-settings";
-import {DiscordProfileSync} from "@/components/settings/discord-profile-sync";
+import {DiscordProfileSync, type SyncState} from "@/components/settings/discord-profile-sync";
+import {useConfirm} from "@/components/ui/confirm-dialog";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 import {describeDevice} from "@/lib/devices";
 import {cleanPseudo, isValidPseudo, PSEUDO_ERROR, PSEUDO_MAX} from "@/lib/pseudo";
@@ -168,8 +168,15 @@ export default function SettingsPage() {
     const [sessionsError, setSessionsError] = useState<'stale' | 'failed' | null>(null);
     const [accounts, setAccounts] = useState<any[]>([]);
     const [accountsLoaded, setAccountsLoaded] = useState(false);
-    /** Pseudo and photo follow Discord: not changed here meanwhile */
-    const [discordSynced, setDiscordSynced] = useState(false);
+    /** Which of the pseudo and photo follow Discord: setting one here stops its sync (after a warning) */
+    const [discordFields, setDiscordFields] = useState({name: false, image: false});
+    /** Read again by the sync card after a synced field was set here */
+    const [syncRefresh, setSyncRefresh] = useState(0);
+    const onSyncState = useCallback((state: SyncState) => setDiscordFields({
+        name: state.enabled && state.fields.name,
+        image: state.enabled && state.fields.image,
+    }), []);
+    const [confirm, confirmDialog] = useConfirm();
     const tour = useTour();
 
     const fetchSessions = async () => {
@@ -226,6 +233,12 @@ export default function SettingsPage() {
             return;
         }
 
+        if (discordFields.image && !await confirm({
+            title: "Arrêter la synchronisation de votre photo ?",
+            description: "Modifier votre photo arrête sa synchronisation avec Discord. Vous pourrez la resynchroniser plus bas.",
+            action: "Changer la photo",
+        })) return;
+
         const reader = new FileReader();
         reader.onloadend = async () => {
             const base64String = reader.result as string;
@@ -239,6 +252,7 @@ export default function SettingsPage() {
                 toast.error(error.message || "Erreur lors de la mise à jour de l'image");
             } else {
                 toast.success("Photo de profil mise à jour");
+                if (discordFields.image) setSyncRefresh(n => n + 1);
                 router.refresh();
             }
         };
@@ -252,18 +266,25 @@ export default function SettingsPage() {
         // The pseudo Solar shows, never the username used to sign in (strict, and not shown)
         const pseudo = cleanPseudo(formData.get("pseudo"));
         const current = cleanPseudo((user as {displayUsername?: string | null}).displayUsername);
-        if (!discordSynced && !isValidPseudo(pseudo)) return toast.error(PSEUDO_ERROR);
+        const pseudoChanged = pseudo !== current;
+        if (pseudoChanged && !isValidPseudo(pseudo)) return toast.error(PSEUDO_ERROR);
+        // Following Discord: a pseudo of their own stops its sync, once confirmed
+        if (pseudoChanged && discordFields.name && !await confirm({
+            title: "Arrêter la synchronisation de votre pseudo ?",
+            description: "Modifier votre pseudo arrête sa synchronisation avec Discord. Vous pourrez le resynchroniser plus bas.",
+            action: "Enregistrer",
+        })) return;
 
         setLoading(true);
-        // Synced with Discord: the pseudo follows Discord, only the full name is saved. Otherwise
-        // the pseudo only when it changed (empty: Solar shows the full name)
-        const {error} = await authClient.updateUser(!discordSynced && pseudo !== current ? {name, displayUsername: pseudo} : {name});
+        // The pseudo only when it changed (empty: Solar shows the full name)
+        const {error} = await authClient.updateUser(pseudoChanged ? {name, displayUsername: pseudo} : {name});
         setLoading(false);
 
         if (error) {
             toast.error(error.code === "INVALID_DISPLAY_USERNAME" ? PSEUDO_ERROR : error.message || "Erreur lors de la mise à jour");
         } else {
             toast.success("Profil mis à jour avec succès");
+            if (pseudoChanged && discordFields.name) setSyncRefresh(n => n + 1);
             router.refresh();
         }
     };
@@ -668,7 +689,7 @@ export default function SettingsPage() {
                                         <div className="space-y-4 flex-1 max-w-sm">
                                             <div className="space-y-2">
                                                 <Label htmlFor="imageFile">Photo de profil</Label>
-                                                <Button type="button" variant="outline" className="gap-2" disabled={discordSynced}
+                                                <Button type="button" variant="outline" className="gap-2" disabled={loading}
                                                         onClick={() => document.getElementById("imageFile")?.click()}>
                                                     <Upload className="h-4 w-4" aria-hidden/>
                                                     Choisir une photo
@@ -683,7 +704,7 @@ export default function SettingsPage() {
                                                     onChange={handleImageUpload}
                                                 />
                                                 <p className="text-xs text-muted-foreground">
-                                                    {discordSynced ? "Suit votre photo Discord : arrêtez la synchronisation pour la modifier." : "JPEG ou PNG."}
+                                                    {discordFields.image ? "Suit votre photo Discord. Modifier votre photo arrête sa synchronisation avec Discord." : "JPEG ou PNG."}
                                                 </p>
                                             </div>
                                         </div>
@@ -702,24 +723,20 @@ export default function SettingsPage() {
                                         <div className="space-y-2">
                                             <Label htmlFor="pseudo" className="flex items-center gap-1.5">
                                                 Pseudo
-                                                {discordSynced && <Lock className="h-3 w-3 text-muted-foreground" aria-hidden/>}
                                             </Label>
                                             <Input
-                                                key={discordSynced ? "synced" : "own"}
+                                                key={discordFields.name ? "synced" : "own"}
                                                 id="pseudo"
                                                 name="pseudo"
                                                 defaultValue={(user as {displayUsername?: string | null}).displayUsername || ""}
                                                 placeholder={user.name || "Votre pseudo"}
                                                 maxLength={PSEUDO_MAX}
                                                 autoComplete="nickname"
-                                                readOnly={discordSynced}
-                                                aria-readonly={discordSynced}
                                                 aria-describedby="pseudo-help"
-                                                className={discordSynced ? "bg-muted text-muted-foreground cursor-not-allowed" : undefined}
                                             />
                                             <p id="pseudo-help" className="text-xs text-muted-foreground">
-                                                {discordSynced
-                                                    ? "Suit votre pseudo Discord : arrêtez la synchronisation pour le modifier."
+                                                {discordFields.name
+                                                    ? "Suit votre pseudo Discord. Modifier votre pseudo arrête sa synchronisation avec Discord."
                                                     : "Le nom affiché dans Solar. Laissé vide, c'est votre nom complet."}
                                             </p>
                                         </div>
@@ -731,7 +748,8 @@ export default function SettingsPage() {
                                 </form>
                             </CardContent>
                         </Card>
-                        <DiscordProfileSync linked={accounts.some(a => a.providerId === "discord")} onEnabledChange={setDiscordSynced}/>
+                        <DiscordProfileSync linked={accounts.some(a => a.providerId === "discord")} onStateChange={onSyncState} refreshKey={syncRefresh}/>
+                        {confirmDialog}
                         <Card>
                             <CardHeader>
                                 <CardTitle>Visite guidée</CardTitle>

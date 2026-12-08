@@ -3,11 +3,14 @@
 Une application [Tauri 2](https://tauri.app) : une fenêtre sur l'application web Solar, plus ce qu'un onglet de
 navigateur ne sait pas faire :
 
-- **icône dans la zone de notification** (barre des menus sur macOS) : fermer la fenêtre laisse Solar tourner ;
-- **notifications natives** quand la fenêtre est fermée, réduite ou derrière une autre : message dans une de mes
+- **bouton de fermeture (croix)** au choix, dans *Paramètres → Notifications* : « Quitter l'application » (par
+  défaut ; sur macOS la fenêtre se ferme et Solar reste dans le Dock, sans rien faire tourner) ou « Réduire en
+  arrière-plan » (Solar reste dans la zone de notification, ou la barre des menus sur macOS, et continue de prévenir) ;
+- **notifications natives** quand la fenêtre est réduite, derrière une autre ou fermée en arrière-plan : message dans une de mes
   écoutes, écoute qui m'est attribuée, permanence où je suis inscrit·e qui va commencer. Chaque bénévole choisit
   lesquelles dans *Paramètres → Notifications*. Elles ne montrent jamais le contenu d'une écoute ;
-- **lancement au démarrage** de l'ordinateur, directement en arrière-plan (réglage dans le même onglet) ;
+- **pas de lancement au démarrage** de l'ordinateur : l'option a été retirée, et une inscription laissée par une
+  version précédente est supprimée au lancement suivant (un lancement venu de cette inscription se ferme aussitôt) ;
 - **une seule instance**, taille et position de la fenêtre mémorisées ;
 - **liens `solar://`** : `solar://app/ticket/<id>` ouvre cette écoute dans l'application ;
 - les liens vers d'autres sites s'ouvrent dans le navigateur ;

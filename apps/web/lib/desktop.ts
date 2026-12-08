@@ -64,17 +64,9 @@ export async function sendTestNotification(): Promise<{ ok: true } | { ok: false
     return result.ok ? {ok: true} : {ok: false, error: result.error};
 }
 
-export async function isAutostartEnabled(): Promise<boolean | null> {
-    return valueOf(await call<boolean>('autostart_enabled'));
-}
-
-export async function setAutostart(enabled: boolean): Promise<boolean> {
-    return (await call<null>('set_autostart', {enabled})).ok;
-}
-
 /**
- * What the window's close button does: true, it quits Solar; false (the default), Solar stays in
- * the tray. Null when the app is too old to know (the setting is then not offered).
+ * What the window's close button does: true, it quits Solar (the default); false,
+ * Solar stays in the tray. Null when the app is too old to know (the setting is then not offered).
  */
 export async function closeQuits(): Promise<boolean | null> {
     return valueOf(await call<boolean>('close_quits'));

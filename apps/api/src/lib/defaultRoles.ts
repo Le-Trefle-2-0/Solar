@@ -17,7 +17,7 @@ export const DEFAULT_ROLES: {name: string; weight: number; icon: string; permiss
     // No access to listening content, accounts or identity documents.
     {
         name: 'Administrateur Système', weight: 80, icon: 'Wrench', permissions: [
-            'settings.manage', 'messages.manage', 'management.view_stats', 'system.debug',
+            'settings.manage', 'messages.manage', 'messages.delete', 'management.view_stats', 'system.debug',
         ],
     },
     // Listening managers: run the planning, assign tickets, step into any ticket
@@ -29,7 +29,7 @@ export const DEFAULT_ROLES: {name: string; weight: number; icon: string; permiss
             'permanence.open', 'permanence.close', 'permanence.register', 'permanence.unregister',
             'permanence.register_other_all', 'permanence.register_other_user',
             'permanence.unregister_other_all', 'permanence.unregister_other_user',
-            'messages.purge_channel',
+            'messages.purge_channel', 'messages.delete',
         ],
     },
     // Communication team

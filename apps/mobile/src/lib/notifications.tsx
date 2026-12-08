@@ -22,7 +22,7 @@ type NoticeData =
   | { kind: 'spectate' }
   | { kind: 'transmission'; channelId: string }
   | { kind: 'planning'; eventId: string }
-  | { kind: 'reinforcement'; eventId: string };
+  | { kind: 'reinforcement'; eventId: string; voice?: boolean };
 
 // While the app is open, it shows things itself: no banner over it, as on the desktop
 Notifications.setNotificationHandler({

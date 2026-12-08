@@ -16,7 +16,8 @@ import {
 } from "better-auth/plugins";
 import {apiKey} from "@better-auth/api-key";
 import {userAdditionalFields} from "./security/userFields";
-import {APIError, getSessionFromCtx} from "better-auth/api";
+import {fieldsStoppedBy} from "./discordSyncFields";
+import {APIError} from "better-auth/api";
 import {allowResetEmail} from "./security/resetEmailLimit";
 import {escapeHtml} from "./security/escape";
 import {TRUSTED_PROXIES} from "./security/clientAddress";
@@ -274,17 +275,8 @@ export const auth = betterAuth({
                 if (typeof body.image === "string" && !AVATAR_DATA_URL.test(body.image)) {
                     throw new APIError("BAD_REQUEST", {message: "Choisissez une image (JPEG, PNG, WebP ou GIF)."});
                 }
-                // Synced with Discord: the pseudo, photo and banner follow Discord and are not changed here
-                const synced = body as Record<string, unknown>;
-                if (["image", "username", "displayUsername", "banner"].some(k => synced[k] !== undefined)) {
-                    const session = await getSessionFromCtx(context as any).catch(() => null);
-                    if (session) {
-                        const user = await prisma.user.findUnique({where: {id: session.user.id}, select: {discordSync: true}});
-                        if (user?.discordSync) {
-                            throw new APIError("FORBIDDEN", {message: "Votre pseudo, votre photo et votre bannière suivent Discord : arrêtez la synchronisation pour les modifier ici."});
-                        }
-                    }
-                }
+                // Synced with Discord: a pseudo or photo set here stops that field's sync
+                // (databaseHooks.user.update below), so the next sync keeps it
             }
             if (path.includes("sign-up")) {
                 // Accounts are created by invitation only (Bénévoles tab). The first, the owner's, is
@@ -313,6 +305,22 @@ export const auth = betterAuth({
             },
         },
         user: {
+            update: {
+                // The member's own profile edit (update-user): a pseudo or photo set by hand while
+                // it follows Discord stops that field's sync, instead of being overwritten by the
+                // next one. Only once the update passed every check, right before it is written
+                before: async (data, ctx) => {
+                    const endpoint = ctx as { path?: string; context?: { session?: { user?: { id?: string } } } } | null;
+                    const id = endpoint?.path === "/update-user" ? endpoint.context?.session?.user?.id : undefined;
+                    if (!id || !["displayUsername", "username", "image"].some(k => data[k] !== undefined)) return;
+                    const current = await prisma.user.findUnique({
+                        where: {id},
+                        select: {discordSync: true, discordSyncName: true, discordSyncImage: true, displayUsername: true, username: true, image: true},
+                    });
+                    const stopped = fieldsStoppedBy(current, data);
+                    if (Object.keys(stopped).length) await prisma.user.update({where: {id}, data: stopped});
+                },
+            },
             create: {
                 // The very first account (created at setup, sign-up is closed afterwards) owns the app
                 after: async (user) => {

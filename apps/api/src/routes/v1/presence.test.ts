@@ -232,8 +232,8 @@ test('reinforcement: the active managers only, during a permanence, once every t
             currentPermanence: async () => (permanence === undefined ? evening : permanence),
             notify: async () => undefined,
             managers: async () => ['ref'],
-            callReinforcement: async (e) => {
-                calls.push(e.id);
+            callReinforcement: async (e, kind) => {
+                calls.push(`${e.id}:${kind}`);
                 return retry ? {retryAt: new Date('2026-12-02T20:10:00Z')} : {sent: 4};
             },
         } as unknown as PresenceDeps);
@@ -244,9 +244,32 @@ test('reinforcement: the active managers only, during a permanence, once every t
     assert.equal((await make('ref2').inject({method: 'POST', url: '/v1/permanence/reinforcement'})).statusCode, 403);
     assert.equal((await make('ref', null).inject({method: 'POST', url: '/v1/permanence/reinforcement'})).statusCode, 409);
     const ok = await make('ref').inject({method: 'POST', url: '/v1/permanence/reinforcement'});
-    assert.deepEqual(ok.json(), {success: true, sent: 4});
+    assert.deepEqual(ok.json(), {success: true, sent: 4, kind: 'classic'});
     const soon = await make('ref', undefined, true).inject({method: 'POST', url: '/v1/permanence/reinforcement'});
     assert.equal(soon.statusCode, 429);
     assert.equal(soon.json().retryAt, '2026-12-02T20:10:00.000Z');
-    assert.deepEqual(calls, [evening.id, evening.id]);
+    assert.deepEqual(calls, [`${evening.id}:classic`, `${evening.id}:classic`]);
+});
+
+test('reinforcement: classic or voice, chosen by the manager', async () => {
+    const calls: string[] = [];
+    const app = Fastify();
+    registerPresenceRoutes(app, {
+        authenticate: async () => 'ref',
+        getPermissions: async (id) => PERMS[id] ?? [],
+        currentPermanence: async () => evening,
+        notify: async () => undefined,
+        managers: async () => ['ref'],
+        callReinforcement: async (_e, kind) => {
+            calls.push(kind);
+            return {sent: kind === 'voice' ? 1 : 4};
+        },
+    } as unknown as PresenceDeps);
+    const voice = await app.inject({method: 'POST', url: '/v1/permanence/reinforcement', payload: {kind: 'voice'}});
+    assert.deepEqual(voice.json(), {success: true, sent: 1, kind: 'voice'});
+    const classic = await app.inject({method: 'POST', url: '/v1/permanence/reinforcement', payload: {kind: 'classic'}});
+    assert.equal(classic.json().kind, 'classic');
+    const bad = await app.inject({method: 'POST', url: '/v1/permanence/reinforcement', payload: {kind: 'video'}});
+    assert.equal(bad.statusCode, 400);
+    assert.deepEqual(calls, ['voice', 'classic']);
 });

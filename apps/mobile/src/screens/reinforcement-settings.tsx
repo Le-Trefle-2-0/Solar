@@ -20,15 +20,17 @@ const endIn = (ms: number) => new Date(Date.now() + ms).toISOString();
 
 const until = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
-export type ReinforcementPrefs = { reinforcementCalls: boolean; reinforcementPausedUntil: string | null };
+export type ReinforcementPrefs = { reinforcementCalls: boolean; reinforcementPausedUntil: string | null; reinforcementVoice?: boolean };
 
 /**
  * The reinforcement calls: a manager short of volunteers during a permanence calls everyone who
- * may take écoutes. Each volunteer takes them or not, and may pause them for some time off.
+ * may take écoutes. Each volunteer takes them or not, says whether a voice reinforcement suits too
+ * (`canVoice`: those who may take voice écoutes), and may pause them for some time off.
  */
-export function ReinforcementSettings({ prefs, change }: {
+export function ReinforcementSettings({ prefs, canVoice = false, change }: {
   prefs: ReinforcementPrefs;
-  change: (changes: { reinforcementCalls?: boolean; reinforcementPausedUntil?: string | null }) => Promise<void>;
+  canVoice?: boolean;
+  change: (changes: { reinforcementCalls?: boolean; reinforcementPausedUntil?: string | null; reinforcementVoice?: boolean }) => Promise<void>;
 }) {
   const [picking, setPicking] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -82,6 +84,13 @@ export function ReinforcementSettings({ prefs, change }: {
         title="Recevoir les appels à renfort"
         accessory={<Switch value={prefs.reinforcementCalls} onValueChange={v => void change({ reinforcementCalls: v })} trackColor={{ true: SOLAR_GREEN }} accessibilityLabel="Recevoir les appels à renfort" />}
       />
+      {prefs.reinforcementCalls && canVoice && (
+        <Row
+          title="Disponible pour un renfort vocal"
+          subtitle="Recevoir aussi les appels à renfort vocal, pour prendre des écoutes en vocal"
+          accessory={<Switch value={!!prefs.reinforcementVoice} onValueChange={v => void change({ reinforcementVoice: v })} trackColor={{ true: SOLAR_GREEN }} accessibilityLabel="Disponible pour un renfort vocal" />}
+        />
+      )}
       {prefs.reinforcementCalls && (
         <Row
           title="Pause"

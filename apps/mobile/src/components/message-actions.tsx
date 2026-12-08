@@ -8,10 +8,11 @@ import type { Message } from '@/lib/types';
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 /**
- * What a long press on a message offers: a reaction (tapping one already given takes it back), or
- * answering it. The message is shown again so it is clear which one is concerned.
+ * What a long press on a message offers: a reaction (tapping one already given takes it back),
+ * answering it, or deleting it (`onDelete`, when allowed). The message is shown again so it is
+ * clear which one is concerned.
  */
-export function MessageActions({ message, author, mine, onReact, onMore, onReply, onClose }: {
+export function MessageActions({ message, author, mine, onReact, onMore, onReply, onDelete, onClose }: {
   message: Message | null;
   author: string;
   /** Emojis I already gave this message */
@@ -20,6 +21,8 @@ export function MessageActions({ message, author, mine, onReact, onMore, onReply
   /** Every emoji: the full picker */
   onMore: () => void;
   onReply: () => void;
+  /** Its author, or a holder of messages.delete: asks for confirmation first */
+  onDelete?: () => void;
   onClose: () => void;
 }) {
   return (
@@ -63,6 +66,15 @@ export function MessageActions({ message, author, mine, onReact, onMore, onReply
               <Text style={styles.actionText}>Répondre</Text>
               <SymbolView name={{ ios: 'arrowshape.turn.up.left', android: 'reply' }} size={18} tintColor={colors.label} />
             </Pressable>
+            {onDelete && (
+              <Pressable
+                onPress={onDelete}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.action, pressed && { backgroundColor: colors.separator }]}>
+                <Text style={[styles.actionText, styles.destructive]}>Supprimer</Text>
+                <SymbolView name={{ ios: 'trash', android: 'delete' }} size={18} tintColor={colors.danger} />
+              </Pressable>
+            )}
           </Pressable>
         )}
       </Pressable>
@@ -138,5 +150,8 @@ const styles = StyleSheet.create({
   actionText: {
     fontSize: 17,
     color: colors.label,
+  },
+  destructive: {
+    color: colors.danger,
   },
 });

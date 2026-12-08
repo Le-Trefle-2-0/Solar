@@ -27,6 +27,7 @@ import {TicketInfoDialog, TicketInfoPanel, useTicketInfo} from "@/components/tic
 import {TicketTimers} from "@/components/ticket-timers";
 import {PermanencePresence} from "@/components/permanence-presence";
 import {PurgeChannelButton} from "@/components/purge-channel-button";
+import {usePermissions} from "@/hooks/use-permissions";
 import {ObservationBar, SpectatePanel, useSpectate} from "@/components/spectate-panel";
 import {z, ZodError} from "zod";
 import {toast} from "sonner";
@@ -199,7 +200,10 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
     const [localStream, setLocalStream] = useState<MediaStream | null>(null);
     const [available, setAvailable] = useState<formVolunteer[]>([]);
     const {toggleSidebar} = useSidebar();
-    const [canManageMessages, setCanManageMessages] = useState(false);
+    const {can} = usePermissions();
+    // Deleting others' messages: messages.delete wherever the reader sees the channel, messages.manage
+    // only in the channels open to every member (never an écoute nor a conversation). The API checks again.
+    const canManageMessages = can("messages.delete") || (can("messages.manage") && status === 0 && !isDirect);
     const [eventInfo, setEventInfo] = useState<EventData | null>(null);
     const [loadingEvent, setLoadingEvent] = useState(false);
     const [eventDialogOpen, setEventDialogOpen] = useState(false);
@@ -992,12 +996,6 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
             socket.off('ticketVoice', onVoice);
         };
     }, [socket, channelID]);
-
-    useEffect(() => {
-        apiFetch('/v1/permissions/messages/manage')
-            .then(d => setCanManageMessages(!!d.canManage))
-            .catch(() => setCanManageMessages(false));
-    }, []);
 
     useEffect(() => {
         const el = messagesContainerRef.current;

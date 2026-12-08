@@ -20,22 +20,42 @@ async function checkAuth(req: any, reply: any) {
     return userId;
 }
 
-async function hasManagePermission(userId: string) {
-    const perms = await getUserPermissions(userId);
-    return hasPermission(perms, 'messages.manage');
+export const DELETE_PERMISSION = 'messages.delete';
+
+export interface MessageChangeDeps {
+    getAccess: (userId: string, channelId: string) => Promise<{read: boolean; write: boolean}>;
+    getPermissions: (userId: string) => Promise<string[]>;
+    /** The channel is open to every member (the chats a purge may empty) */
+    isOpenChannel: (channelId: string) => Promise<boolean>;
 }
+
+const defaultChangeDeps: MessageChangeDeps = {
+    getAccess: getChannelAccess,
+    getPermissions: getUserPermissions,
+    isOpenChannel: async channelId =>
+        (await purgeableKind(channelId, async id => !!(await findTicketAccess(id)), isPermanenceChannel)) !== null,
+};
 
 /**
  * Who may edit or delete a message: its author while they may still write in its channel (not once
  * taken off an écoute), and a holder of messages.manage only in the channels open to every member
  * (never an écoute nor a direct conversation, which no permission opens), as the channel purge.
+ * Deleting only: a holder of messages.delete removes any message of a channel they may read, the
+ * écoutes and conversations they already see included (it never opens one to them).
  */
-async function mayChangeMessage(userId: string, message: {userId: string | null; channelId: string; ticketId: number | null}) {
-    const access = await getChannelAccess(userId, message.channelId);
-    if (message.userId === userId) return access.write;
-    if (message.ticketId || !access.read) return false;
-    const kind = await purgeableKind(message.channelId, async channelId => !!(await findTicketAccess(channelId)), isPermanenceChannel);
-    return kind !== null && await hasManagePermission(userId);
+export async function mayChangeMessage(
+    userId: string,
+    message: {userId: string | null; channelId: string; ticketId: number | null},
+    action: 'edit' | 'delete',
+    deps: MessageChangeDeps = defaultChangeDeps,
+): Promise<boolean> {
+    const access = await deps.getAccess(userId, message.channelId);
+    if (message.userId === userId && access.write) return true;
+    if (!access.read) return false;
+    const perms = await deps.getPermissions(userId);
+    if (action === 'delete' && hasPermission(perms, DELETE_PERMISSION)) return true;
+    if (message.userId === userId || message.ticketId) return false;
+    return hasPermission(perms, 'messages.manage') && await deps.isOpenChannel(message.channelId);
 }
 
 /** The écoute a message belongs to is still open (#266). */
@@ -92,7 +112,7 @@ export async function registerMessageRoutes(app: FastifyInstance) {
         const message = await prisma.message.findUnique({where: {id: messageIdNum}});
         if (!message) return reply.status(404).send({success: false, error: 'Not found'});
 
-        if (!(await mayChangeMessage(userId, message))) return reply.status(403).send({success: false, error: 'Forbidden'});
+        if (!(await mayChangeMessage(userId, message, 'delete'))) return reply.status(403).send({success: false, error: 'Forbidden'});
         if (!(await messageWritable(message.ticketId))) return reply.status(409).send({success: false, error: 'ticket_closed'});
 
         await prisma.reaction.deleteMany({where: {messageID: messageIdNum}});
@@ -122,7 +142,7 @@ export async function registerMessageRoutes(app: FastifyInstance) {
         const message = await prisma.message.findUnique({where: {id: messageIdNum}});
         if (!message) return reply.status(404).send({success: false, error: 'Not found'});
 
-        if (!(await mayChangeMessage(userId, message))) return reply.status(403).send({success: false, error: 'Forbidden'});
+        if (!(await mayChangeMessage(userId, message, 'edit'))) return reply.status(403).send({success: false, error: 'Forbidden'});
         if (!(await messageWritable(message.ticketId))) return reply.status(409).send({success: false, error: 'ticket_closed'});
 
         const updated = await prisma.message.update({

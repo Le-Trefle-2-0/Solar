@@ -62,3 +62,11 @@ export async function authenticate(req: any): Promise<string | null> {
 
     return null;
 }
+
+/** The sign-in (session id) behind the request's JWT, when it carries one that is still open */
+export async function sessionIdOf(req: any): Promise<string | null> {
+    const jwt = await verifyAuthorizationHeader(req.headers?.authorization);
+    const sid = jwt ? readSessionId(jwt) : null;
+    const userId = typeof jwt?.sub === 'string' ? jwt.sub : null;
+    return sid && userId && await isSessionActive(sid, userId) ? sid : null;
+}

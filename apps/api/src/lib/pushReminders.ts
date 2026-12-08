@@ -56,14 +56,34 @@ export function gapsOf(slots: Array<{role: string; goal: number; filled: number}
     return [...byRole].map(([role, missing]) => ({role, missing}));
 }
 
-/** Whether a volunteer takes reinforcement calls now: on, and not paused (time off). */
-export function reinforcementWanted(prefs: {reinforcementCalls: boolean; reinforcementPausedUntil: Date | null}, now: number): boolean {
+/** A classic reinforcement (come and take écoutes), or a voice one (take voice écoutes). */
+export type ReinforcementKind = 'classic' | 'voice';
+
+/**
+ * Whether a volunteer takes reinforcement calls now: on, and not paused (time off). A voice
+ * reinforcement only for those who also said they are available for one.
+ */
+export function reinforcementWanted(
+    prefs: {reinforcementCalls: boolean; reinforcementPausedUntil: Date | null; reinforcementVoice?: boolean},
+    now: number,
+    kind: ReinforcementKind = 'classic',
+): boolean {
     if (!prefs.reinforcementCalls) return false;
+    if (kind === 'voice' && !prefs.reinforcementVoice) return false;
     return !prefs.reinforcementPausedUntil || prefs.reinforcementPausedUntil.getTime() <= now;
 }
 
-export function reinforcementNotice(event: {id: string; title: string}, waiting: number): PushNotice {
+export function reinforcementNotice(event: {id: string; title: string}, waiting: number, kind: ReinforcementKind = 'classic'): PushNotice {
     const queue = waiting === 0 ? '' : waiting === 1 ? ' : 1 écoute attend' : ` : ${waiting} écoutes attendent`;
+    if (kind === 'voice') {
+        return {
+            title: 'Renfort vocal demandé',
+            body: `La permanence « ${event.title} » a besoin de renfort pour des écoutes vocales${queue}. Pouvez-vous la rejoindre ?`,
+            data: {kind: 'reinforcement', eventId: event.id, voice: true},
+            key: `reinforcement:${event.id}:voice`,
+            categoryId: 'reinforcement',
+        };
+    }
     return {
         title: 'Renfort demandé',
         body: `La permanence « ${event.title} » manque de bénévoles${queue}. Pouvez-vous la rejoindre ?`,

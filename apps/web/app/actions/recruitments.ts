@@ -306,8 +306,11 @@ export async function createRecruitment(data: z.infer<typeof recruitmentSchema>)
         shortDescription = await summarizeDescription(validated.title, validated.description);
     }
 
+    // A new recruitment goes first; the admin list reorders them
+    const first = await prisma.recruitment.aggregate({_min: {order: true}});
     const recruitment = await prisma.recruitment.create({
         data: {
+            order: (first._min.order ?? 1) - 1,
             title: validated.title,
             description: validated.description,
             shortDescription: shortDescription,
@@ -433,6 +436,17 @@ export async function toggleRecruitment(id: string, enabled: boolean) {
     revalidatePath("/app/recruitments");
     revalidatePath(`/benevoles/${id}`);
     return {...recruitment, waitingCount: await prisma.recruitmentWaitlist.count({where: {recruitmentId: id}})};
+}
+
+/** Puts the recruitments in this order, in the admin as on the public page (closed ones still after open ones). */
+export async function reorderRecruitments(recruitmentIds: string[]) {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "recruitments.manage")) throw new Error("Non autorisé");
+    const ids = z.array(z.string().min(1).max(40)).max(500).parse(recruitmentIds);
+    await prisma.$transaction(ids.map((id, order) => prisma.recruitment.updateMany({where: {id}, data: {order}})));
+    revalidatePath("/app/recruitments");
+    revalidatePath("/benevoles");
+    return {success: true};
 }
 
 /** How many people wait for this recruitment to open, read just before confirming it (#327). */

@@ -36,3 +36,8 @@ export function openingWarning(count: number): string {
         ? "1 personne inscrite pour être prévenue recevra aussitôt un e-mail de rappel."
         : `${count} personnes inscrites pour être prévenues recevront aussitôt un e-mail de rappel.`;
 }
+
+/** The place of recruitments in every list: open ones first, then closed ones, each in the chosen order. */
+export function compareRecruitments(a: { enabled: boolean; order: number }, b: { enabled: boolean; order: number }): number {
+    return Number(b.enabled) - Number(a.enabled) || a.order - b.order;
+}

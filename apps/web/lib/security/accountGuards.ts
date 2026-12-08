@@ -1,4 +1,5 @@
 import {APIError, createAuthMiddleware, getSessionFromCtx} from "better-auth/api";
+import prisma from "../prisma";
 
 /*
  * What a session alone may not do, however it was obtained.
@@ -47,10 +48,23 @@ export function isAppLink(value: unknown): boolean {
 /** The cookies of a session, which a browser following the app's flow must not keep */
 const SESSION_COOKIE = /(^|[._])(session_token|session_data|dont_remember)=/;
 
+const REVOKING_PATHS = new Set(["/revoke-sessions", "/revoke-other-sessions", "/change-password"]);
+
 export const accountGuards = () => ({
     id: "account-guards",
     hooks: {
         before: [{
+            // Signing the other sessions out: the phones registered by them go with them (deleted
+            // with their session), and so do those registered before phones were tied to a session
+            matcher: (context: { path?: string }) => !!context.path && REVOKING_PATHS.has(context.path),
+            handler: createAuthMiddleware(async (ctx) => {
+                const body = (ctx.body ?? {}) as {revokeOtherSessions?: boolean};
+                if (ctx.path === "/change-password" && body.revokeOtherSessions !== true) return;
+                const session = await getSessionFromCtx(ctx);
+                if (!session) return;
+                await prisma.pushDevice.deleteMany({where: {userId: session.user.id, sessionId: null}}).catch(() => undefined);
+            }),
+        }, {
             matcher: (context: { path?: string }) => !!context.path && FRESH_PATHS.has(context.path),
             handler: createAuthMiddleware(async (ctx) => {
                 const session = await getSessionFromCtx(ctx);

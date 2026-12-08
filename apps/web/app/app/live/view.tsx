@@ -31,6 +31,7 @@ import {EditBar, PresetPicker, useLiveLayout, WidgetGallery} from "./layout-edit
 import {Tile, type TileOption, useSlide, useTileDrag} from "./tile";
 import {WatchWidget} from "./watch";
 import {ChatSwitcher, type DirectTarget} from "./chat-switcher";
+import {useReinforcementChoice} from "./reinforcement-dialog";
 import {directPath} from "@/lib/direct-channel";
 import {DEMO_CHAT, demoBoard} from "./demo";
 import {
@@ -636,6 +637,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     const demo = demoAt !== null;
     const [switching, setSwitching] = useState(false);
     const [confirm, confirmDialog] = useConfirm();
+    const [askReinforcement, reinforcementDialog] = useReinforcementChoice();
     // The referent's own layout (one per kind of screen), saved on their account
     const {layout, update: setLayout, ready: layoutReady} = useLiveLayout();
     const [editing, setEditing] = useState(false);
@@ -855,23 +857,22 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
         const already = calls && calls.count > 0
             ? `Déjà ${calls.count} appel${calls.count > 1 ? "s" : ""} à renfort pendant cette permanence${calls.lastAt ? ` (le dernier à ${time(calls.lastAt)})` : ""}. `
             : "";
-        const ok = await confirm({
-            title: "Appeler du renfort ?",
-            description: `${already}${waiting.length ? `${waiting.length} écoute${waiting.length > 1 ? "s attendent" : " attend"}, ` : ""}${available.length} bénévole${available.length > 1 ? "s" : ""} disponible${available.length > 1 ? "s" : ""}. Les bénévoles qui ne sont pas à la permanence recevront une notification sur leur téléphone leur demandant de la rejoindre.`,
-            action: "Appeler",
-        });
-        if (!ok) return;
+        // « Renfort classique » or « Renfort vocal »
+        const kind = await askReinforcement(`${already}${waiting.length ? `${waiting.length} écoute${waiting.length > 1 ? "s attendent" : " attend"}, ` : ""}${available.length} bénévole${available.length > 1 ? "s" : ""} disponible${available.length > 1 ? "s" : ""}.`);
+        if (!kind) return;
         setCalling(true);
         try {
-            const res = await apiFetch("/v1/permanence/reinforcement", {method: "POST", body: "{}"});
+            const res = await apiFetch("/v1/permanence/reinforcement", {method: "POST", body: JSON.stringify({kind})});
             reload();
             toast.success(res.sent === 0
-                ? "Appel envoyé, mais personne n'a pu être prévenu : les bénévoles absents ont désactivé ou mis en pause les appels, ou n'ont pas l'application."
-                : `${res.sent} bénévole${res.sent > 1 ? "s ont" : " a"} reçu l'appel.`);
+                ? kind === "voice"
+                    ? "Appel envoyé, mais personne n'a pu être prévenu : aucun bénévole absent ne s'est dit disponible pour un renfort vocal, ou ils ont mis en pause les appels."
+                    : "Appel envoyé, mais personne n'a pu être prévenu : les bénévoles absents ont désactivé ou mis en pause les appels, ou n'ont pas l'application."
+                : `${res.sent} bénévole${res.sent > 1 ? "s ont" : " a"} reçu l'appel${kind === "voice" ? " au renfort vocal" : ""}.`);
         } catch (e) {
             const code = (e as Error).message;
             toast.error(code === "too_soon"
-                ? "Un appel vient d'être envoyé pour cette permanence : le suivant sera possible dans quelques minutes."
+                ? "Un appel de ce type vient d'être envoyé pour cette permanence : le suivant sera possible dans quelques minutes."
                 : code === "no_permanence" ? "La permanence n'est plus en cours." : "L'appel n'a pas pu être envoyé.");
         } finally {
             setCalling(false);
@@ -1271,6 +1272,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
         <div ref={rowRef} className="flex flex-col gap-6 xl:h-[var(--fit-height,40rem)] xl:flex-row xl:items-stretch xl:gap-0">
             <div className="flex min-w-0 flex-1 flex-col gap-4 xl:min-h-0">
                 {confirmDialog}
+                {reinforcementDialog}
 
                 {/* The permanence in one line, who runs it and the team, the frequent actions; the rare ones in « ⋯ ».
                     Hidden while arranging (kept, not reloaded), the bar to arrange in its place */}

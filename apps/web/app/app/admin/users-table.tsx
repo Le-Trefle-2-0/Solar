@@ -289,21 +289,25 @@ function UserActionsCell({account, availableRoles, setUsers, setDialogOpen, setV
                                                             variant="outline"
                                                             role="combobox"
                                                             className={cn(
-                                                                "w-full justify-between",
+                                                                "w-full min-w-0 justify-between gap-2",
                                                                 (!field.value || field.value.length === 0) && "text-muted-foreground"
                                                             )}
                                                         >
-                                                            {field.value && field.value.length > 0
+                                                            {/* Long role names: cut with an ellipsis, the whole list in the tooltip */}
+                                                            {(() => {
+                                                                const label = field.value && field.value.length > 0
                                                                 ? availableRoles
                                                                     .filter((r) => (field.value as string[]).includes(r.name))
                                                                     .map((r) => r.name)
                                                                     .join(', ')
-                                                                : "Aucun rôle (aucun accès)"}
-                                                            <ChevronsUpDown className="opacity-50"/>
+                                                                : "Aucun rôle (aucun accès)";
+                                                                return <span className="min-w-0 truncate text-left" title={label}>{label}</span>;
+                                                            })()}
+                                                            <ChevronsUpDown className="shrink-0 opacity-50"/>
                                                         </Button>
                                                     </FormControl>
                                                 </PopoverTrigger>
-                                                <PopoverContent className="w-full p-0">
+                                                <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-56 p-0">
                                                     <Command>
                                                         <CommandList>
                                                             <CommandGroup>
@@ -323,10 +327,10 @@ function UserActionsCell({account, availableRoles, setUsers, setDialogOpen, setV
                                                                                 form.setValue("roles", Array.from(current) as any, {shouldDirty: true})
                                                                             }}
                                                                         >
-                                                                            {role.name}
+                                                                            <span className="min-w-0 truncate" title={role.name}>{role.name}</span>
                                                                             <Check
                                                                                 className={cn(
-                                                                                    "ml-auto",
+                                                                                    "ml-auto shrink-0",
                                                                                     selected ? "opacity-100" : "opacity-0"
                                                                                 )}
                                                                             />
@@ -875,21 +879,25 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                                                                     variant="outline"
                                                                     role="combobox"
                                                                     className={cn(
-                                                                        "w-full justify-between",
+                                                                        "w-full min-w-0 justify-between gap-2",
                                                                         (!field.value || (field.value as string[]).length === 0) && "text-muted-foreground"
                                                                     )}
                                                                 >
-                                                                    {field.value && (field.value as string[]).length > 0
+                                                                    {/* Long role names: cut with an ellipsis, the whole list in the tooltip */}
+                                                                    {(() => {
+                                                                        const label = field.value && (field.value as string[]).length > 0
                                                                         ? availableRoles
                                                                             .filter((r) => ((field.value as string[]) || []).includes(r.name))
                                                                             .map((r) => r.name)
                                                                             .join(', ')
-                                                                        : "Aucun rôle (aucun accès)"}
-                                                                    <ChevronsUpDown className="opacity-50"/>
+                                                                        : "Aucun rôle (aucun accès)";
+                                                                        return <span className="min-w-0 truncate text-left" title={label}>{label}</span>;
+                                                                    })()}
+                                                                    <ChevronsUpDown className="shrink-0 opacity-50"/>
                                                                 </Button>
                                                             </FormControl>
                                                         </PopoverTrigger>
-                                                        <PopoverContent className="w-full p-0">
+                                                        <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-56 p-0">
                                                             <Command>
                                                                 <CommandList>
                                                                     <CommandGroup>
@@ -909,10 +917,10 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                                                                                         form.setValue("roles", Array.from(current) as any, {shouldDirty: true})
                                                                                     }}
                                                                                 >
-                                                                                    {role.name}
+                                                                                    <span className="min-w-0 truncate" title={role.name}>{role.name}</span>
                                                                                     <Check
                                                                                         className={cn(
-                                                                                            "ml-auto",
+                                                                                            "ml-auto shrink-0",
                                                                                             selected ? "opacity-100" : "opacity-0"
                                                                                         )}
                                                                                     />

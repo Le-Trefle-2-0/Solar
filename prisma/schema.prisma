@@ -79,6 +79,11 @@ model User {
   /// Pseudo (displayUsername), photo and banner follow the linked Discord account. Read from
   /// Discord only: nothing of Solar (full name, membership details) is ever sent there
   discordSync            Boolean                 @default(false)
+  /// Per field, while discordSync is on: false once the member set it themself (kept until
+  /// « Resynchroniser »)
+  discordSyncName        Boolean                 @default(true)
+  discordSyncImage       Boolean                 @default(true)
+  discordSyncBanner      Boolean                 @default(true)
   /// Profile banner (from Discord when synced), as a data URL
   banner                 String?                 @db.LongText
   discordAvatarHash      String?
@@ -157,6 +162,7 @@ model Session {
   activeOrganizationId String?  @db.Text
   impersonatedBy       String?  @db.Text
   user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushDevices          PushDevice[]
 
   @@index([userId], map: "session_userId_fkey")
   @@map("session")
@@ -620,6 +626,8 @@ model Recruitment {
   icon             String?
   fields           Json
   enabled          Boolean               @default(true)
+  /// Place in the lists, chosen in the admin (closed ones always after open ones)
+  order            Int                   @default(0)
   createdAt        DateTime              @default(now())
   updatedAt        DateTime              @updatedAt
   contactEmail     String?
@@ -730,6 +738,8 @@ model NotificationPreference {
   directMessage            Boolean   @default(true)
   /// Reinforcement calls paused until then (time off)
   reinforcementPausedUntil DateTime?
+  /// Available for voice reinforcements too (those who may take voice écoutes); off until said
+  reinforcementVoice       Boolean   @default(false)
   /// Mentions, direct messages and their sounds only during one's own permanences (digital well-being)
   onDutyOnly               Boolean   @default(true)
   /// Ne pas déranger turns on by itself every day from quietStart to quietEnd (Paris time)
@@ -772,11 +782,16 @@ model PushDevice {
   token     String   @unique @db.VarChar(255)
   /// ios or android
   platform  String   @db.VarChar(16)
+  /// The sign-in that registered the phone: signing out (here or elsewhere) or resetting the
+  /// password ends it, and the phone stops receiving notices with it
+  sessionId String?  @db.VarChar(191)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   Session? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([sessionId])
   @@map("push_device")
 }
 

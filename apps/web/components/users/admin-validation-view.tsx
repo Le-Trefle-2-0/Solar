@@ -92,7 +92,6 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                 toast.error(res.error);
                 return;
             }
-            toast.success(`${currentDoc.title} validé`);
             
             const updatedAccount = {...localAccount};
             if (currentDoc.id === 'idCard') {
@@ -114,6 +113,16 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
             setLocalAccount(updatedAccount);
             onUpdate(updatedAccount);
             router.refresh();
+            if ('complete' in res && res.complete) {
+                // Both documents validated: the review is over, back to the list
+                toast.success(`Le dossier de ${localAccount.name} a été validé`);
+                onClose();
+                return;
+            }
+            toast.success(`${currentDoc.title} validé`);
+            // On to the document still waiting, if any
+            const next = documents.find(d => d.id !== currentDoc.id && d.status !== 'validated');
+            if (next) setActiveDoc(next.id as 'idCard' | 'casier');
         } catch (error) {
             toast.error("Erreur lors de la validation");
         } finally {

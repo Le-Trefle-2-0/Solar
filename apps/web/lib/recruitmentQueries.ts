@@ -6,12 +6,16 @@ import prisma from "@/lib/prisma";
  * such a file is a server action that a browser can call.
  */
 
-/** Every recruitment, with how many people wait for it to open (#327). */
+/**
+ * Every recruitment, with how many people wait for it to open (#327): open ones first, then
+ * closed ones, each in the order chosen in the admin.
+ */
 export async function getRecruitments() {
     const rows = await prisma.recruitment.findMany({
         orderBy: [
             {enabled: "desc"},
-            {createdAt: "desc"}
+            {order: "asc"},
+            {createdAt: "desc"},
         ],
         include: {_count: {select: {waitlist: true}}},
     });

@@ -57,3 +57,18 @@ test('access withdrawn on Discord: the member is asked to link again', async () 
     assert.equal(canReadWithSignIn({...account, accessToken: null, refreshToken: null}), false);
     assert.equal(canReadWithSignIn(null), false);
 });
+
+test('the server profile (nickname, avatar, banner) wins over the account one, which fills the gaps', async () => {
+    const {d} = deps();
+    const guild = '223456789012345678';
+    const onServer = await fetchProfileWithSignIn(account, d, {guildId: guild, member: {nick: 'Paul (Solar)', avatar: 'srv', banner: 'sbn'}});
+    assert.equal(onServer.displayName, 'Paul (Solar)');
+    assert.equal(onServer.avatarHash, 'guild:srv');
+    assert.equal(onServer.avatarUrl, `https://cdn.discordapp.com/guilds/${guild}/users/${user.id}/avatars/srv.webp?size=128`);
+    assert.equal(onServer.banner?.hash, 'guild:sbn');
+
+    const nothingOwn = await fetchProfileWithSignIn(account, d, {guildId: guild, member: {nick: null, avatar: null}});
+    assert.equal(nothingOwn.displayName, 'Paul PR');
+    assert.equal(nothingOwn.avatarHash, 'user:a_anim');
+    assert.equal(nothingOwn.banner?.hash, 'user:bnr');
+});

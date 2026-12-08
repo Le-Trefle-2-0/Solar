@@ -54,6 +54,24 @@ test('reinforcement: off, paused or on again once the pause is over', () => {
     assert.equal(reinforcementWanted({reinforcementCalls: true, reinforcementPausedUntil: new Date(now - 1)}, now), true);
 });
 
+test('voice reinforcement: only for those available for one, and not paused', () => {
+    const now = Date.parse('2026-12-08T20:00:00Z');
+    const on = {reinforcementCalls: true, reinforcementPausedUntil: null};
+    assert.equal(reinforcementWanted(on, now, 'voice'), false);
+    assert.equal(reinforcementWanted({...on, reinforcementVoice: true}, now, 'voice'), true);
+    assert.equal(reinforcementWanted({...on, reinforcementVoice: true}, now, 'classic'), true);
+    assert.equal(reinforcementWanted({...on, reinforcementCalls: false, reinforcementVoice: true}, now, 'voice'), false);
+    assert.equal(reinforcementWanted({...on, reinforcementVoice: true, reinforcementPausedUntil: new Date(now + 1)}, now, 'voice'), false);
+});
+
+test('voice reinforcement notice: says it is a voice one', () => {
+    const notice = reinforcementNotice({id: 'e1', title: 'Soirée'}, 2, 'voice');
+    assert.equal(notice.title, 'Renfort vocal demandé');
+    assert.match(notice.body, /écoutes vocales : 2 écoutes attendent\./);
+    assert.deepEqual(notice.data, {kind: 'reinforcement', eventId: 'e1', voice: true});
+    assert.notEqual(notice.key, reinforcementNotice({id: 'e1', title: 'Soirée'}, 2).key);
+});
+
 test('reinforcement notice: the permanence and the queue, opening the app on it', () => {
     assert.equal(reinforcementNotice({id: 'e1', title: 'Soirée'}, 0).body, 'La permanence « Soirée » manque de bénévoles. Pouvez-vous la rejoindre ?');
     assert.match(reinforcementNotice({id: 'e1', title: 'Soirée'}, 3).body, /: 3 écoutes attendent\./);

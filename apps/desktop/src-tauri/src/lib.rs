@@ -1,6 +1,6 @@
 //! Solar for Windows and macOS: one window on the Solar web app, plus what a browser tab cannot
-//! do (a tray icon, staying open when closed, starting with the computer, native notifications,
-//! solar:// links, updating itself: updater.rs).
+//! do (a tray icon, staying in the background when closed if the volunteer chose so, native
+//! notifications, solar:// links, updating itself: updater.rs).
 //!
 //! The window first shows the bundled loading page (../src), which waits for the server and then
 //! opens it. The server's pages may call only the commands build.rs grants them.
@@ -31,17 +31,20 @@ use tauri_plugin_window_state::StateFlags;
 pub const SERVER_URL: &str = env!("SOLAR_SERVER_URL");
 
 const MAIN: &str = "main";
-/// Passed when the computer starts the app: it then waits in the tray, without a window.
-const MINIMIZED_ARG: &str = "--minimized";
+/// Passed by the "start with the computer" registrations of versions up to 1.0.5. That option
+/// is gone: such a launch removes its registration and quits (see setup).
+const LEGACY_AUTOSTART_ARG: &str = "--minimized";
 /// The page opened once the server answers, unless a solar:// link asked for another.
 const HOME: &str = "/app";
 /// Sites the window may itself go to: Discord's sign-in, which comes back to Solar.
 const SIGN_IN_HOSTS: &[&str] = &["discord.com"];
 /// Marks that the "Solar keeps running" notice was shown once.
 const TRAY_HINT_FILE: &str = "tray-hint-shown";
-/// Marks the choice "the close button quits Solar" (Paramètres › Notifications › Application de
-/// bureau). Without it, closing the window keeps Solar in the tray, as before.
-const CLOSE_QUITS_FILE: &str = "close-quits";
+/// What the close button does (Paramètres › Notifications › Application de bureau): "quit" or
+/// "background". Missing or unreadable: quit.
+const CLOSE_ACTION_FILE: &str = "close-action";
+/// Versions up to 1.0.5 marked "quit" with this empty file (the default was then the tray).
+const LEGACY_CLOSE_QUITS_FILE: &str = "close-quits";
 /// Added to the webview's user agent, so the server tells the app from a browser (the "Sessions
 /// actives" list names it "Application Solar").
 const USER_AGENT_TAG: &str = concat!("SolarDesktop/", env!("CARGO_PKG_VERSION"));
@@ -107,6 +110,9 @@ const EXTERNAL_LINKS_SCRIPT: &str = r#"
 })();
 "#;
 
+/// Set when an older version's "start with the computer" registration launched Solar.
+struct LegacyAutostartLaunch;
+
 /// The page a solar:// link asked for before the window was ready.
 struct StartPath(Mutex<Option<String>>);
 
@@ -159,7 +165,12 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 fn show_main(app: &AppHandle) {
-    if let Some(window) = main_window(app) {
+    // macOS: closed with "quit" chosen, the window is gone but the app stays in the Dock
+    let window = main_window(app).or_else(|| {
+        app.state::<ClosingToDock>().0.store(false, Ordering::Relaxed);
+        build_window(app).ok()
+    });
+    if let Some(window) = window {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -250,27 +261,36 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn autostart_enabled(app: AppHandle) -> Result<bool, String> {
-    app.autolaunch().is_enabled().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
-    let launcher = app.autolaunch();
-    if enabled { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
-/// What the window's close button does: true, it quits Solar (no more notifications until it is
-/// opened again); false (the default), the window hides and Solar stays in the tray.
+/// What the window's close button does: true (the default), it quits Solar (no more
+/// notifications until it is opened again); false, the window hides and Solar stays in the tray.
 struct CloseQuits(AtomicBool);
 
-fn close_quits_marker(app: &AppHandle) -> Option<std::path::PathBuf> {
-    app.path().app_config_dir().ok().map(|dir| dir.join(CLOSE_QUITS_FILE))
+/// macOS: the window was just closed with "quit" chosen; the app stays in the Dock.
+struct ClosingToDock(AtomicBool);
+
+const CLOSE_QUIT: &str = "quit";
+const CLOSE_BACKGROUND: &str = "background";
+
+/// The stored choice: only "background" keeps Solar in the tray.
+fn parse_close_action(stored: Option<&str>) -> bool {
+    stored.map(str::trim) != Some(CLOSE_BACKGROUND)
+}
+
+fn close_action_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|dir| dir.join(CLOSE_ACTION_FILE))
+}
+
+/// Reads the choice at start; the old marker meant "quit", now the default, and is removed.
+fn load_close_quits(app: &AppHandle) -> bool {
+    if let Ok(dir) = app.path().app_config_dir() {
+        let _ = std::fs::remove_file(dir.join(LEGACY_CLOSE_QUITS_FILE));
+    }
+    let stored = close_action_file(app).and_then(|file| std::fs::read_to_string(file).ok());
+    parse_close_action(stored.as_deref())
 }
 
 #[tauri::command]
@@ -280,17 +300,24 @@ fn close_quits(state: tauri::State<'_, CloseQuits>) -> bool {
 
 #[tauri::command]
 fn set_close_quits(app: AppHandle, state: tauri::State<'_, CloseQuits>, enabled: bool) -> Result<(), String> {
-    let marker = close_quits_marker(&app).ok_or("no configuration folder")?;
-    if enabled {
-        if let Some(dir) = marker.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(&marker, b"").map_err(|e| e.to_string())?;
-    } else if marker.exists() {
-        std::fs::remove_file(&marker).map_err(|e| e.to_string())?;
+    let file = close_action_file(&app).ok_or("no configuration folder")?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
+    std::fs::write(&file, if enabled { CLOSE_QUIT } else { CLOSE_BACKGROUND }).map_err(|e| e.to_string())?;
     state.0.store(enabled, Ordering::Relaxed);
     Ok(())
+}
+
+/// The "start with the computer" option is gone: a registration left by an older version is
+/// removed, at every start (a no-op once done).
+fn remove_autostart(app: &AppHandle) {
+    let launcher = app.autolaunch();
+    if launcher.is_enabled().unwrap_or(false) {
+        if let Err(e) = launcher.disable() {
+            eprintln!("[solar] start with the computer not removed: {e}");
+        }
+    }
 }
 
 // ---- Setup ----
@@ -426,10 +453,9 @@ pub fn run() {
         // Links are opened by the page script above (open_external, allowed for the server's
         // pages); the plugin's own link handler would call open_url, which they may not use
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
-        .plugin(
-            // On macOS, a Launch Agent (the builder's default)
-            tauri_plugin_autostart::Builder::new().args([MINIMIZED_ARG]).build(),
-        )
+        // Only to remove the registrations of older versions (remove_autostart): the same
+        // builder as theirs, a Launch Agent on macOS
+        .plugin(tauri_plugin_autostart::Builder::new().args([LEGACY_AUTOSTART_ARG]).build())
         // Size and position come back; whether it is shown is decided below
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -437,26 +463,32 @@ pub fn run() {
                 .build(),
         )
         .manage(StartPath(Mutex::new(None)))
-        .manage(CloseQuits(AtomicBool::new(false)))
+        .manage(CloseQuits(AtomicBool::new(true)))
+        .manage(ClosingToDock(AtomicBool::new(false)))
         .invoke_handler(tauri::generate_handler![
             server_url,
             start_path,
             window_active,
             notify,
             open_external,
-            autostart_enabled,
-            set_autostart,
             app_version,
             close_quits,
             set_close_quits
         ])
         .on_window_event(|window, event| {
-            // Closing the window keeps Solar running in the tray, to keep notifying, unless the
-            // volunteer chose that it quits
+            // The close button quits Solar (the default), or keeps it in the tray to keep
+            // notifying, as the volunteer chose
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == MAIN {
-                    if window.app_handle().state::<CloseQuits>().0.load(Ordering::Relaxed) {
-                        window.app_handle().exit(0);
+                    let app = window.app_handle();
+                    if app.state::<CloseQuits>().0.load(Ordering::Relaxed) {
+                        // macOS: the window and its page go (nothing runs hidden), the app stays
+                        // in the Dock as usual there; elsewhere Solar quits
+                        if cfg!(target_os = "macos") {
+                            app.state::<ClosingToDock>().0.store(true, Ordering::Relaxed);
+                        } else {
+                            app.exit(0);
+                        }
                         return;
                     }
                     api.prevent_close();
@@ -467,9 +499,13 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
-            if close_quits_marker(&handle).is_some_and(|marker| marker.exists()) {
-                app.state::<CloseQuits>().0.store(true, Ordering::Relaxed);
+            remove_autostart(&handle);
+            // Started by an older version's registration: nothing opens, Solar quits once running
+            if std::env::args().any(|a| a == LEGACY_AUTOSTART_ARG) {
+                app.manage(LegacyAutostartLaunch);
+                return Ok(());
             }
+            app.state::<CloseQuits>().0.store(load_close_quits(&handle), Ordering::Relaxed);
 
             // Development on Windows: notifications signed "Solar", not "Windows PowerShell"
             #[cfg(all(windows, debug_assertions))]
@@ -495,21 +531,25 @@ pub fn run() {
             build_tray(&handle)?;
             updater::start(&handle);
             let window = build_window(&handle)?;
-            if !std::env::args().any(|a| a == MINIMIZED_ARG) {
-                window.show()?;
-                window.set_focus()?;
-            }
+            window.show()?;
+            window.set_focus()?;
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while building Solar");
 
-    app.run(|_app, _event| {
-        // macOS: clicking the Dock icon brings the hidden window back
-        #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen { .. } = _event {
-            show_main(_app);
+    app.run(|app, event| match event {
+        tauri::RunEvent::Ready if app.try_state::<LegacyAutostartLaunch>().is_some() => app.exit(0),
+        // macOS: the window closed with "quit" chosen; the app stays in the Dock, without it
+        tauri::RunEvent::ExitRequested { code: None, api, .. }
+            if app.state::<ClosingToDock>().0.swap(false, Ordering::Relaxed) =>
+        {
+            api.prevent_exit();
         }
+        // macOS: clicking the Dock icon brings the window back (made again if it was closed)
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => show_main(app),
+        _ => {}
     });
 }
 
@@ -531,6 +571,16 @@ mod tests {
         assert_eq!(link("solar://application"), None);
         assert_eq!(link("solar://app/..%2F..%2Fapi"), None);
         assert_eq!(link("https://app/ticket"), None);
+    }
+
+    #[test]
+    fn close_button_quits_unless_background_was_chosen() {
+        assert!(parse_close_action(None));
+        assert!(parse_close_action(Some("quit")));
+        assert!(parse_close_action(Some("")));
+        assert!(parse_close_action(Some("nonsense")));
+        assert!(!parse_close_action(Some("background")));
+        assert!(!parse_close_action(Some("background\n")));
     }
 
     #[test]

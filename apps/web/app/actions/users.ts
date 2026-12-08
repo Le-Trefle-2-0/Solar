@@ -11,7 +11,7 @@ import {renderEmailTemplate} from "@/lib/email-template";
 
 import {truncateEmail} from "@/lib/utils";
 import {broadcast} from "@/lib/broadcast";
-import {endTicketCalls} from "@/lib/voiceRooms";
+import {disconnectFromCalls, endTicketCalls} from "@/lib/voiceRooms";
 import {canLinkFile, isFileId} from "@/lib/security/fileAccess";
 import {escapeHtml} from "@/lib/security/escape";
 import {purgeDocuments} from "@/lib/security/documentRetention";
@@ -329,7 +329,8 @@ export async function validateDocumentsAction(
 
         await notifyDocumentsUpdate(userId, updateData.documentsStatus || 'partial');
 
-        return {success: true};
+        // complete: every document now validated, the review is over
+        return {success: true, complete: updateData.documentsStatus === "validated"};
     } catch (e: any) {
         console.error("[validateDocumentsAction] Error:", e);
         return {error: "Les documents n'ont pas pu être validés."};
@@ -719,6 +720,7 @@ async function closeAccount(userId: string, managerId: string) {
         }
 
         await endTicketCalls(calls.map(t => t.channelId!)).catch(e => console.error("[removeUser] calls not ended:", e));
+        await disconnectFromCalls(userId);
 
         // Close the account's open WebSocket connections and refresh everyone's rights
         await broadcast(null, "permissionsUpdate", {userId});

@@ -14,10 +14,9 @@
     var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     var TIPS = [
-        "Fermer la fenêtre ne quitte pas Solar : il reste en arrière-plan pour vous prévenir.",
+        "Pour que Solar continue de vous prévenir fenêtre fermée : « Réduire en arrière-plan », dans Paramètres, onglet Notifications.",
         "Choisissez les notifications que vous recevez dans Paramètres, onglet Notifications.",
         "Les notifications n'affichent jamais le contenu d'une écoute.",
-        "Solar peut se lancer au démarrage de l'ordinateur : activez-le dans Paramètres, onglet Notifications.",
         "Une page ne répond plus ? « Recharger », dans le menu de l'icône Solar, la rouvre.",
         "Un lien solar:// ouvre directement la bonne page dans l'application."
     ];
