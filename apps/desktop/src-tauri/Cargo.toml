@@ -1,6 +1,6 @@
 [package]
 name = "solar-desktop"
-version = "1.0.6"
+version = "1.0.7"
 description = "Solar for Windows and macOS"
 authors = ["Le Trèfle 2.0"]
 license = "GPL-3.0-only"
