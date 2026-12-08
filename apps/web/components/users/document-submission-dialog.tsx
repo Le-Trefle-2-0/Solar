@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect, useState} from "react";
+import {useEffect, useState, useSyncExternalStore} from "react";
 import {useForm} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
 import {z} from "zod";
@@ -18,12 +18,31 @@ import {Button} from "@/components/ui/button";
 import {toast} from "sonner";
 import {submitDocumentsAction} from "@/app/actions/users";
 import {authClient} from "@/lib/auth-client";
-import {Check, ExternalLink, FileText, LogOut, ShieldCheck, Upload} from "lucide-react";
+import {Check, ExternalLink, FileText, LogOut, ShieldCheck, Smartphone, Upload} from "lucide-react";
 import {useRouter} from "next/navigation";
 import {signOutEverywhere} from "@/lib/sign-out";
 import {BirthDateSelect} from "@/components/users/birth-date-select";
 import {documentNeeded, MEMBERSHIP_FIELDS, type MembershipField, normalizePhoneNumber} from "@/lib/membership";
 import {watermarkDocument} from "@/lib/watermark";
+
+/**
+ * France Identité has no public link to its « Créer un justificatif » screen (its app links are for
+ * its partners): on a phone, its store page, which opens the app when installed (« Ouvrir »).
+ */
+const FRANCE_IDENTITE_APP = {
+    ios: "https://apps.apple.com/fr/app/france-identite/id1590142959",
+    android: "https://play.google.com/store/apps/details?id=fr.gouv.franceidentite",
+} as const;
+type Platform = keyof typeof FRANCE_IDENTITE_APP | "other";
+
+function platformOf(): Platform {
+    const ua = navigator.userAgent;
+    if (/Android/i.test(ua)) return "android";
+    // iPadOS presents itself as a Mac, with a touch screen
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "ios";
+    return "other";
+}
+const noSubscription = () => () => {};
 
 // Every field is required: a file is complete or not sent (the server checks it again)
 const required = (message: string) => z.string().trim().min(1, message);
@@ -58,6 +77,7 @@ export function DocumentSubmissionDialog({
     const [casierFile, setCasierFile] = useState<File | null>(null);
     const [fileErrors, setFileErrors] = useState<{idCard?: string; casier?: string}>({});
     const [user, setUser] = useState<any>(null);
+    const platform = useSyncExternalStore(noSubscription, platformOf, () => "other" as Platform);
 
     useEffect(() => {
         setIsOpen(open);
@@ -187,8 +207,11 @@ export function DocumentSubmissionDialog({
             setIsOpen(val);
             onOpenChange?.(val);
         }}>
-            {/* A file that must be sent has no cross, which closed nothing, but a way to sign out */}
-            <DialogContent className="sm:max-w-[500px]" showCloseButton={isDismissible} onPointerDownOutside={(e) => {
+            {/* A file that must be sent has no cross, which closed nothing, but a way to sign out. Taller than
+                a phone's screen: on a phone it takes the whole screen and scrolls, a small window on a computer */}
+            <DialogContent className={"max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 sm:max-w-[500px] sm:p-6 " +
+                "max-sm:inset-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 " +
+                "max-sm:content-start max-sm:rounded-none max-sm:border-0 max-sm:pt-[max(1rem,env(safe-area-inset-top))] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]"} showCloseButton={isDismissible} onPointerDownOutside={(e) => {
                 if (!isDismissible) e.preventDefault();
             }} onEscapeKeyDown={(e) => {
                 if (!isDismissible) e.preventDefault();
@@ -220,7 +243,7 @@ export function DocumentSubmissionDialog({
                     })} className="space-y-4">
                         {showIdentity && (
                             <>
-                                <div className="grid grid-cols-2 gap-4">
+                                <div className="grid grid-cols-2 gap-3 sm:gap-4">
                                     <FormField
                                         control={form.control}
                                         name="firstName"
@@ -275,7 +298,7 @@ export function DocumentSubmissionDialog({
                                     )}
                                 />
 
-                                <div className="grid grid-cols-4 gap-4">
+                                <div className="grid grid-cols-4 gap-3 sm:gap-4">
                                     <FormField
                                         control={form.control}
                                         name="addressNumber"
@@ -304,7 +327,7 @@ export function DocumentSubmissionDialog({
                                     />
                                 </div>
 
-                                <div className="grid grid-cols-3 gap-4">
+                                <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 sm:grid-cols-3 sm:gap-4">
                                     <FormField
                                         control={form.control}
                                         name="addressPostalCode"
@@ -312,7 +335,7 @@ export function DocumentSubmissionDialog({
                                             <FormItem>
                                                 <FormLabel>Code Postal</FormLabel>
                                                 <FormControl>
-                                                    <Input placeholder="75001" {...field} />
+                                                    <Input inputMode="numeric" autoComplete="postal-code" placeholder="75001" {...field} />
                                                 </FormControl>
                                                 <FormMessage/>
                                             </FormItem>
@@ -322,7 +345,7 @@ export function DocumentSubmissionDialog({
                                         control={form.control}
                                         name="addressCity"
                                         render={({field}) => (
-                                            <FormItem className="col-span-2">
+                                            <FormItem className="sm:col-span-2">
                                                 <FormLabel>Ville</FormLabel>
                                                 <FormControl>
                                                     <Input placeholder="Paris" {...field} />
@@ -338,27 +361,41 @@ export function DocumentSubmissionDialog({
                         <div className="space-y-4 pt-4 border-t">
                             {idCardNeeded ? (
                                 <div className="space-y-2">
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                                         <FormLabel>Pièce d'identité (Recto/Verso)</FormLabel>
                                         <a
                                             href="https://france-identite.gouv.fr/"
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="text-[10px] text-blue-600 hover:underline flex items-center gap-1"
+                                            className="text-xs text-blue-600 hover:underline flex items-center gap-1"
                                         >
                                             <ShieldCheck className="h-3 w-3"/>
                                             Utiliser France Identité
-                                            <ExternalLink className="h-2 w-2"/>
+                                            <ExternalLink className="h-3 w-3"/>
                                         </a>
                                     </div>
                                     <div
-                                        className="p-2 bg-blue-50/30 border border-blue-100/50 rounded-md text-[10px] text-blue-800/80 mb-2 leading-tight">
+                                        className="p-2 bg-blue-50/30 border border-blue-100/50 rounded-md text-xs text-blue-800/80 mb-2 leading-snug">
                                         <p className="font-medium flex items-center gap-1 mb-0.5">
                                             <ShieldCheck className="h-3 w-3 text-blue-600"/>
                                             Attestation France Identité
                                         </p>
                                         Évitez d'envoyer une copie de votre carte en générant une attestation à usage unique.
+                                        {platform !== "other" && (
+                                            <ol className="mt-1.5 list-decimal space-y-0.5 pl-4">
+                                                <li>Ouvrez l'application France Identité et choisissez « Créer un justificatif d'identité ».</li>
+                                                <li>Destinataire : Le Trèfle 2.0 ; motif : adhésion bénévole.</li>
+                                                <li>Enregistrez le PDF, puis choisissez-le ci-dessous.</li>
+                                            </ol>
+                                        )}
                                     </div>
+                                    {platform !== "other" && (
+                                        <Button asChild variant="secondary" className="w-full">
+                                            <a href={FRANCE_IDENTITE_APP[platform]} target="_blank" rel="noopener noreferrer">
+                                                <Smartphone aria-hidden/> Ouvrir France Identité
+                                            </a>
+                                        </Button>
+                                    )}
                                     <div className="flex items-center gap-4">
                                         <Button
                                             type="button"
@@ -394,21 +431,21 @@ export function DocumentSubmissionDialog({
 
                             {casierNeeded ? (
                                 <div className="space-y-2">
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                                         <FormLabel>Casier judiciaire (Bulletin n°3)</FormLabel>
                                         <a
                                             href="https://casier-judiciaire.justice.gouv.fr/"
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="text-[10px] text-blue-600 hover:underline flex items-center gap-1"
+                                            className="text-xs text-blue-600 hover:underline flex items-center gap-1"
                                         >
                                             <FileText className="h-3 w-3"/>
                                             Demander en ligne
-                                            <ExternalLink className="h-2 w-2"/>
+                                            <ExternalLink className="h-3 w-3"/>
                                         </a>
                                     </div>
                                     <div
-                                        className="p-2 bg-blue-50/30 border border-blue-100/50 rounded-md text-[10px] text-blue-800/80 mb-2 leading-tight">
+                                        className="p-2 bg-blue-50/30 border border-blue-100/50 rounded-md text-xs text-blue-800/80 mb-2 leading-snug">
                                         <p className="font-medium flex items-center gap-1 mb-0.5">
                                             <FileText className="h-3 w-3 text-blue-600"/>
                                             Demande en ligne et gratuite
