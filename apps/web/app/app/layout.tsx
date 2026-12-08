@@ -18,6 +18,7 @@ import {InAppNotifications} from "@/components/in-app-notifications";
 import {RestReminder} from "@/components/rest-reminder";
 import {VoiceSupportAlerts} from "@/components/voice/voice-support-alerts";
 import {ClientLogRecorder} from "@/components/client-log-recorder";
+import {AudienceForget} from "@/components/audience-forget";
 import {DesktopNotifications} from "@/components/desktop/desktop-notifications";
 import {addDays, differenceInDays, format} from "date-fns";
 import {fr} from "date-fns/locale";
@@ -183,6 +184,8 @@ export default async function RootLayout({
                     <TourProvider needsTwoFactor={access.needsTwoFactor} permissions={access.permissions} autoStart={showTour}>
                     {/* The app's last log lines, for a bug report (Paramètres › Signaler un problème) */}
                     <ClientLogRecorder/>
+                    {/* The public site's visit that led here (sign-in) is a member's: not counted */}
+                    <AudienceForget/>
                     {/* On a computer in a browser: the desktop app, now and then */}
                     <DesktopAppOffer/>
                     {/* Mentions and direct messages, while elsewhere in Solar */}

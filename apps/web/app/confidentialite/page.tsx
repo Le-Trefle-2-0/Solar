@@ -152,7 +152,8 @@ export default async function ConfidentialitePage() {
                                 <li>
                                     <strong>Où :</strong> seulement sur les pages publiques du site, jamais dans l’espace
                                     bénévole (Solar), les pages de connexion, les appels ni le contenu du chat d’écoute.
-                                    Les membres connectés à Solar ne sont pas comptés.
+                                    Les membres connectés à Solar ne sont pas comptés, et une visite qui se termine par
+                                    une connexion à Solar est effacée, toutes ses pages avec elle.
                                 </li>
                                 <li>
                                     <strong>Ce qui est enregistré :</strong> les pages consultées pendant une visite (leur

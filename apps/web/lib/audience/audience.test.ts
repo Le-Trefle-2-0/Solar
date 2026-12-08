@@ -121,6 +121,10 @@ function memoryStore() {
         setDuration: async (visitId, position, ms) => {
             for (const p of pages) if (p.visitId === visitId && p.position === position) p.durationMs = ms;
         },
+        async deleteVisit(visitId: string) {
+            visits.delete(visitId);
+            for (let i = pages.length - 1; i >= 0; i--) if (pages[i].visitId === visitId) pages.splice(i, 1);
+        },
     };
     return {store, visits, pages};
 }
@@ -307,4 +311,17 @@ test("counter.dev's days before ours, ours after: no day counts twice; three yea
     assert.deepEqual(years.months[10].visits, [null, null, 7]);
     assert.deepEqual(years.months[0].visits, [null, 5, null]);
     assert.ok(years.imported);
+});
+
+test("a visit that ends with a sign-in to Solar is erased, only by a signed-in member", async () => {
+    const {store, visits, pages} = memoryStore();
+    const t0 = new Date("2026-12-08T10:00:00Z");
+    await recordHit(hitSchema.parse({k: "view", v: V, n: 1, p: "/", tz: "Europe/Paris"}), visitor, store, t0);
+    await recordHit(hitSchema.parse({k: "view", v: V, n: 2, p: "/benevoles"}), visitor, store, new Date(t0.getTime() + 30_000));
+    const forget = hitSchema.parse({k: "forget", v: V});
+    assert.equal(await recordHit(forget, visitor, store), "ignored", "not signed in: nothing erased");
+    assert.equal(visits.size, 1);
+    assert.equal(await recordHit(forget, {...visitor, member: true}, store), "erased");
+    assert.equal(visits.size, 0);
+    assert.equal(pages.length, 0);
 });

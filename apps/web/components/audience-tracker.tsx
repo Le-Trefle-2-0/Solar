@@ -19,8 +19,8 @@ import {AUDIENCE_OPTOUT_EVENT, audienceRefused} from "@/lib/audience/optout";
  * the next pages of that visit, at once.
  */
 
-const VISIT_KEY = "trefle-visit";
-const ENDPOINT = "/api/pulse";
+export const AUDIENCE_VISIT_KEY = "trefle-visit";
+export const AUDIENCE_PULSE_ENDPOINT = "/api/pulse";
 const HUMAN_EVENTS = ["pointerdown", "pointermove", "touchstart", "keydown", "scroll", "wheel"] as const;
 /** Time on screen that counts as reading when the visitor does nothing else */
 const READING_MS = 8_000;
@@ -37,7 +37,7 @@ function newId(): string {
 function readVisit(now: number): VisitState {
     let saved: VisitState | null = memoryVisit;
     try {
-        saved = JSON.parse(window.sessionStorage.getItem(VISIT_KEY) ?? "null") ?? memoryVisit;
+        saved = JSON.parse(window.sessionStorage.getItem(AUDIENCE_VISIT_KEY) ?? "null") ?? memoryVisit;
     } catch {
         // No storage (private browsing): this page's memory only
     }
@@ -48,7 +48,7 @@ function readVisit(now: number): VisitState {
 function saveVisit(state: VisitState) {
     memoryVisit = state;
     try {
-        window.sessionStorage.setItem(VISIT_KEY, JSON.stringify(state));
+        window.sessionStorage.setItem(AUDIENCE_VISIT_KEY, JSON.stringify(state));
     } catch {
         // Kept in memory above
     }
@@ -57,11 +57,11 @@ function saveVisit(state: VisitState) {
 function send(body: object) {
     const data = JSON.stringify(body);
     try {
-        if (navigator.sendBeacon?.(ENDPOINT, new Blob([data], {type: "text/plain"}))) return;
+        if (navigator.sendBeacon?.(AUDIENCE_PULSE_ENDPOINT, new Blob([data], {type: "text/plain"}))) return;
     } catch {
         // Falls back below
     }
-    void fetch(ENDPOINT, {method: "POST", body: data, keepalive: true, headers: {"Content-Type": "text/plain"}}).catch(() => {});
+    void fetch(AUDIENCE_PULSE_ENDPOINT, {method: "POST", body: data, keepalive: true, headers: {"Content-Type": "text/plain"}}).catch(() => {});
 }
 
 export default function AudienceTracker() {
