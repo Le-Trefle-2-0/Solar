@@ -269,18 +269,18 @@ function UserActionsCell({account, availableRoles, setUsers, setDialogOpen, setV
             </AlertDialog>
 
             <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-                <DialogContent className="sm:max-w-[425px]">
+                <DialogContent className="sm:max-w-[425px] [&>*]:min-w-0">
                     <DialogHeader>
                         <DialogTitle>Modifier le rôle de {account.name}</DialogTitle>
                     </DialogHeader>
                     <Form {...form}>
-                        <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4">
-                            <div className="grid gap-3">
+                        <form onSubmit={form.handleSubmit(onSubmit)} className="grid min-w-0 gap-4">
+                            <div className="grid min-w-0 gap-3">
                                 <FormField
                                     control={form.control}
                                     name="roles"
                                     render={({field}) => (
-                                        <FormItem className="flex flex-col">
+                                        <FormItem className="flex min-w-0 flex-col">
                                             <FormLabel>Rôles</FormLabel>
                                             <Popover>
                                                 <PopoverTrigger asChild>
@@ -825,7 +825,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                                 <UserPlus/>
                             </Button>
                         </DialogTrigger>
-                        <DialogContent className="sm:max-w-[425px]">
+                        <DialogContent className="sm:max-w-[425px] [&>*]:min-w-0">
                             <DialogHeader>
                                 <DialogTitle>Inviter un utilisateur</DialogTitle>
                                 <DialogDescription>
@@ -834,7 +834,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                                 </DialogDescription>
                             </DialogHeader>
                             <Form {...form}>
-                                <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4">
+                                <form onSubmit={form.handleSubmit(onSubmit)} className="grid min-w-0 gap-4">
                                     <div className="grid gap-3">
                                         <FormField
                                             control={form.control}
@@ -865,12 +865,12 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                                             )}
                                         />
                                     </div>
-                                    <div className="grid gap-3">
+                                    <div className="grid min-w-0 gap-3">
                                         <FormField
                                             control={form.control}
                                             name="roles"
                                             render={({field}) => (
-                                                <FormItem className="flex flex-col">
+                                                <FormItem className="flex min-w-0 flex-col">
                                                     <FormLabel>Rôles</FormLabel>
                                                     <Popover>
                                                         <PopoverTrigger asChild>
