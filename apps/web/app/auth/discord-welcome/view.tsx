@@ -45,7 +45,10 @@ export function DiscordWelcomeDone() {
         });
         if (error) {
             setBusy(false);
-            toast.error("Discord n'a pas pu être ouvert. Réessayez dans un instant.");
+            // Discord is linked only from a recent sign-in (lib/security/accountGuards.ts)
+            toast.error(error.code === "SESSION_NOT_FRESH"
+                ? "Par sécurité, reconnectez-vous, puis associez Discord depuis Paramètres › Connexion."
+                : "Discord n'a pas pu être ouvert. Réessayez dans un instant.");
         }
     };
 

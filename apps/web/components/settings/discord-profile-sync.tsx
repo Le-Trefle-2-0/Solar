@@ -40,7 +40,10 @@ export function DiscordProfileSync({linked, onEnabledChange}: {linked: boolean; 
             else toast.success(done);
             router.refresh();
         } catch (e) {
-            toast.error((e as Error).message || "La synchronisation n'a pas pu être modifiée");
+            const message = (e as Error).message;
+            toast.error(message === "too_soon"
+                ? "Votre profil vient d'être mis à jour depuis Discord : réessayez dans une minute."
+                : message || "La synchronisation n'a pas pu être modifiée");
         } finally {
             setBusy(false);
         }

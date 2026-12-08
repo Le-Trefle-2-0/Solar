@@ -211,6 +211,7 @@ export default function ChatWidget() {
                 : {channelId: '', ticketId: 0, creds: null};
         } catch (err: any) {
             if (err.message === 'session_expired') return {channelId: '', ticketId: 0, creds: null, error: 'session_expired'};
+            if (err.message === 'too_many_ecoutes') return {channelId: '', ticketId: 0, creds: null, error: 'busy'};
             if (err.message === 'permanence_closed' || err.message === 'widget_disabled') {
                 return {channelId: '', ticketId: 0, creds: null, error: 'permanence_closed'};
             }
@@ -257,6 +258,13 @@ export default function ChatWidget() {
                 // Nothing was opened (network error): the next run may ask again
                 sessionRef.current = null;
                 setActionError("La conversation n'a pas pu démarrer. Vérifiez votre connexion, puis fermez et rouvrez cette fenêtre.");
+                setLoading(false);
+                return;
+            }
+            if (session.error === 'busy') {
+                // Too many écoutes waiting, or opened from this connection in the last hour
+                sessionRef.current = null;
+                setActionError("Beaucoup de personnes attendent déjà un·e bénévole : réessayez dans quelques minutes. En cas d'urgence, appelez le 15 ; le 3114 répond jour et nuit.");
                 setLoading(false);
                 return;
             }

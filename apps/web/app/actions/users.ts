@@ -1,7 +1,7 @@
 "use server";
 
 import {auth} from "@/lib/auth";
-import {can, getAccess, getOwnerId, getRank, splitRoles} from "@/lib/userPermissions";
+import {accountManagerIds, can, getAccess, getOwnerId, getRank, splitRoles} from "@/lib/userPermissions";
 import {headers} from "next/headers";
 import {z} from "zod";
 import prisma from "@/lib/prisma";
@@ -11,6 +11,7 @@ import {renderEmailTemplate} from "@/lib/email-template";
 
 import {truncateEmail} from "@/lib/utils";
 import {broadcast} from "@/lib/broadcast";
+import {endTicketCalls} from "@/lib/voiceRooms";
 import {canLinkFile, isFileId} from "@/lib/security/fileAccess";
 import {escapeHtml} from "@/lib/security/escape";
 import {purgeDocuments} from "@/lib/security/documentRetention";
@@ -60,7 +61,7 @@ export async function inviteUserAction(formData: z.input<typeof inviteSchema>) {
     const roles = chosen.length ? chosen : ["none"];
 
     // Same rule as POST /v1/admin/users/:id/role: only existing roles, and below the inviter's own.
-    const knownRoles = await prisma.role.findMany({select: {name: true, weight: true}});
+    const knownRoles = await prisma.role.findMany({select: {name: true, weight: true, permissions: true}});
     const weights = new Map(knownRoles.map((r) => [r.name, r.weight]));
     // An empty name would be read back as the default role
     if (!roles.every((r) => r.length > 0 && !r.includes(",") && r === r.trim() && weights.has(r))) {
@@ -74,6 +75,13 @@ export async function inviteUserAction(formData: z.input<typeof inviteSchema>) {
     const inviterRank = await getRank(access!.userId, access!.role);
     if (roles.some((r) => weights.get(r)! >= inviterRank)) {
         return {error: "Unauthorized"};
+    }
+    // A role brings its permissions: only those the inviter holds (same rule as the API)
+    if (!access!.isOwner) {
+        const permissionsOf = new Map(knownRoles.map((r) => [r.name, parseRolePermissions(r.permissions)]));
+        if (roles.some((r) => (permissionsOf.get(r) ?? []).some((p) => !can(access!.permissions, p)))) {
+            return {error: "Vous ne pouvez pas attribuer un rôle dont vous n'avez pas toutes les permissions."};
+        }
     }
 
     const primaryRole = roles[0];
@@ -210,6 +218,9 @@ export async function submitDocumentsAction(data: {
         const text = (value: string | undefined) => value?.trim() || undefined;
         for (const field of ["firstName", "lastName", "addressStreet", "addressNumber", "addressPostalCode", "addressCity"] as const) {
             const value = text(data[field]);
+            // 100 characters at most, as in the profile (lib/auth.ts): longer, the register of
+            // former volunteers could not hold it
+            if (value && value.length > 100) return {error: "Un des champs est trop long (100 caractères au plus)."};
             if (value) updateData[field] = value;
         }
         if (text(data.birthDate)) {
@@ -258,10 +269,7 @@ export async function submitDocumentsAction(data: {
         await purgeDocuments([session.user.id], [previous?.idCardFileId, previous?.casierFileId])
             .catch(e => console.error("[submitDocumentsAction] document purge failed:", e));
 
-        await broadcast(null, 'documentsUpdate', {
-            userId: session.user.id,
-            status: 'submitted'
-        });
+        await notifyDocumentsUpdate(session.user.id, 'submitted');
 
         return {success: true};
     } catch (e: any) {
@@ -319,10 +327,7 @@ export async function validateDocumentsAction(
             data: updateData,
         });
 
-        await broadcast(null, 'documentsUpdate', {
-            userId,
-            status: updateData.documentsStatus || 'partial'
-        });
+        await notifyDocumentsUpdate(userId, updateData.documentsStatus || 'partial');
 
         return {success: true};
     } catch (e: any) {
@@ -363,10 +368,7 @@ export async function rejectDocumentAction(userId: string, type: 'idCard' | 'cas
             data: updateData,
         });
 
-        await broadcast(null, 'documentsUpdate', {
-            userId,
-            status: 'rejected'
-        });
+        await notifyDocumentsUpdate(userId, 'rejected');
         // Refused documents cut access: open connections are checked again (#247)
         await broadcast(null, 'permissionsUpdate', {userId});
 
@@ -387,6 +389,18 @@ export async function requestRenewalAction(userId: string) {
 
     if (!session || !isAuthorized) {
         return {error: "Unauthorized"};
+    }
+    if (typeof userId !== "string" || !userId) return {error: "Invalid data"};
+
+    // Erases the member's documents: never the owner's, nor those of a member of equal or higher
+    // rank (as deleting an account), except one's own
+    const target = await prisma.user.findUnique({where: {id: userId}, select: {id: true, role: true}});
+    if (!target) return {error: "Utilisateur introuvable."};
+    if (userId !== access!.userId) {
+        if (target.id === await getOwnerId()) return {error: "Les documents du propriétaire de l'application ne peuvent pas être réinitialisés."};
+        if (await getRank(target.id, target.role) >= await getRank(access!.userId, access!.role)) {
+            return {error: "Vous ne pouvez pas réinitialiser les documents d'un membre de rang égal ou supérieur."};
+        }
     }
 
     try {
@@ -409,10 +423,7 @@ export async function requestRenewalAction(userId: string) {
         await purgeDocuments([userId], [previous?.idCardFileId, previous?.casierFileId])
             .catch(e => console.error("[requestRenewalAction] document purge failed:", e));
 
-        await broadcast(null, 'documentsUpdate', {
-            userId,
-            status: 'missing'
-        });
+        await notifyDocumentsUpdate(userId, 'missing');
 
         return {success: true};
     } catch (e: any) {
@@ -593,6 +604,26 @@ export async function existingEmailsAction(emails: string[]) {
     return {success: true, emails: found.map(u => u.email.toLowerCase())};
 }
 
+function parseRolePermissions(json: string | null): string[] {
+    try {
+        const parsed = JSON.parse(json || "[]");
+        return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : [];
+    } catch {
+        return [];
+    }
+}
+
+const clip = (value: string | null) => value === null ? null : value.slice(0, 191);
+
+/**
+ * Where a member's documents stand: to the account managers (their list of documents to review)
+ * and to the member themself, never to every connected member.
+ */
+async function notifyDocumentsUpdate(userId: string, status: string) {
+    const recipients = new Set([userId, ...await accountManagerIds().catch(() => [] as string[])]);
+    await Promise.all([...recipients].map(id => broadcast(null, "documentsUpdate", {userId, status}, {userId: id})));
+}
+
 /** How long the register keeps a former volunteer, and their signatures, after they leave. */
 const MEMBERSHIP_RECORD_YEARS = 5;
 
@@ -603,6 +634,11 @@ const MEMBERSHIP_RECORD_YEARS = 5;
 async function closeAccount(userId: string, managerId: string) {
     try {
         const now = new Date();
+        // Its écoutes in a call: the call ends once the account is closed (it would stay in it)
+        const calls = await prisma.ticket.findMany({
+            where: {assignedUserId: userId, voice: true, statusName: {in: ["waiting", "started"]}, channelId: {not: null}},
+            select: {channelId: true},
+        });
         await prisma.$transaction(async (tx) => {
             // The register of former volunteers keeps who they were, and when they joined and left:
             // their registration and signatures stay provable for 5 years (MembershipRecord)
@@ -612,8 +648,9 @@ async function closeAccount(userId: string, managerId: string) {
             });
             await tx.membershipRecord.upsert({
                 where: {userId},
+                // The register's columns hold 191 characters: a longer name never blocks the closing
                 create: {
-                    userId, name: person.name, email: person.email, firstName: person.firstName, lastName: person.lastName,
+                    userId, name: clip(person.name)!, email: clip(person.email)!, firstName: clip(person.firstName), lastName: clip(person.lastName),
                     joinedAt: person.createdAt, leftAt: now, closedById: managerId,
                     purgeAfter: addYears(now, MEMBERSHIP_RECORD_YEARS),
                 },
@@ -656,6 +693,9 @@ async function closeAccount(userId: string, managerId: string) {
             await tx.apikey.deleteMany({where: {userId}});
             await tx.member.deleteMany({where: {userId}});
             await tx.eventRegistration.deleteMany({where: {userId, event: {start: {gt: now}}}});
+            // Nothing more is posted or pushed in its name: its scheduled messages and its phones go
+            await tx.scheduledMessage.deleteMany({where: {userId}});
+            await tx.pushDevice.deleteMany({where: {userId}});
             // Écoutes in progress go back to those waiting for a volunteer
             await tx.ticket.updateMany({
                 where: {assignedUserId: userId, statusName: {in: ["waiting", "started"]}},
@@ -677,6 +717,8 @@ async function closeAccount(userId: string, managerId: string) {
         if (!after?.banned || Object.values(after._count).some(n => n > 0)) {
             return {error: "La suppression n'a pas pu être vérifiée. Réessayez."};
         }
+
+        await endTicketCalls(calls.map(t => t.channelId!)).catch(e => console.error("[removeUser] calls not ended:", e));
 
         // Close the account's open WebSocket connections and refresh everyone's rights
         await broadcast(null, "permissionsUpdate", {userId});

@@ -97,7 +97,8 @@ export async function relayToDiscord(
         select: {id: true, name: true, displayUsername: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
     }) : [];
     const discordIdOf = new Map(mentioned.flatMap(u => (u.accounts[0] ? [[u.id, u.accounts[0].accountId] as [string, string]] : [])));
-    const nameOf = new Map(mentioned.map(u => [u.id, u.displayUsername || u.name]));
+    // The pseudo only: the full name stays inside Solar, never on the bridged Discord channel
+    const nameOf = new Map(mentioned.map(u => [u.id, u.displayUsername || 'membre']));
 
     // The Discord avatar, when the profile follows Discord (Solar's photos are not public URLs)
     const [kind, hash] = (author.discordAvatarHash ?? '').split(':');

@@ -6,11 +6,13 @@
 /** Settings key of the shop's configuration (JSON). */
 export const SHOP_SETTINGS_KEY = "shop_config";
 
-/** How long an unpaid order holds its articles: HelloAsso's payment page lasts 15 minutes. */
-export const RESERVATION_MS = 30 * 60 * 1000;
+/** How long an unpaid order holds its articles: HelloAsso's payment page lasts 15 minutes (a held stock is a stock others cannot buy) */
+export const RESERVATION_MS = 20 * 60 * 1000;
 
 export const MAX_QUANTITY_PER_LINE = 20;
 export const MAX_LINES = 30;
+/** Articles in one order, all lines together: one unpaid order cannot hold the whole stock */
+export const MAX_UNITS_PER_ORDER = 40;
 
 export interface ShopConfig {
     /** The shop is open: products are shown and can be ordered */

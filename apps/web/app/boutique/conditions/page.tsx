@@ -17,7 +17,7 @@ const sections: {title: string; text: string}[] = [
     },
     {
         title: "Commande et paiement",
-        text: "La commande est passée sur ce site et payée par carte bancaire sur la plateforme sécurisée HelloAsso. Elle est confirmée par e-mail une fois le paiement accepté. HelloAsso peut proposer une contribution facultative à son fonctionnement, distincte du prix des articles. Une commande non payée sous 30 minutes ne réserve plus ses articles.",
+        text: "La commande est passée sur ce site et payée par carte bancaire sur la plateforme sécurisée HelloAsso. Elle est confirmée par e-mail une fois le paiement accepté. HelloAsso peut proposer une contribution facultative à son fonctionnement, distincte du prix des articles. Une commande non payée sous 20 minutes ne réserve plus ses articles.",
     },
     {
         title: "Livraison et retrait",

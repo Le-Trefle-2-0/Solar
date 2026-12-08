@@ -14,10 +14,10 @@ export async function GET(req: Request) {
     if (!Number.isInteger(year) || year < 2000 || year > 3000) return NextResponse.json({error: "bad_year"}, {status: 400});
     const receipts = await prisma.taxReceipt.findMany({where: {year}, orderBy: {sequence: "asc"}});
     const cell = (v: string | number) => {
-        const s = String(v);
-        // Neither formulas nor broken columns in a spreadsheet
-        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-        return /[;"\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+        // One line per cell (a lone \r would start a row of its own), then neither formulas nor broken columns
+        const s = String(v).replace(/[\r\n]+/g, " ");
+        const safe = /^[=+\-@\t]/.test(s) ? `'${s}` : s;
+        return /[;"]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
     };
     const rows = [["Numéro", "Date d'émission", "Date du don", "Donateur", "Adresse", "Montant (€)", "État", "Motif d'annulation"]];
     let total = 0;

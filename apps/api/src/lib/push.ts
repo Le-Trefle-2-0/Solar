@@ -1,6 +1,6 @@
 import {prisma} from '../prisma.js';
 import {DEFAULT_PREFERENCES, type NotificationPreferences} from '../routes/v1/notifications.js';
-import {getUserPermissions, hasPermission} from './permissions.js';
+import {getActor, getUserPermissions, hasPermission} from './permissions.js';
 import {canHandleTickets} from './presence.js';
 import {gapsOf, gapStage, planningGapNotice, reinforcementNotice, reinforcementWanted, transmissionNotice, transmissionStage} from './pushReminders.js';
 import {activeManagerIds} from './activeManagers.js';
@@ -255,7 +255,9 @@ async function pushTo(userIds: string[], notice: PushNotice, pref: keyof Notific
     const ids = [...new Set(userIds)];
     if (!ids.length) return;
     const tokens = await tokensOf(ids);
-    const withPhone = ids.filter(id => tokens.has(id));
+    // Never to an account that may no longer act (banned, closed, documents blocked)
+    const withPhone: string[] = [];
+    for (const id of ids) if (tokens.has(id) && await getActor(id)) withPhone.push(id);
     if (!withPhone.length) return;
     const prefs = await preferencesOf(withPhone);
     const now = Date.now();
@@ -312,7 +314,11 @@ export function pushTicketAssigned(ticketId: number, channelId: string, assignee
  * only), so one of them takes the role; the écoute itself stays closed to them until then.
  */
 async function managersOnDuty(): Promise<string[]> {
-    const active = await activeManagerIds();
+    // An active manager still able to assign écoutes (a role changed since keeps the row)
+    const active: string[] = [];
+    for (const id of await activeManagerIds()) {
+        if (hasPermission(await getUserPermissions(id), 'tickets.attribute')) active.push(id);
+    }
     if (active.length) return active;
     const now = new Date();
     const registrations = await prisma.eventRegistration.findMany({

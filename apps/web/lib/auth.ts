@@ -23,9 +23,12 @@ import {TRUSTED_PROXIES} from "./security/clientAddress";
 import {isValidPseudo} from "./pseudo";
 import {oauthTwoFactor} from "./security/oauthTwoFactor";
 import {passwordlessTwoFactor} from "./security/passwordlessTwoFactor";
+import {accountGuards} from "./security/accountGuards";
 
 /** A profile photo (data URL) of about 300 KB at most; the WebSocket service drops larger ones. */
 const MAX_AVATAR_LENGTH = 400_000;
+/** A profile photo is an image sent as a data URL (the settings page reads the file) */
+const AVATAR_DATA_URL = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 /** Same key as OWNER_SETTING_KEY in lib/userPermissions.ts and the API. */
 const OWNER_SETTING_KEY = "owner_user_id";
@@ -83,6 +86,9 @@ const pluginList: any[] = [
     // The mobile app (apps/mobile): signs in from its own scheme, keeps the session in the
     // device's keychain and sends it as a cookie header
     expo(),
+    // After expo(): what a session alone may not do (recent sign-in to add a way in or change the
+    // address), and the mobile Discord sign-in kept to the app that began it
+    accountGuards(),
 ];
 
 // The OpenAPI reference loads a third-party script: development only (#282)
@@ -248,13 +254,25 @@ export const auth = betterAuth({
             }
             // Profile fields: bounded, an avatar is a small image (#262)
             if (endpoint === "/update-user") {
-                const body = ((context as any)?.body ?? {}) as { name?: unknown; image?: unknown };
+                const body = ((context as any)?.body ?? {}) as { name?: unknown; image?: unknown; firstName?: unknown; lastName?: unknown };
                 if (body.name !== undefined && (typeof body.name !== "string" || body.name.length > 100)) {
                     throw new APIError("BAD_REQUEST", {message: "Nom trop long (100 caractères au plus)."});
+                }
+                // Copied into the membership register when the account is closed (191 characters
+                // there): longer, the closure failed every time and the account could not be removed
+                for (const field of [body.firstName, body.lastName]) {
+                    if (field !== undefined && field !== null && (typeof field !== "string" || field.length > 100)) {
+                        throw new APIError("BAD_REQUEST", {message: "Prénom ou nom trop long (100 caractères au plus)."});
+                    }
                 }
                 if (body.image !== undefined && body.image !== null
                     && (typeof body.image !== "string" || body.image.length > MAX_AVATAR_LENGTH)) {
                     throw new APIError("BAD_REQUEST", {message: "Image de profil trop lourde."});
+                }
+                // An image sent with the request, never an address: every member's browser would
+                // load it from elsewhere, telling that server who reads the chat, and when
+                if (typeof body.image === "string" && !AVATAR_DATA_URL.test(body.image)) {
+                    throw new APIError("BAD_REQUEST", {message: "Choisissez une image (JPEG, PNG, WebP ou GIF)."});
                 }
                 // Synced with Discord: the pseudo, photo and banner follow Discord and are not changed here
                 const synced = body as Record<string, unknown>;
@@ -269,9 +287,12 @@ export const auth = betterAuth({
                 }
             }
             if (path.includes("sign-up")) {
-                const userCount = await prisma.user.count();
-                if (userCount > 0) {
-                    // Accounts are created by invitation only (Bénévoles tab); this is for the first, the owner's
+                // Accounts are created by invitation only (Bénévoles tab). The first, the owner's, is
+                // made on the server with `npm run setup:admin`: open to the web, the first visitor of
+                // a new install (its name is public as soon as it has a certificate) became its owner.
+                // AUTH_FIRST_SIGN_UP=true opens it again for that first account only.
+                const firstAllowed = process.env.AUTH_FIRST_SIGN_UP === "true" && await prisma.user.count() === 0;
+                if (!firstAllowed) {
                     throw new APIError("FORBIDDEN", {message: "Les comptes sont créés sur invitation."});
                 }
             }

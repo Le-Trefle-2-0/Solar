@@ -23,7 +23,11 @@ type Record = {
 };
 
 const day = (t: number) => new Date(t).toLocaleDateString("fr-FR");
-const quote = (v: string) => `"${v.replace(/"/g, '""')}"`;
+/** A quoted cell that a spreadsheet never runs as a formula (a name typed as "=HYPERLINK(…)") */
+const quote = (v: string) => {
+    const safe = /^[=+\-@\t\r\n]/.test(v) ? `'${v}` : v;
+    return `"${safe.replace(/"/g, '""')}"`;
+};
 
 function toCsv(records: Record[]): string {
     const lines = [["Nom", "E-mail", "Inscription", "Suppression du compte", "Effacement prévu", "Document signé", "Signé le", "Nom saisi", "Adresse IP"].map(quote).join(";")];

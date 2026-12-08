@@ -1,3 +1,4 @@
+import {z} from 'zod';
 import {Resend} from 'resend';
 import {prisma} from '../prisma.js';
 import {renderEmailTemplate} from './email-template.js';
@@ -67,7 +68,9 @@ export async function sendNewsletter(newsletterId: string) {
             const subscribers = await prisma.newsletterSubscriber.findMany({
                 select: {email: true, id: true}
             });
-            recipients = subscribers;
+            // An address stored before sign-ups were checked: one malformed address made Resend
+            // refuse its whole batch
+            recipients = subscribers.filter(s => z.string().email().max(254).safeParse(s.email).success);
         } else {
             // Internal news: active team accounts only, never banned, closed, blocked or
             // role-less ones, nor the bot (#263)

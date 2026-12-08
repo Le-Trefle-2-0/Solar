@@ -281,6 +281,10 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
+            // A new address only from a recent sign-in (lib/security/accountGuards.ts)
+            if (error.code === "SESSION_NOT_FRESH") {
+                return void askToSignInAgain("Par sécurité, reconnectez-vous avant de changer d'adresse e-mail.", "account");
+            }
             toast.error(error.message || "Erreur lors du changement d'e-mail");
         } else {
             toast.success("Un e-mail de confirmation a été envoyé à votre nouvelle adresse");
@@ -333,8 +337,9 @@ export default function SettingsPage() {
         if (newPassword !== formData.get("firstPasswordConfirm")) {
             return toast.error("Les mots de passe ne correspondent pas");
         }
+        const code = (formData.get("firstPasswordCode") as string | null)?.trim() || undefined;
         setLoading(true);
-        const result = await setFirstPasswordAction(newPassword);
+        const result = await setFirstPasswordAction(newPassword, code);
         setLoading(false);
         if ("error" in result) {
             if (result.signInAgain) askToSignInAgain(result.error, "account");
@@ -490,8 +495,8 @@ export default function SettingsPage() {
 
         if (error) {
             const code = "code" in error ? error.code : undefined;
-            // No password asked here: Better Auth wants a session opened in the last day (it was
-            // asking for a password that changed nothing, again and again)
+            // No password asked here: a session opened in the last quarter of an hour (it was
+            // asking for a password that changed nothing, again and again; lib/security/accountGuards.ts)
             if (code === "SESSION_NOT_FRESH") {
                 return void askToSignInAgain("Par sécurité, reconnectez-vous avant d'ajouter une clé de sécurité.", "security");
             }
@@ -553,6 +558,10 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
+            // A way of signing in is added only from a recent sign-in (lib/security/accountGuards.ts)
+            if (error.code === "SESSION_NOT_FRESH") {
+                return void askToSignInAgain("Par sécurité, reconnectez-vous avant d'associer Discord.", "account");
+            }
             toast.error(error.message || "Erreur lors de l'association Discord");
         }
     };
@@ -788,6 +797,15 @@ export default function SettingsPage() {
                                         <Input id="firstPasswordConfirm" name="firstPasswordConfirm" type="password" autoComplete="new-password"
                                                minLength={8} maxLength={128} required/>
                                     </div>
+                                    {isTwoFactorEnabled && (
+                                        // The password would then stand in for the code: a current
+                                        // code is asked first (app/actions/account-security.ts)
+                                        <div className="space-y-2">
+                                            <Label htmlFor="firstPasswordCode">Code de votre application d&apos;authentification</Label>
+                                            <Input id="firstPasswordCode" name="firstPasswordCode" inputMode="numeric"
+                                                   autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required/>
+                                        </div>
+                                    )}
                                     <Button type="submit" disabled={loading}>
                                         {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}
                                         Définir mon mot de passe

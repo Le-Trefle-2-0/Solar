@@ -15,7 +15,7 @@ import {
 
 const knownRoles: KnownRole[] = [
     {id: 'r-admin', name: 'admin', weight: 100, permissions: ['admin.sudo']},
-    {id: 'r-manager', name: 'manager', weight: 50, permissions: ['roles.manage', 'tickets.read_all', 'management.manage_accounts']},
+    {id: 'r-manager', name: 'manager', weight: 50, permissions: ['roles.manage', 'tickets.read_all', 'management.manage_accounts', 'tickets.send_message']},
     {id: 'r-volunteer', name: 'volunteer', weight: 10, permissions: ['tickets.send_message']},
     {id: 'r-training', name: 'training', weight: 5, permissions: []},
     {id: 'r-none', name: 'none', weight: 0, permissions: []},
@@ -23,7 +23,7 @@ const knownRoles: KnownRole[] = [
 
 const owner: Actor = {id: 'owner', isOwner: true, roles: ['none'], permissions: ['admin.sudo']};
 const admin: Actor = {id: 'adm', isOwner: false, roles: ['admin'], permissions: ['admin.sudo']};
-const manager: Actor = {id: 'mgr', isOwner: false, roles: ['manager'], permissions: ['roles.manage', 'tickets.read_all', 'management.manage_accounts']};
+const manager: Actor = {id: 'mgr', isOwner: false, roles: ['manager'], permissions: ['roles.manage', 'tickets.read_all', 'management.manage_accounts', 'tickets.send_message']};
 const volunteer: Actor = {id: 'vol', isOwner: false, roles: ['volunteer'], permissions: ['tickets.send_message']};
 
 // ---- rank ----
@@ -46,6 +46,20 @@ const assign = (actor: Actor, target: {id?: string; isOwner?: boolean; roles: st
 test('assign: a manager gives and removes roles below their own', () => {
     assert.equal(assign(manager, {roles: ['none']}, ['volunteer']), 200);
     assert.equal(assign(manager, {roles: ['volunteer']}, ['none']), 200);
+});
+
+test('assign: a lower role is refused when it carries a permission the manager lacks', () => {
+    const withEditor = [...knownRoles, {id: 'r-editor', name: 'editor', weight: 20, permissions: ['newsletters.manage']}];
+    const give = (actor: Actor, target: {id?: string; roles: string[]}, requested: string[]) => checkRoleAssignment({
+        actor, requested, knownRoles: withEditor,
+        target: {id: target.id ?? 'target', isOwner: false, roles: target.roles},
+    })?.status ?? 200;
+    assert.equal(give(manager, {roles: ['none']}, ['editor']), 403);
+    assert.equal(give(manager, {id: 'mgr', roles: ['manager']}, ['manager', 'editor']), 403);
+    // Removing it stays possible, and the owner or an admin may give it
+    assert.equal(give(manager, {roles: ['editor']}, ['none']), 200);
+    assert.equal(give(admin, {roles: ['none']}, ['editor']), 200);
+    assert.equal(give(owner, {roles: ['none']}, ['editor']), 200);
 });
 
 test('assign: a manager cannot hand out their own rank or above', () => {

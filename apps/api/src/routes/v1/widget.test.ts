@@ -92,6 +92,9 @@ test('widget switched off: every visitor route refuses, availability answers clo
         ['GET', '/v1/messages/widget/c?limit=60'],
         ['POST', '/v1/messages/widget/c'],
         ['POST', '/v1/ws/guest'],
+        // Percent-encoded: the router decodes it and reaches the widget's handlers all the same
+        ['POST', '/v1/%77idget/session'],
+        ['POST', '/v1/messages/%77idget/c'],
     ] as const) {
         // A valid session changes nothing: an écoute in progress cannot be continued either
         const res = await app.inject({method, url, cookies: cookies('c'), payload: {channelId: 'c', content: 'x'}});

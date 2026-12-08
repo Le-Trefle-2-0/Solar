@@ -33,11 +33,14 @@ export default async function Home() {
             return [];
         });
 
+    // Only what the page shows: this goes to every visitor (never the Discord ids nor the sync state)
     const rawCategories = await prisma.teamCategory.findMany({
-        include: {
+        select: {
+            id: true, name: true, icon: true, type: true, color: true, order: true,
             members: {
-                include: {
-                    person: true
+                select: {
+                    id: true, role: true, isLead: true, teamName: true,
+                    person: {select: {name: true, image: true, bio: true}},
                 },
                 orderBy: {
                     person: {

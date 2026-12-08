@@ -108,6 +108,9 @@ export async function registerVolunteersBridgeRoutes(app: FastifyInstance) {
             where: {id: account.userId},
             select: {id: true, name: true, displayUsername: true, image: true, role: true},
         }) : null;
+        // A banned, closed or documents-blocked account does not post through Discord either: the
+        // API, the realtime and voice services refuse it the same way
+        if (user && !await getActor(user.id)) return reply.send({success: true, dropped: true});
         const content = neutralizeHtml(m.content.slice(0, 2000));
         const replyID = m.replyToDiscordId
             ? (await prisma.message.findFirst({where: {channelId: VOLUNTEERS_CHANNEL_ID, discordID: m.replyToDiscordId}, select: {id: true}}))?.id

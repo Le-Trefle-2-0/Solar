@@ -32,16 +32,16 @@ export const dynamic = "force-dynamic";
 export default async function AuthPage({params}: { params: Promise<{ pathname: string }> }) {
     const {pathname} = await params
 
-    const userCount = await prisma.user.count();
-    const isFirstAccount = userCount === 0;
+    const isFirstAccount = await prisma.user.count() === 0;
+    // The owner's account is made on the server (`npm run setup:admin`). The web form only when
+    // AUTH_FIRST_SIGN_UP=true, and only for that first account (lib/auth.ts)
+    const webSetup = isFirstAccount && process.env.AUTH_FIRST_SIGN_UP === "true";
 
-    // Si on essaie d'accéder à sign-in alors qu'aucun compte n'existe, on redirige vers sign-up
-    if (isFirstAccount && pathname === "sign-in") {
+    if (webSetup && pathname === "sign-in") {
         redirect("/auth/sign-up");
     }
-    // Accounts are created by invitation (Bénévoles tab): sign-up only exists for the very first
-    // account, the owner's, at installation
-    if (!isFirstAccount && pathname === "sign-up") {
+    // Accounts are created by invitation (Bénévoles tab)
+    if (!webSetup && pathname === "sign-up") {
         redirect("/auth/sign-in");
     }
 
@@ -52,9 +52,9 @@ export default async function AuthPage({params}: { params: Promise<{ pathname: s
                     <InfoIcon className="h-4 w-4 text-primary"/>
                     <AlertTitle>Installation du système</AlertTitle>
                     <AlertDescription>
-                        {pathname === "sign-up"
+                        {webSetup
                             ? "Créez maintenant votre premier compte administrateur pour configurer votre instance Solar."
-                            : "Aucun compte n'a été détecté. Veuillez créer le premier compte administrateur pour configurer votre instance Solar."}
+                            : "Aucun compte n'existe encore : le premier, celui du propriétaire, se crée sur le serveur avec « npm run setup:admin »."}
                     </AlertDescription>
                 </Alert>
             )}
