@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    compareVersions,
     getCargoLockVersion,
     getCargoTomlVersion,
     getExpoVersion,
@@ -37,4 +38,13 @@ test('each file: only the version changes, the rest is kept as it is', () => {
 
     const app = '{\n  "expo": {\n    "name": "Solar",\n    "version": "1.0.0",\n    "runtimeVersion": {"policy": "fingerprint"}\n  }\n}\n';
     assert.equal(getExpoVersion(setExpoVersion(app, '1.1.0')), '1.1.0');
+});
+
+test('versions compared number by number, not as text', () => {
+    assert.ok(compareVersions('1.0.6', '1.0.5') > 0);
+    assert.equal(compareVersions('1.0.5', '1.0.5'), 0);
+    assert.ok(compareVersions('1.0.4', '1.0.5') < 0);
+    assert.ok(compareVersions('1.0.10', '1.0.9') > 0);
+    assert.ok(compareVersions('1.1.0', '1.0.99') > 0);
+    assert.ok(compareVersions('2.0.0', '1.99.99') > 0);
 });

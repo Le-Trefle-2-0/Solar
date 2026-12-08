@@ -9,6 +9,7 @@
  *   node scripts/version.mjs 1.4.0     an exact version
  *   node scripts/version.mjs --check   fails when a file holds another version (CI)
  *   node scripts/version.mjs --print   the current version
+ *   node scripts/version.mjs --newer-than 1.2.3   warns (GitHub annotation) when not above it (PR to stable)
  *
  * Build numbers (iPhone app, desktop installer) are counted by the build services, not here.
  */
@@ -31,9 +32,15 @@ export function nextVersion(current, wanted) {
     if (wanted === 'major') return `${major + 1}.0.0`;
     const exact = String(wanted).match(SEMVER);
     if (!exact) throw new Error(`"${wanted}": give patch, minor, major or x.y.z`);
-    const order = (v) => v.split('.').map(Number).reduce((n, p) => n * 10_000 + p, 0);
-    if (order(wanted) < order(current)) throw new Error(`${wanted} is lower than ${current}`);
+    if (compareVersions(wanted, current) < 0) throw new Error(`${wanted} is lower than ${current}`);
     return wanted;
+}
+
+/** Negative, zero or positive, as a is lower than, equal to or higher than b (x.y.z). */
+export function compareVersions(a, b) {
+    const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+    return 0;
 }
 
 /** The first "version" of a JSON file (a package's own), in place: formatting kept. */
@@ -84,6 +91,20 @@ function check() {
     console.log(`Version ${expected} everywhere (${FILES.length} files).`);
 }
 
+/** A pull request to stable that forgot the version: a warning on the PR, never a failure. */
+function newerThan(base) {
+    const version = current();
+    if (!SEMVER.test(base ?? '')) {
+        console.log(`::warning title=Version::Version de stable illisible (${base ?? 'absente'}), comparaison impossible`);
+        return;
+    }
+    if (compareVersions(version, base) > 0) {
+        console.log(`Version ${version}, above stable's ${base}.`);
+        return;
+    }
+    console.log(`::warning file=package.json,title=Version non incrémentée::La version est ${version}, comme sur stable (${base}) ou en dessous. Lancez npm run version:bump -- patch (ou minor, major) avant de fusionner.`);
+}
+
 function bump(wanted) {
     const version = nextVersion(current(), wanted);
     for (const f of FILES) {
@@ -104,6 +125,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const arg = process.argv[2];
     if (arg === '--check') check();
     else if (arg === '--print') console.log(current());
+    else if (arg === '--newer-than') newerThan(process.argv[3]);
     else if (arg) bump(arg);
     else {
         console.error('Usage: node scripts/version.mjs patch|minor|major|x.y.z|--check|--print');
