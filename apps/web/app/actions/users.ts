@@ -5,7 +5,6 @@ import {can, getAccess, getOwnerId, getRank, splitRoles} from "@/lib/userPermiss
 import {headers} from "next/headers";
 import {z} from "zod";
 import prisma from "@/lib/prisma";
-import {hashPassword} from "better-auth/crypto";
 import {randomBytes} from "crypto";
 import {getResendClient} from "@/lib/resend";
 import {renderEmailTemplate} from "@/lib/email-template";
@@ -78,43 +77,28 @@ export async function inviteUserAction(formData: z.input<typeof inviteSchema>) {
     }
 
     const primaryRole = roles[0];
-    // Never used to sign in (a reset link is sent), but must not be guessable (#225)
-    const tempPassword = randomBytes(24).toString("base64url");
 
     try {
         // 1. Create User and Account via Prisma to ensure reliability
         console.log(`[inviteAction] Creating user ${email}`);
 
         const userId = randomBytes(16).toString("hex");
-        const hashedPassword = await hashPassword(tempPassword);
 
-        const userData = await prisma.$transaction(async (tx) => {
-            const user = await tx.user.create({
-                data: {
-                    id: userId,
-                    email: email.toLowerCase(),
-                    name,
-                    emailVerified: false,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                    role: roles.join(","),
-                    ...membershipFields(requestMembership),
-                },
-            });
-
-            await tx.account.create({
-                data: {
-                    id: randomBytes(16).toString("hex"),
-                    userId: user.id,
-                    accountId: user.id,
-                    providerId: "credential",
-                    password: hashedPassword,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                },
-            });
-
-            return user;
+        // No password yet: the invitation's link sets the first one (Better Auth's reset creates
+        // it), or the account is welcomed with Discord. A random one nobody knew used to be stored
+        // here: the account then seemed to have a password, and two-factor authentication asked
+        // for it (#225: nothing guessable to sign in with either way)
+        const userData = await prisma.user.create({
+            data: {
+                id: userId,
+                email: email.toLowerCase(),
+                name,
+                emailVerified: false,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+                role: roles.join(","),
+                ...membershipFields(requestMembership),
+            },
         });
 
         // 2. Send Welcome Email

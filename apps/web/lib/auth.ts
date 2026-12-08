@@ -21,6 +21,8 @@ import {allowResetEmail} from "./security/resetEmailLimit";
 import {escapeHtml} from "./security/escape";
 import {TRUSTED_PROXIES} from "./security/clientAddress";
 import {isValidPseudo} from "./pseudo";
+import {oauthTwoFactor} from "./security/oauthTwoFactor";
+import {passwordlessTwoFactor} from "./security/passwordlessTwoFactor";
 
 /** A profile photo (data URL) of about 300 KB at most; the WebSocket service drops larger ones. */
 const MAX_AVATAR_LENGTH = 400_000;
@@ -43,7 +45,10 @@ const pluginList: any[] = [
         defaultRole: 'none',
     }),
     organization(),
-    twoFactor(),
+    // Accounts that sign in with Discord only have no password to confirm it with: they give a
+    // recent sign-in to turn it on, a current code to turn it off (passwordlessTwoFactor)
+    twoFactor({allowPasswordless: true}),
+    passwordlessTwoFactor(),
     // The pseudo Solar shows (displayUsername) is free text, checked here too (lib/pseudo.ts)
     username({displayUsernameValidator: isValidPseudo}),
     apiKey({
@@ -72,6 +77,9 @@ const pluginList: any[] = [
     // the set-auth-token response header, only when explicitly enabled
     ...(process.env.AUTH_BEARER_TOKENS === "true" ? [bearer()] : []),
     passkey(),
+    // Discord, then the second factor for accounts that have one. Before expo(): the mobile app's
+    // return link must already be the code step when the Expo plugin adds the cookies to it
+    oauthTwoFactor(),
     // The mobile app (apps/mobile): signs in from its own scheme, keeps the session in the
     // device's keychain and sends it as a cookie header
     expo(),
@@ -273,18 +281,8 @@ export const auth = betterAuth({
     databaseHooks: {
         session: {
             create: {
-                // Discord sign-in has no second factor: accounts that enabled it sign in with
-                // their password (then the code) or a passkey (#251)
-                before: async (session, ctx) => {
-                    const path = (ctx as any)?.path || "";
-                    if (!path.startsWith("/callback/") && !path.startsWith("/oauth2/callback/")) return;
-                    const user = await prisma.user.findUnique({where: {id: session.userId}, select: {twoFactorEnabled: true}});
-                    if (user?.twoFactorEnabled) {
-                        throw new APIError("FORBIDDEN", {
-                            message: "La double authentification est activée sur ce compte : connectez-vous avec votre mot de passe ou une clé de sécurité.",
-                        });
-                    }
-                },
+                // A Discord sign-in on an account with two-factor authentication: the code is then
+                // asked for, as after a password (oauthTwoFactor, #251)
                 // Every sign-in (website, desktop or mobile app, any method): the Bénévoles page
                 // shows it, to spot accounts that no longer come
                 after: async (session) => {

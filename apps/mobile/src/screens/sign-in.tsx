@@ -27,6 +27,15 @@ function message(error: { code?: string; message?: string; status?: number } | n
   return 'Connexion impossible. Vérifiez votre connexion et réessayez.';
 }
 
+const NOT_LINKED = "Si ce compte Discord n'est lié à aucun compte Solar, connectez-vous avec votre e-mail, puis associez Discord dans les paramètres du site.";
+
+/** The two-factor challenge's cookie the app holds, if any (its value changes with each challenge) */
+async function twoFactorChallenge(): Promise<string | null> {
+  const jar = await authClient.getCookie();
+  const found = jar.split('; ').find((c) => /(^|\.)two_factor=/.test(c));
+  return found ?? null;
+}
+
 export function SignIn() {
   const { accessError, signOut } = useSession();
   const scheme = useColorScheme();
@@ -58,12 +67,30 @@ export function SignIn() {
     setBusy(true);
     setError(null);
     try {
-      const { error: failure } = await authClient.signIn.social({ provider: 'discord', callbackURL: '/' });
+      const before = await twoFactorChallenge();
+      const { error: failure } = await authClient.signIn.social({
+        provider: 'discord',
+        callbackURL: '/',
+        // A failure brings the sheet back to the app too, rather than leaving an error page in it
+        errorCallbackURL: '/',
+      });
       if (failure) {
         setError(failure.code === 'SIGNUP_DISABLED' || /sign ?up/i.test(failure.message ?? '')
-          ? "Ce compte Discord n'est lié à aucun compte Solar. Connectez-vous avec votre e-mail, puis associez Discord dans les paramètres du site."
+          ? NOT_LINKED
           : message(failure));
+        return;
       }
+      // An account with two-factor authentication: Discord was the first step, the server sent
+      // back a new challenge (its cookie) rather than a session; the code comes next
+      const after = await twoFactorChallenge();
+      if (after && after !== before) {
+        setCode('');
+        setStep('totp');
+        return;
+      }
+      const { data } = await authClient.getSession();
+      // The sheet closed without a session: cancelled, or Discord refused or unknown to Solar
+      if (!data?.session) setError(`La connexion avec Discord n'a pas abouti. ${NOT_LINKED}`);
     } finally {
       setBusy(false);
     }
@@ -77,7 +104,13 @@ export function SignIn() {
       ? await authClient.twoFactor.verifyTotp({ code: value, trustDevice: true })
       : await authClient.twoFactor.verifyBackupCode({ code: value, trustDevice: true });
     setBusy(false);
-    if (failure) setError(message(failure));
+    if (!failure) return;
+    setError(message(failure));
+    // Ten minutes are up, or too many wrong codes: back to the first step
+    if (failure.code === 'INVALID_TWO_FACTOR_COOKIE' || failure.code === 'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE') {
+      setStep('credentials');
+      setError('La vérification a expiré : reconnectez-vous.');
+    }
   };
 
   // Signed in, but Solar refuses the account for now
@@ -106,11 +139,26 @@ export function SignIn() {
         />
         <Text style={styles.subtitle}>
           {step === 'credentials'
-            ? 'Connectez-vous avec votre compte Le Trèfle 2.0.'
+            ? 'Connectez-vous avec Discord, le compte de l’association, ou avec votre e-mail.'
             : step === 'totp'
               ? "Saisissez le code à 6 chiffres de votre application d'authentification."
               : "Saisissez l'un de vos codes de secours."}
         </Text>
+
+        {/* Discord first: the association's own account, recommended for every volunteer */}
+        {step === 'credentials' && (
+          <>
+            <Pressable
+              onPress={() => void signInWithDiscord()}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel="Se connecter avec Discord"
+              style={({ pressed }) => [styles.discord, (pressed || busy) && { opacity: 0.7 }]}>
+              {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.discordTitle}>Se connecter avec Discord</Text>}
+            </Pressable>
+            <Text style={styles.or}>ou avec votre e-mail</Text>
+          </>
+        )}
 
         {step === 'credentials' ? (
           <View style={styles.fields}>
@@ -170,15 +218,6 @@ export function SignIn() {
         {step === 'credentials' ? (
           <>
             <PrimaryButton title="Se connecter" onPress={() => void signIn()} loading={busy} disabled={!email.trim() || !password} />
-            <Text style={styles.or}>ou</Text>
-            <Pressable
-              onPress={() => void signInWithDiscord()}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel="Se connecter avec Discord"
-              style={({ pressed }) => [styles.discord, (pressed || busy) && { opacity: 0.7 }]}>
-              {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.discordTitle}>Se connecter avec Discord</Text>}
-            </Pressable>
           </>
         ) : (
           <>

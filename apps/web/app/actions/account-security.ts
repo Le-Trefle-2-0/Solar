@@ -5,21 +5,20 @@ import {APIError} from "better-auth/api";
 import {auth} from "@/lib/auth";
 
 /**
- * A first password for an account that has none: one welcomed with Discord signs in without one,
- * yet two-factor authentication asks for a password (to turn it on, and to sign in once it is on,
- * Discord sign-in being refused then). Better Auth's own setPassword: only for the signed-in
- * account and only if it has no password yet. Only from a session opened in the last day too
+ * A first password for an account that has none (one welcomed with Discord signs in without one,
+ * and needs none, two-factor authentication included): a fallback, if Discord is unavailable.
+ * Better Auth's own setPassword: only for the signed-in account and only if it has no password yet. Only from a session opened in the last day too
  * (sign in again otherwise), which setPassword does not check itself, so a stolen old session
  * cannot turn into a lasting password.
  */
 const FRESH_SESSION_MS = 24 * 60 * 60 * 1000;
-const SIGN_IN_AGAIN = "Par sécurité, déconnectez-vous puis reconnectez-vous avec Discord, et recommencez.";
+const SIGN_IN_AGAIN = "Par sécurité, reconnectez-vous avec Discord, puis recommencez.";
 
-export async function setFirstPasswordAction(newPassword: string): Promise<{ok: true} | {error: string}> {
+export async function setFirstPasswordAction(newPassword: string): Promise<{ok: true} | {error: string; signInAgain?: true}> {
     const requestHeaders = await headers();
     const session = await auth.api.getSession({headers: requestHeaders});
     if (!session) return {error: "Votre session a expiré : reconnectez-vous."};
-    if (Date.now() - new Date(session.session.createdAt).getTime() > FRESH_SESSION_MS) return {error: SIGN_IN_AGAIN};
+    if (Date.now() - new Date(session.session.createdAt).getTime() > FRESH_SESSION_MS) return {error: SIGN_IN_AGAIN, signInAgain: true};
     if (typeof newPassword !== "string" || newPassword.length < 8) {
         return {error: "Le mot de passe doit contenir au moins 8 caractères."};
     }
@@ -34,7 +33,7 @@ export async function setFirstPasswordAction(newPassword: string): Promise<{ok: 
             return {error: "Votre compte a déjà un mot de passe : changez-le avec « Changer le mot de passe »."};
         }
         if (code === "SESSION_NOT_FRESH") {
-            return {error: SIGN_IN_AGAIN};
+            return {error: SIGN_IN_AGAIN, signInAgain: true};
         }
         if (code === "PASSWORD_TOO_SHORT") return {error: "Le mot de passe doit contenir au moins 8 caractères."};
         if (code === "PASSWORD_TOO_LONG") return {error: "Le mot de passe est trop long."};
