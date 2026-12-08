@@ -3,6 +3,7 @@ import {headers} from "next/headers";
 import {PublicHeader} from "@/components/landing/header";
 import {PublicFooter} from "@/components/landing/footer";
 import {ShieldCheck} from "lucide-react";
+import {AudienceOptOut} from "@/components/audience-optout";
 
 import {constructMetadata} from "@/lib/metadata";
 
@@ -90,7 +91,11 @@ export default async function ConfidentialitePage() {
                                     d'attente ;
                                 </li>
                                 <li>Réaliser des analyses statistiques anonymisées (nombre de sessions, durée moyenne,
-                                    etc.).
+                                    etc.) ;
+                                </li>
+                                <li>Mesurer l’audience du site public pour l’améliorer : pages consultées, provenance
+                                    des visites, parcours de navigation et types d’appareils (voir la
+                                    rubrique « Mesure d’audience » ci-dessous).
                                 </li>
                             </ul>
 
@@ -99,7 +104,8 @@ export default async function ConfidentialitePage() {
                             <ul className="list-disc pl-6 mb-6 space-y-2">
                                 <li>Le consentement de l’utilisateur, recueilli avant le début du chat ;</li>
                                 <li>L’intérêt légitime de l’association pour garantir la sécurité et la qualité des
-                                    échanges.
+                                    échanges, et pour mesurer l’audience de son site dans les conditions où la CNIL
+                                    dispense cette mesure de consentement.
                                 </li>
                             </ul>
 
@@ -113,6 +119,7 @@ export default async function ConfidentialitePage() {
                                     immédiatement après l'envoi de la notification de réouverture ;
                                 </li>
                                 <li>Les identifiants anonymes sont conservées 2 ans sous forme hachée ;</li>
+                                <li>Les données de mesure d’audience du site sont effacées 25 mois après la visite ;</li>
                                 <li>Les données techniques temporaires (comme les cookies de session) sont supprimées
                                     après 24 heures ;
                                 </li>
@@ -133,12 +140,51 @@ export default async function ConfidentialitePage() {
                                 l’utilisateur. Ils ne demandent pas de consentement.
                             </p>
 
-                            <h3 className="text-xl font-semibold mb-3">Mesure d’audience (counter.dev)</h3>
-                            <p className="mb-6">
-                                Les pages du site, sauf celles de l’espace bénévole (/app), comptent leurs visites avec counter.dev,
-                                un outil de statistiques qui ne dépose pas de cookie et ne conserve que des chiffres
-                                agrégés (pages vues, provenance, type d’appareil), sans identifier les visiteurs.
+                            <h3 id="audience" className="text-xl font-semibold mb-3 scroll-mt-24">Mesure d’audience du site</h3>
+                            <p className="mb-4">
+                                L’association mesure elle-même la fréquentation de son site public, avec son propre outil
+                                hébergé avec le reste du service : aucune donnée n’est transmise à une autre entreprise.
+                                Elle s’en sert uniquement pour savoir quelles pages sont lues, comment le site est trouvé
+                                et où l’améliorer, sous forme de statistiques d’ensemble consultées par quelques membres
+                                habilités de l’association.
                             </p>
+                            <ul className="list-disc pl-6 mb-6 space-y-2">
+                                <li>
+                                    <strong>Où :</strong> seulement sur les pages publiques du site, jamais dans l’espace
+                                    bénévole (Solar), les pages de connexion, les appels ni le contenu du chat d’écoute.
+                                    Les membres connectés à Solar ne sont pas comptés.
+                                </li>
+                                <li>
+                                    <strong>Ce qui est enregistré :</strong> les pages consultées pendant une visite (leur
+                                    adresse sans paramètres), leur ordre et le temps passé à l’écran ; le nom du site qui a
+                                    mené au nôtre (par exemple un moteur de recherche ou un réseau social, sans la page ni
+                                    la recherche) et les paramètres de campagne d’un lien (utm_source, utm_medium,
+                                    utm_campaign) ; le type d’appareil, le navigateur et le système ; le pays déduit du
+                                    fuseau horaire du navigateur (et non de l’adresse IP : un visiteur à l’étranger dont l’appareil est réglé sur l’heure de Paris compte en France) et sa langue.
+                                </li>
+                                <li>
+                                    <strong>Ce qui ne l’est jamais :</strong> aucun cookie n’est déposé ; l’adresse IP
+                                    n’est pas enregistrée (elle sert seulement, le temps de la requête, à limiter les abus) ;
+                                    aucun nom, compte, adresse e-mail ni contenu de formulaire ; aucun suivi d’un site à
+                                    l’autre ni d’une visite à l’autre.
+                                </li>
+                                <li>
+                                    <strong>Comment une visite est reconnue :</strong> un identifiant aléatoire est gardé
+                                    dans l’onglet du navigateur (« sessionStorage ») le temps de la visite. Il est oublié à
+                                    la fermeture de l’onglet et renouvelé après 30 minutes sans activité : il ne permet pas
+                                    de vous reconnaître lors d’une visite suivante.
+                                </li>
+                                <li>
+                                    <strong>Durée de conservation :</strong> 25 mois, puis effacement automatique : de quoi comparer un mois avec le même mois des deux années précédentes.
+                                </li>
+                                <li>
+                                    <strong>Votre choix :</strong> cette mesure respecte les conditions dans lesquelles la
+                                    CNIL la dispense de consentement. Vous pouvez néanmoins vous y opposer à tout moment
+                                    avec le bouton ci-dessous. Si votre navigateur envoie le signal « Global Privacy
+                                    Control » ou « Do Not Track », vos visites ne sont pas comptées.
+                                </li>
+                            </ul>
+                            <AudienceOptOut/>
 
                             <h3 className="text-xl font-semibold mb-3">Balise Google Ads (avec votre accord)</h3>
                             <p className="mb-4">
@@ -219,7 +265,7 @@ export default async function ConfidentialitePage() {
                             <p className="">
                                 Toute modification significative sera portée à la connaissance des utilisateurs via une
                                 annonce sur le site et dans l’application.<br/>
-                                La présente politique, éditée le 1er mars 2025, a été mise à jour le 4 décembre 2026.
+                                La présente politique, éditée le 1er mars 2025, a été mise à jour le 8 décembre 2026.
                             </p>
                         </div>
                     </div>

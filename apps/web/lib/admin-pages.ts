@@ -16,6 +16,7 @@ export const ADMIN_PAGES = [
     {id: "recruitments", label: "Recrutement", url: "/app/recruitments", group: "gestion", permission: "recruitments.manage"},
     {id: "history", label: "Historique", url: "/app/admin/history", group: "gestion", permission: "management.ticket_history"},
     {id: "stats", label: "Statistiques", url: "/app/admin/stats", group: "gestion", permission: "management.view_stats"},
+    {id: "audience", label: "Audience du site", url: "/app/admin/audience", group: "gestion", permission: "management.view_audience"},
     {id: "load", label: "Charge des équipes", url: "/app/admin/charge", group: "gestion", permission: "management.view_team_load"},
     {id: "shop", label: "Boutique", url: "/app/boutique", group: "boutique", permission: "shop.manage"},
     {id: "donations", label: "Dons et factures", url: "/app/dons", group: "boutique", permission: "finance.manage"},

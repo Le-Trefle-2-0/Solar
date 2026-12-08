@@ -28,8 +28,20 @@ export async function purgeActiveDays(now = new Date()): Promise<number> {
     return (await prisma.activeDay.deleteMany({where: {day: {lt: before}}})).count;
 }
 
+/**
+ * The public site's visit statistics (Audience du site) are kept 25 months, as its privacy policy
+ * says, the most the CNIL allows: a month compared with the same one the two years before. The pages go with their visit.
+ */
+export const SITE_VISITS_KEPT_MONTHS = 25;
+
+export async function purgeSiteVisits(now = new Date()): Promise<number> {
+    const before = new Date(now);
+    before.setMonth(before.getMonth() - SITE_VISITS_KEPT_MONTHS);
+    return (await prisma.siteVisit.deleteMany({where: {startedAt: {lt: before}}})).count;
+}
+
 export function startRetentionJobs() {
-    const run = () => Promise.all([purgeMembershipRecords(), purgeActiveDays()])
+    const run = () => Promise.all([purgeMembershipRecords(), purgeActiveDays(), purgeSiteVisits()])
         .then(([n]) => {
             if (n) console.log(`[retention] ${n} former volunteer record(s) erased after 5 years`);
         })

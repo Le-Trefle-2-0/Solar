@@ -7,6 +7,7 @@ export const ALL_PERMISSIONS = [
     'tickets.send_message_all', 'tickets.send_message', 'tickets.transmission', 'tickets.reveal_identity', 'tickets.spectate',
     'tickets.voice_support',
     'management.manage_accounts', 'management.ticket_history', 'management.view_transmission', 'management.view_stats', 'management.view_team_load',
+    'management.view_audience',
     'users.read_all',
     'permanence.open', 'permanence.close', 'permanence.register', 'permanence.unregister',
     'permanence.unregister_other_all', 'permanence.unregister_other_user',

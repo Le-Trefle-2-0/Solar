@@ -17,7 +17,7 @@ export const DEFAULT_ROLES: {name: string; weight: number; icon: string; permiss
     // No access to listening content, accounts or identity documents.
     {
         name: 'Administrateur Système', weight: 80, icon: 'Wrench', permissions: [
-            'settings.manage', 'messages.manage', 'messages.delete', 'management.view_stats', 'system.debug',
+            'settings.manage', 'messages.manage', 'messages.delete', 'management.view_stats', 'management.view_audience', 'system.debug',
         ],
     },
     // Listening managers: run the planning, assign tickets, step into any ticket
@@ -34,7 +34,7 @@ export const DEFAULT_ROLES: {name: string; weight: number; icon: string; permiss
         ],
     },
     // Communication team
-    {name: 'Rédacteur', weight: 30, icon: 'PenLine', permissions: ['newsletters.manage']},
+    {name: 'Rédacteur', weight: 30, icon: 'PenLine', permissions: ['newsletters.manage', 'management.view_audience']},
     // Technical account of the Discord bot (created by POST /v1/bot/setup/account)
     {name: 'bot', weight: 20, icon: 'Bot', permissions: ['tickets.open', 'tickets.close', 'tickets.read_all', 'tickets.send_message_all']},
     // Listening volunteers: read and write the tickets assigned to them (no extra permission
