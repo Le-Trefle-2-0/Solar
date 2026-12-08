@@ -82,8 +82,8 @@ test('volunteer in training: observes écoutes, never takes or writes in one', (
     assert.equal(role('Bénévole Écoutant').permissions.includes('tickets.spectate'), false);
 });
 
-test('writer: newsletters only; default role: nothing', () => {
-    assert.deepEqual(role('Rédacteur').permissions, ['newsletters.manage']);
+test("writer: newsletters and the site's audience only; default role: nothing", () => {
+    assert.deepEqual(role('Rédacteur').permissions, ['newsletters.manage', 'management.view_audience']);
     assert.deepEqual(role(DEFAULT_ROLE).permissions, []);
 });
 

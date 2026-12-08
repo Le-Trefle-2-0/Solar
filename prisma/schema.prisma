@@ -1264,3 +1264,75 @@ model ScheduledMessage {
   @@index([userId, channelId])
   @@map("scheduled_message")
 }
+
+/// One visit of the public site (Audience du site): a browser tab's pages until it is closed or
+/// left idle for 30 minutes. No cookie, no IP address, no account: a random id the tab forgets,
+/// and what the browser tells any site (where it came from, the kind of device, its time zone).
+/// Erased 25 months after it began (apps/api/src/lib/retention.ts).
+model SiteVisit {
+  id           String          @id @db.VarChar(40)
+  startedAt    DateTime
+  lastAt       DateTime
+  pageCount    Int             @default(1)
+  entryPath    String          @db.VarChar(255)
+  /// direct, search, ai, social, site, email, ads, campaign
+  source       String          @db.VarChar(16)
+  /// The site it came from (host only, "www." removed), never the page nor its address
+  referrerHost String?         @db.VarChar(100)
+  utmSource    String?         @db.VarChar(100)
+  utmMedium    String?         @db.VarChar(100)
+  utmCampaign  String?         @db.VarChar(100)
+  /// mobile, tablet, desktop
+  device       String          @db.VarChar(10)
+  browser      String?         @db.VarChar(30)
+  os           String?         @db.VarChar(30)
+  /// The country of the browser's time zone (ISO code), or its continent when unknown; never from the IP address
+  region       String?         @db.VarChar(20)
+  /// The browser's language, two letters
+  language     String?         @db.VarChar(5)
+  pages        SitePageView[]
+
+  @@index([startedAt])
+  @@map("site_visit")
+}
+
+/// A page seen during a visit, in order: the path only (never the query string), and how long it
+/// stayed on screen.
+model SitePageView {
+  id         String    @id @default(cuid())
+  visitId    String    @db.VarChar(40)
+  position   Int
+  path       String    @db.VarChar(255)
+  at         DateTime
+  /// Time the page was on screen (visible tab), in milliseconds; null until the visitor leaves it
+  durationMs Int?
+  visit      SiteVisit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@unique([visitId, position])
+  @@index([at])
+  @@index([path])
+  @@map("site_page_view")
+}
+
+/// The public site's visits before Audience du site, imported from counter.dev (Administration ›
+/// Audience du site › Historique): the number of visits of each day, nothing else. Counts only, no
+/// visitor in them, so kept as long as useful (comparisons with past years).
+model SiteHistoryDay {
+  /// YYYY-MM-DD, as counter.dev gave it
+  day        String   @id @db.VarChar(10)
+  visits     Int
+  importedAt DateTime @default(now())
+
+  @@map("site_history_day")
+}
+
+/// The totals of counter.dev's whole history by dimension (ref, page, country, device, browser…),
+/// replaced by each import of its full history: counter.dev gives them without dates.
+model SiteHistoryTotal {
+  dimension String @db.VarChar(20)
+  key       String @db.VarChar(255)
+  count     Int
+
+  @@id([dimension, key])
+  @@map("site_history_total")
+}

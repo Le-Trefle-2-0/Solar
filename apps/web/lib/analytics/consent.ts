@@ -1,6 +1,6 @@
 /**
  * The visitor's choice about the Google Ads cookies (the only ones that need consent on the
- * public site: counter.dev sets none). Kept in this browser for 6 months at most, then asked again.
+ * public site: the site's own visit statistics set none). Kept in this browser for 6 months at most, then asked again.
  */
 
 export type ConsentChoice = 'granted' | 'denied';

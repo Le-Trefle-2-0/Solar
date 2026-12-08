@@ -4,7 +4,7 @@ import {adminAc, defaultStatements} from "better-auth/plugins/admin/access";
 export const statement = {
     ...defaultStatements,
     tickets: ['open', 'close', 'read_all', 'attribute', 'launch_voice', 'send_message_all', 'send_message', 'transmission', 'reveal_identity', 'spectate', 'voice_support'],
-    management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats', 'view_team_load'],
+    management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats', 'view_team_load', 'view_audience'],
     permanence: ['open', 'close', 'register', 'unregister', 'unregister_other_all', 'unregister_other_user', 'register_other_all', 'register_other_user'],
     messages: ['manage', 'delete'],
     newsletters: ['manage'],
@@ -117,6 +117,12 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
         id: 'management.view_stats',
         label: 'Voir les statistiques',
         description: 'Accès au tableau de bord d\'activité et indicateurs',
+        category: 'Gestion'
+    },
+    'management.view_audience': {
+        id: 'management.view_audience',
+        label: "Voir l'audience du site",
+        description: 'Statistiques de visite du site public : pages, provenance, parcours, appareils. Aucune donnée personnelle',
         category: 'Gestion'
     },
     'management.view_team_load': {
@@ -310,7 +316,7 @@ export const bot = ac.newRole({
 export const admin = ac.newRole({
     ...adminAc.statements,
     tickets: ['open', 'close', 'read_all', 'attribute', 'launch_voice', 'send_message_all', 'send_message', 'transmission', 'reveal_identity', 'spectate', 'voice_support'],
-    management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats', 'view_team_load'],
+    management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats', 'view_team_load', 'view_audience'],
     permanence: ['open', 'close', 'register', 'unregister', 'unregister_other_all', 'unregister_other_user', 'register_other_all', 'register_other_user'],
     messages: ['manage', 'delete'],
     users: ['read_all'],
