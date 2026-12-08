@@ -124,6 +124,14 @@ jobs:
       - name: Même version partout
         run: npm run version:check
 
+      # Vers stable : un avertissement (jamais un échec) si la version n'est pas au-dessus de celle de stable
+      - name: Version incrémentée par rapport à stable
+        if: github.base_ref == 'stable'
+        run: |
+          git fetch --no-tags --depth=1 origin stable
+          base=$(git show FETCH_HEAD:package.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).version))")
+          node scripts/version.mjs --newer-than "$base"
+
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
