@@ -647,6 +647,69 @@ html[data-density="compact"] [data-slot="message-gutter"] [data-slot="avatar"] {
 }
 
 /*
+ * Suivi de permanence being arranged (app/app/live): the widgets tremble a little, as on a phone's
+ * home screen, each a moment apart; a widget just reached from a counter is outlined a moment.
+ * Reduced motion: still, with a dashed outline instead.
+ */
+.tile-jiggle {
+    animation: tile-jiggle 0.19s ease-in-out infinite alternate;
+    animation-delay: var(--jiggle-delay, 0s);
+    will-change: transform;
+}
+
+@keyframes tile-jiggle {
+    from { transform: rotate(-0.18deg); }
+    to { transform: rotate(0.18deg); }
+}
+
+.tile-flash {
+    animation: tile-flash 1.6s ease-out;
+}
+
+@keyframes tile-flash {
+    0%, 35% { box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 55%, transparent); }
+    100% { box-shadow: 0 0 0 3px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tile-jiggle {
+        animation: none;
+        outline: 2px dashed color-mix(in oklab, var(--primary) 45%, transparent);
+        outline-offset: 2px;
+    }
+}
+
+html[data-reduce-motion="on"] .tile-jiggle {
+    animation: none !important;
+    outline: 2px dashed color-mix(in oklab, var(--primary) 45%, transparent);
+    outline-offset: 2px;
+}
+
+/*
+ * The permanence's bar and the bar to arrange the board taking each other's place (same height):
+ * they slide sideways, the one to arrange coming in from the right, the permanence's coming back
+ * from the left (as one goes forward and back on a phone). Reduced motion: shortened to nothing,
+ * like every animation.
+ */
+.bar-swap-next {
+    animation: bar-swap-next 260ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.bar-swap-back {
+    animation: bar-swap-back 260ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes bar-swap-next {
+    from { opacity: 0; transform: translateX(40px); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes bar-swap-back {
+    from { opacity: 0; transform: translateX(-40px); }
+    to { opacity: 1; transform: none; }
+}
+
+/*
  * The sidebar going into the administration (components/app-sidebar.tsx): Solar's menu slides out
  * to the left while the administration's comes in from the right, and back the other way. Reduced
  * motion (system or Paramètres > Accessibilité) shortens them to nothing, like every animation.
@@ -680,3 +743,60 @@ html[data-density="compact"] [data-slot="message-gutter"] [data-slot="avatar"] {
 
 @keyframes settings-in { from { opacity: 0; transform: scale(0.94); } }
 @keyframes settings-out { to { opacity: 0; transform: scale(0.94); } }
+
+/*
+ * « Plonger » dans une écoute from « Suivi de permanence » (lib/dive.tsx): the main region only. In,
+ * the écoute's page opens out of its card while the board zooms away; out, the same backwards, the
+ * page shrinking into the card and the board coming back. `dive-open` (from the card's place) and
+ * the zoom's centre are written by lib/dive.tsx for each transition.
+ */
+html[data-dive] #contenu {
+    view-transition-name: dive;
+}
+html[data-dive]::view-transition-old(root),
+html[data-dive]::view-transition-new(root),
+html[data-dive]::view-transition-group(dive) {
+    animation: none;
+}
+html[data-dive="in"]::view-transition-old(dive) {
+    animation: dive-away 650ms cubic-bezier(.45, 0, .2, 1) both;
+}
+html[data-dive="in"]::view-transition-new(dive) {
+    animation: dive-open 650ms cubic-bezier(.45, 0, .2, 1) both;
+}
+html[data-dive="out"]::view-transition-old(dive) {
+    z-index: 1;
+    animation: dive-open 560ms cubic-bezier(.45, 0, .2, 1) reverse both;
+}
+html[data-dive="out"]::view-transition-new(dive) {
+    animation: dive-away 560ms cubic-bezier(.45, 0, .2, 1) reverse both;
+}
+@keyframes dive-away {
+    to {
+        transform: scale(1.08);
+        filter: blur(3px);
+        opacity: 0;
+    }
+}
+
+/* The messages seen on both sides move to their new place (lib/dive.tsx), drawn at their own size,
+   one fading into the other on the way */
+::view-transition-group(.dive-msg) {
+    animation-duration: 650ms;
+    animation-timing-function: cubic-bezier(.45, 0, .2, 1);
+}
+html[data-dive="out"]::view-transition-group(.dive-msg) {
+    animation-duration: 560ms;
+}
+::view-transition-old(.dive-msg),
+::view-transition-new(.dive-msg) {
+    height: 100%;
+    width: auto;
+    object-fit: none;
+    object-position: left top;
+    animation-duration: 650ms;
+}
+html[data-dive="out"]::view-transition-old(.dive-msg),
+html[data-dive="out"]::view-transition-new(.dive-msg) {
+    animation-duration: 560ms;
+}

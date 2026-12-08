@@ -1,18 +1,19 @@
 "use client";
 
-import {useState} from "react";
+import {useMemo, useRef, useState} from "react";
 import {useConfirm} from "@/components/ui/confirm-dialog";
 import type {Recruitment} from "../../../../generated/prisma";
 import {Button} from "@/components/ui/button";
 import * as Icons from "lucide-react";
-import {BellRing, Edit, Plus, Trash2, Users} from "lucide-react";
+import {BellRing, Edit, GripVertical, Plus, Trash2, Users} from "lucide-react";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
 import {RecruitmentDialog} from "./recruitment-dialog";
-import {deleteRecruitment, getWaitingCount, toggleRecruitment} from "@/app/actions/recruitments";
-import {openingWarning, waitingLabel} from "@/lib/recruitments";
+import {deleteRecruitment, getWaitingCount, reorderRecruitments, toggleRecruitment} from "@/app/actions/recruitments";
+import {compareRecruitments, openingWarning, waitingLabel} from "@/lib/recruitments";
 import {toast} from "sonner";
 import {Badge} from "@/components/ui/badge";
 import {Switch} from "@/components/ui/switch";
+import {cn} from "@/lib/utils";
 
 /** A recruitment with how many people wait for it to open (#327). */
 export type RecruitmentRow = Recruitment & { waitingCount: number };
@@ -26,6 +27,39 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
     const [recruitments, setRecruitments] = useState<RecruitmentRow[]>(initialData);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
     const [editingRecruitment, setEditingRecruitment] = useState<RecruitmentRow | null>(null);
+    const [dragged, setDragged] = useState<string | null>(null);
+    const moved = useRef(false);
+
+    // Open ones first, then closed ones, each in the chosen order
+    const sorted = useMemo(() => [...recruitments].sort(compareRecruitments), [recruitments]);
+
+    const saveOrder = async (list: RecruitmentRow[]) => {
+        try {
+            await reorderRecruitments(list.map(r => r.id));
+        } catch {
+            toast.error("Ordre non enregistré");
+        }
+    };
+
+    /** Moves a recruitment to another's place, within its group only (open or closed). */
+    const moveTo = (fromId: string, toId: string) => {
+        const from = sorted.findIndex(r => r.id === fromId);
+        const to = sorted.findIndex(r => r.id === toId);
+        if (from < 0 || to < 0 || from === to || sorted[from].enabled !== sorted[to].enabled) return null;
+        const list = [...sorted];
+        const [item] = list.splice(from, 1);
+        list.splice(to, 0, item);
+        const placed = list.map((r, order) => ({...r, order}));
+        setRecruitments(placed);
+        return placed;
+    };
+
+    /** Keyboard alternative to dragging (Alt + ↑ / ↓ on the handle): one place before or after. */
+    const step = (id: string, delta: -1 | 1) => {
+        const target = sorted[sorted.findIndex(r => r.id === id) + delta];
+        const list = target && moveTo(id, target.id);
+        if (list) saveOrder(list);
+    };
 
     const handleAdd = () => {
         setEditingRecruitment(null);
@@ -88,24 +122,56 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
     return (
         <div className="space-y-4">
             {confirmDialog}
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground">
+                    {recruitments.length > 1 && <>
+                        Glissez les recrutements pour choisir leur ordre sur la page Devenir bénévole (au clavier : Alt + ↑ / ↓).
+                        Les recrutements fermés s&apos;affichent toujours après ceux qui sont ouverts.
+                    </>}
+                </p>
                 <Button onClick={handleAdd}>
                     <Plus className="mr-2 h-4 w-4"/> Publier un recrutement
                 </Button>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {recruitments.map((recruitment) => {
+                {sorted.map((recruitment) => {
                     const Icon = (Icons as any)[recruitment.icon || "Users"] || Icons.Users;
                     return (
-                        <Card key={recruitment.id} className="flex flex-col p-4">
+                        <Card key={recruitment.id} draggable
+                              onDragStart={e => {
+                                  setDragged(recruitment.id);
+                                  moved.current = false;
+                                  e.dataTransfer.effectAllowed = "move";
+                              }}
+                              onDragOver={e => {
+                                  if (dragged === null) return;
+                                  e.preventDefault();
+                                  if (dragged !== recruitment.id && moveTo(dragged, recruitment.id)) moved.current = true;
+                              }}
+                              onDragEnd={() => {
+                                  if (dragged !== null && moved.current) saveOrder(sorted);
+                                  setDragged(null);
+                              }}
+                              className={cn("flex flex-col p-4 transition",
+                                  dragged === recruitment.id && "border-dashed border-primary opacity-40")}>
                             <CardHeader className="p-0">
                                 <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-3">
-                                        <div className="p-2 bg-primary/10 rounded-lg text-primary">
+                                    <div className="flex min-w-0 items-center gap-2">
+                                        <button type="button"
+                                                className="-ml-1 shrink-0 cursor-grab rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"
+                                                aria-label={`Déplacer « ${recruitment.title} » (Alt + flèche haut ou bas)`}
+                                                onKeyDown={e => {
+                                                    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+                                                    e.preventDefault();
+                                                    step(recruitment.id, e.key === "ArrowUp" ? -1 : 1);
+                                                }}>
+                                            <GripVertical className="h-4 w-4"/>
+                                        </button>
+                                        <div className="shrink-0 p-2 bg-primary/10 rounded-lg text-primary">
                                             <Icon className="h-5 w-5"/>
                                         </div>
-                                        <div className="flex flex-col">
+                                        <div className="ml-1 flex min-w-0 flex-col">
                                             <CardTitle
                                                 className="line-clamp-1 text-base font-semibold">{recruitment.title}</CardTitle>
                                             <div className="mt-1">

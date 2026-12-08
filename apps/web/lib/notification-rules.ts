@@ -24,6 +24,8 @@ export interface NotificationPreferences {
     reinforcementCalls: boolean;
     /** Reinforcement calls paused until then (ISO date), or null */
     reinforcementPausedUntil: string | null;
+    /** Available for voice reinforcements too (those who may take voice écoutes) */
+    reinforcementVoice: boolean;
     /** A direct message from another member, or a mention */
     directMessage: boolean;
     /** Mentions and direct messages only during my permanences (digital well-being) */
@@ -48,6 +50,7 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
     planningGaps: true,
     reinforcementCalls: true,
     reinforcementPausedUntil: null,
+    reinforcementVoice: false,
     directMessage: true,
     onDutyOnly: true,
     quietHours: true,

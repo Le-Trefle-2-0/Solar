@@ -13,6 +13,7 @@ import {isTicketWritable} from '../../lib/ticketWrites.js';
 import {isSameSiteRequest} from '../../lib/requestOrigin.js';
 import {isWidgetEnabled, isWidgetRoute, widgetOffResponse} from '../../lib/widgetSwitch.js';
 import {pushTicketMessage, pushTicketOpened} from '../../lib/push.js';
+import {MAX_WAITING_WEB_ECOUTES, takeOpening} from '../../lib/widgetOpenLimit.js';
 
 const WIDGET_COOKIES = ['widget_channel', 'widget_uid', 'widget_exp', 'widget_sig', 'widget_public'];
 
@@ -44,12 +45,29 @@ function clearWidgetCookies(reply: any) {
     });
 }
 
+/**
+ * The path the router matched (its pattern), or for a path no route has (a route registered
+ * elsewhere, or none) the path as the router reads it: decoded, without its query.
+ */
+function matchedRoute(req: {routeOptions: {url?: string}; url: string}): string {
+    if (req.routeOptions.url) return req.routeOptions.url;
+    const path = req.url.split('?')[0].replace(/^[a-z]+:\/\/[^/]*/i, '');
+    try {
+        return decodeURI(path);
+    } catch {
+        return path;
+    }
+}
+
 export type WidgetDeps = {widgetEnabled: () => Promise<boolean>};
 
 export async function registerWidgetRoutes(app: FastifyInstance, deps: WidgetDeps = {widgetEnabled: isWidgetEnabled}) {
     // Starting, closing or writing in a visitor's écoute: only from our own pages (#271)
+    // Both hooks decide on the route the router matched, never the raw URL: the router decodes the
+    // path first, so /v1/%77idget/session reaches the widget's handlers while not starting with /v1/widget/
     app.addHook('preHandler', async (req, reply) => {
-        const widgetWrite = req.method === 'POST' && (req.url.startsWith('/v1/widget/') || req.url.startsWith('/v1/messages/widget/'));
+        const route = matchedRoute(req);
+        const widgetWrite = req.method === 'POST' && (route.startsWith('/v1/widget/') || route.startsWith('/v1/messages/widget/'));
         if (widgetWrite && !isSameSiteRequest(req.headers.origin)) {
             return reply.status(403).send({success: false, error: 'forbidden_origin'});
         }
@@ -57,8 +75,9 @@ export async function registerWidgetRoutes(app: FastifyInstance, deps: WidgetDep
 
     // The widget switched off in the settings: every visitor route refuses, not only the display
     app.addHook('onRequest', async (req, reply) => {
-        if (!isWidgetRoute(req.url) || await deps.widgetEnabled()) return;
-        const {status, body} = widgetOffResponse(req.url);
+        const route = matchedRoute(req);
+        if (!isWidgetRoute(route) || await deps.widgetEnabled()) return;
+        const {status, body} = widgetOffResponse(route);
         return reply.status(status).send(body);
     });
 
@@ -108,6 +127,12 @@ export async function registerWidgetRoutes(app: FastifyInstance, deps: WidgetDep
             const availability = await getPermanenceStatus();
             if (!availability.open) {
                 return reply.status(403).send({success: false, error: 'permanence_closed', nextOpening: availability.nextOpening, ...(availability.paused ? {paused: true} : {})});
+            }
+
+            // A few new écoutes an hour per address, and a waiting queue of bounded length (lib/widgetOpenLimit.ts)
+            const waiting = await prisma.ticket.count({where: {source: 'web', statusName: 'waiting'}});
+            if (waiting >= MAX_WAITING_WEB_ECOUTES || !takeOpening(req.ip)) {
+                return reply.status(429).send({success: false, error: 'too_many_ecoutes'});
             }
 
             const syntheticId = `web:${crypto.randomUUID()}`;
@@ -283,13 +308,9 @@ export async function registerWidgetRoutes(app: FastifyInstance, deps: WidgetDep
                         role: null,
                     };
                 } else {
-                    const user = await prisma.user.findUnique({where: {id: msg.userId}});
-                    author = {
-                        id: msg.userId,
-                        image: null, // Hide admin image from guest
-                        name: 'Bénévole Écoutant',
-                        role: user?.role ?? null,
-                    };
+                    // The same alias as the realtime messages (apps/ws visitorView.ts): no id, image or
+                    // role by which the visitor could tell one volunteer from another
+                    author = {id: 'staff', image: null, name: 'Bénévole Écoutant', role: null};
                 }
 
                 out.push({

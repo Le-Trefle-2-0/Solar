@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    doNotDisturb, expoMessages, goneTokens, permanenceNotice, PushThrottle, reminderDue, THROTTLE_MS,
+    doNotDisturb, expoMessages, goneTokens, mayAnswerReinforcement, permanenceNotice, PushThrottle, reminderDue, THROTTLE_MS,
     ticketAssignedNotice, ticketMessageNotice, ticketOpenedNotice,
 } from './push.js';
 
@@ -48,4 +48,17 @@ test('ne pas déranger: only while its time runs, and only that status', () => {
     assert.equal(doNotDisturb('dnd', null, now), false);
     assert.equal(doNotDisturb('idle', new Date(now + 60_000), now), false);
     assert.equal(doNotDisturb(null, null, now), false);
+});
+
+test('reinforcement: who a call may reach, a voice one only those who may take voice écoutes', () => {
+    const volunteer = ['tickets.send_message', 'tickets.launch_voice'];
+    const noVoice = ['tickets.send_message'];
+    const trainee = ['tickets.spectate'];
+    assert.equal(mayAnswerReinforcement(volunteer, 'classic'), true);
+    assert.equal(mayAnswerReinforcement(volunteer, 'voice'), true);
+    assert.equal(mayAnswerReinforcement(noVoice, 'classic'), true);
+    assert.equal(mayAnswerReinforcement(noVoice, 'voice'), false);
+    assert.equal(mayAnswerReinforcement(trainee, 'classic'), false);
+    assert.equal(mayAnswerReinforcement(trainee, 'voice'), false);
+    assert.equal(mayAnswerReinforcement(['admin.sudo'], 'voice'), true);
 });

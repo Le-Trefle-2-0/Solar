@@ -403,8 +403,10 @@ cat <<EOF
      DEPLOY_SSH_KEY      le contenu de ${PRIVATE_KEY_FILE:-la clé créée lors d'une installation précédente}
    Puis supprimer le fichier : sudo rm ${PRIVATE_KEY_FILE:-/root/solar-github-deploy-key}
 
-4. Le premier compte (le propriétaire) : https://$DOMAIN/auth/sign-up
-   Les suivants arrivent par invitation (onglet Bénévoles).
+4. Le premier compte (le propriétaire), sur ce serveur :
+     sudo -u $SOLAR_USER bash -c 'cd $SOLAR_HOME/current && npm run setup:admin'
+   Les suivants arrivent par invitation (onglet Bénévoles). L'inscription par le site reste
+   fermée, même avant ce premier compte.
 
 Ensuite : solar-deploy status | deploy | rollback (en tant que $SOLAR_USER), journaux : pm2 logs
 EOF

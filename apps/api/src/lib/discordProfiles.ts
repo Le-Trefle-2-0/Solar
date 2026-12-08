@@ -75,14 +75,14 @@ export const defaultDiscordDeps = async (): Promise<DiscordDeps> => {
     };
 };
 
-/** GET on the Discord API; waits once when rate limited. Null on 404. */
-async function discordGet<T>(deps: DiscordDeps, path: string): Promise<T | null> {
+/** GET on the Discord API; waits once when rate limited. Null on 404 (and the other `nullOn` statuses). */
+async function discordGet<T>(deps: DiscordDeps, path: string, nullOn: readonly number[] = [404]): Promise<T | null> {
     for (let attempt = 0; attempt < 2; attempt++) {
         const res = await deps.fetch(`${API}${path}`, {
             headers: {Authorization: `Bot ${deps.token}`},
             signal: AbortSignal.timeout(10_000),
         });
-        if (res.status === 404) return null;
+        if (nullOn.includes(res.status)) return null;
         if (res.status === 429 && attempt === 0) {
             const body = await res.json().catch(() => ({})) as {retry_after?: number};
             await deps.sleep(Math.min(30, body.retry_after ?? 1) * 1000);
@@ -99,7 +99,7 @@ export async function fetchDiscordProfile(discordId: string, given?: DiscordDeps
     if (!deps.token) throw new DiscordProfileError('no_token', 'Le bot Discord n\'est pas configuré (Paramètres > Bot Discord)');
     if (!DISCORD_ID.test(discordId)) throw new DiscordProfileError('not_found', 'Identifiant Discord invalide');
 
-    const member = deps.guildId ? await discordGet<DiscordMember>(deps, `/guilds/${deps.guildId}/members/${discordId}`) : null;
+    const member = await fetchGuildMember(discordId, deps);
     const user = member?.user ?? await discordGet<DiscordUser>(deps, `/users/${discordId}`);
     if (!user) throw new DiscordProfileError('not_found', 'Aucun compte Discord avec cet identifiant');
 
@@ -108,29 +108,50 @@ export async function fetchDiscordProfile(discordId: string, given?: DiscordDeps
 }
 
 /**
- * A member's full Discord profile (pseudo, photo, banner). The banner is only on the account
- * itself (GET /users), not in the server member: both are read.
+ * The account's profile on the association's server (nickname, avatar, banner), read with the
+ * bot: null without a bot or a server, when they are not on it, or when the bot has no access to
+ * the server any more (403). Other failures (Discord down, rate limited) are thrown: a sync then
+ * keeps the profile, rather than switching to the account's own profile for once.
  */
-export async function fetchDiscordFullProfile(discordId: string, given?: DiscordDeps): Promise<DiscordProfile & {banner: {url: string; hash: string} | null}> {
-    const deps = given ?? await defaultDiscordDeps();
-    if (!deps.token) throw new DiscordProfileError('no_token', "Le bot Discord n'est pas configuré (Paramètres > Bot Discord)");
-    if (!DISCORD_ID.test(discordId)) throw new DiscordProfileError('not_found', 'Identifiant Discord invalide');
+export async function fetchGuildMember(discordId: string, deps: DiscordDeps): Promise<DiscordMember | null> {
+    if (!deps.token || !deps.guildId || !DISCORD_ID.test(discordId)) return null;
+    return discordGet<DiscordMember>(deps, `/guilds/${deps.guildId}/members/${discordId}`, [403, 404]);
+}
 
-    const member = deps.guildId ? await discordGet<DiscordMember>(deps, `/guilds/${deps.guildId}/members/${discordId}`) : null;
-    const user = await discordGet<DiscordUser>(deps, `/users/${discordId}`);
-    if (!user) throw new DiscordProfileError('not_found', 'Aucun compte Discord avec cet identifiant');
+export type DiscordFullProfile = DiscordProfile & {banner: {url: string; hash: string} | null};
 
+/**
+ * Pseudo, photo and banner: the server's (nickname, avatar, banner) first when `member` is given,
+ * else the account's own (display name, then user name).
+ */
+export function fullProfileOf(user: DiscordUser, guildId: string | null, member?: DiscordMember | null): DiscordFullProfile {
     // Still images, small: a member's photo is sent with each of their messages, an animated
     // 256px GIF weighed up to a megabyte
-    const still = (url: string, size: number) => url.replace(/\.(gif|png)\?size=\d+$/,`.webp?size=${size}`);
-    const avatar = avatarOf(user, deps.guildId, member);
-    const banner = bannerOf(user, deps.guildId, member);
+    const still = (url: string, size: number) => url.replace(/\.(gif|png)\?size=\d+$/, `.webp?size=${size}`);
+    const avatar = avatarOf(user, guildId, member);
+    const banner = bannerOf(user, guildId, member);
     return {
         displayName: displayNameOf(user, member),
         avatarUrl: still(avatar.url, 128),
         avatarHash: avatar.hash,
         banner: banner ? {...banner, url: still(banner.url, 600)} : null,
     };
+}
+
+/**
+ * A member's full Discord profile (pseudo, photo, banner), with the bot. The account's banner is
+ * only on the account itself (GET /users), not in the server member: both are read. `member`: the
+ * server member already read (null: not on the server), so Discord is asked once.
+ */
+export async function fetchDiscordFullProfile(discordId: string, given?: DiscordDeps, member?: DiscordMember | null): Promise<DiscordFullProfile> {
+    const deps = given ?? await defaultDiscordDeps();
+    if (!deps.token) throw new DiscordProfileError('no_token', "Le bot Discord n'est pas configuré (Paramètres > Bot Discord)");
+    if (!DISCORD_ID.test(discordId)) throw new DiscordProfileError('not_found', 'Identifiant Discord invalide');
+
+    const onServer = member === undefined ? await fetchGuildMember(discordId, deps) : member;
+    const user = await discordGet<DiscordUser>(deps, `/users/${discordId}`);
+    if (!user) throw new DiscordProfileError('not_found', 'Aucun compte Discord avec cet identifiant');
+    return fullProfileOf(user, deps.guildId, onServer);
 }
 
 /** The avatar as a data URL, like photos set by hand. Only images from Discord's CDN, at most 1 MB (banners: 3 MB). */

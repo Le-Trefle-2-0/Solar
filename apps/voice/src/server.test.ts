@@ -195,6 +195,23 @@ test('voice: the API can close a room, which disconnects everyone in it', async 
     assert.deepEqual(states.filter(s => s.channelId === 'live').at(-1), {type: 'ticket', channelId: 'live', volunteer: false, visitor: false, support: 0});
 });
 
+test('voice: a closed account leaves every call, the others stay', async () => {
+    const vol = await client({jwt: 'jwt-vol'});
+    const visitor = await client({voiceToken: token(GOOD)});
+    await ask(vol, 'join', {room: {type: 'ticket', channelId: 'live'}});
+    await ask(visitor, 'join', {room: {type: 'ticket', channelId: 'live'}});
+    const disconnect = (secret: string, body: object) => fetch(`${base}/internal/users/disconnect`, {
+        method: 'POST', headers: {authorization: `Bearer ${secret}`, 'content-type': 'application/json'}, body: JSON.stringify(body),
+    });
+    assert.equal((await disconnect('wrong', {userId: 'vol'})).status, 401);
+    assert.equal((await disconnect('internal', {userId: {}})).status, 400);
+    assert.deepEqual(await (await disconnect('internal', {userId: 'vol'})).json(), {disconnected: 1});
+    await tick();
+    assert.equal(vol.connected, false);
+    assert.equal(visitor.connected, true);
+    visitor.disconnect();
+});
+
 test('voice: malformed or expired visitor tokens are refused at connection', async () => {
     await assert.rejects(client({voiceToken: {}}));
     await assert.rejects(client({voiceToken: {channelId: 'live', exp: Date.now() + 60_000, t: 'short'}}));

@@ -39,7 +39,6 @@ import {
     Fingerprint,
     Key,
     Loader2,
-    Lock,
     LogOut,
     Music,
     X,
@@ -59,13 +58,15 @@ import {VoiceModeSettings} from "@/components/settings/voice-mode-settings";
 import {SoundSettings} from "@/components/settings/sound-settings";
 import {AboutSettings} from "@/components/settings/about-settings";
 import {BugReportSettings} from "@/components/settings/bug-report-settings";
-import {DiscordProfileSync} from "@/components/settings/discord-profile-sync";
+import {DiscordProfileSync, type SyncState} from "@/components/settings/discord-profile-sync";
+import {useConfirm} from "@/components/ui/confirm-dialog";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
 import {describeDevice} from "@/lib/devices";
 import {cleanPseudo, isValidPseudo, PSEUDO_ERROR, PSEUDO_MAX} from "@/lib/pseudo";
 import {signOutEverywhere} from "@/lib/sign-out";
 import {cn} from "@/lib/utils";
 import {setFirstPasswordAction} from "@/app/actions/account-security";
+import {authErrorMessage} from "@/lib/authErrors";
 import {useTour} from "@/components/tour/tour-provider";
 
 /** How long the settings take to go back behind the app when closed (settings-out in globals.css) */
@@ -157,7 +158,8 @@ export default function SettingsPage() {
     // Password Confirmation States
     const [isConfirmPasswordOpen, setIsConfirmPasswordOpen] = useState(false);
     const [confirmPassword, setConfirmPassword] = useState("");
-    const [pendingAction, setPendingAction] = useState<(() => Promise<void> | void) | null>(null);
+    /** What the confirmation (password, or the authenticator's code without one) is for: it gets what was typed */
+    const [pendingAction, setPendingAction] = useState<((secret: string) => Promise<void> | void) | null>(null);
     const [isDestructiveAction, setIsDestructiveAction] = useState(false);
 
     // Sessions & OAuth States
@@ -166,8 +168,15 @@ export default function SettingsPage() {
     const [sessionsError, setSessionsError] = useState<'stale' | 'failed' | null>(null);
     const [accounts, setAccounts] = useState<any[]>([]);
     const [accountsLoaded, setAccountsLoaded] = useState(false);
-    /** Pseudo and photo follow Discord: not changed here meanwhile */
-    const [discordSynced, setDiscordSynced] = useState(false);
+    /** Which of the pseudo and photo follow Discord: setting one here stops its sync (after a warning) */
+    const [discordFields, setDiscordFields] = useState({name: false, image: false});
+    /** Read again by the sync card after a synced field was set here */
+    const [syncRefresh, setSyncRefresh] = useState(0);
+    const onSyncState = useCallback((state: SyncState) => setDiscordFields({
+        name: state.enabled && state.fields.name,
+        image: state.enabled && state.fields.image,
+    }), []);
+    const [confirm, confirmDialog] = useConfirm();
     const tour = useTour();
 
     const fetchSessions = async () => {
@@ -224,6 +233,12 @@ export default function SettingsPage() {
             return;
         }
 
+        if (discordFields.image && !await confirm({
+            title: "Arrêter la synchronisation de votre photo ?",
+            description: "Modifier votre photo arrête sa synchronisation avec Discord. Vous pourrez la resynchroniser plus bas.",
+            action: "Changer la photo",
+        })) return;
+
         const reader = new FileReader();
         reader.onloadend = async () => {
             const base64String = reader.result as string;
@@ -237,6 +252,7 @@ export default function SettingsPage() {
                 toast.error(error.message || "Erreur lors de la mise à jour de l'image");
             } else {
                 toast.success("Photo de profil mise à jour");
+                if (discordFields.image) setSyncRefresh(n => n + 1);
                 router.refresh();
             }
         };
@@ -250,18 +266,25 @@ export default function SettingsPage() {
         // The pseudo Solar shows, never the username used to sign in (strict, and not shown)
         const pseudo = cleanPseudo(formData.get("pseudo"));
         const current = cleanPseudo((user as {displayUsername?: string | null}).displayUsername);
-        if (!discordSynced && !isValidPseudo(pseudo)) return toast.error(PSEUDO_ERROR);
+        const pseudoChanged = pseudo !== current;
+        if (pseudoChanged && !isValidPseudo(pseudo)) return toast.error(PSEUDO_ERROR);
+        // Following Discord: a pseudo of their own stops its sync, once confirmed
+        if (pseudoChanged && discordFields.name && !await confirm({
+            title: "Arrêter la synchronisation de votre pseudo ?",
+            description: "Modifier votre pseudo arrête sa synchronisation avec Discord. Vous pourrez le resynchroniser plus bas.",
+            action: "Enregistrer",
+        })) return;
 
         setLoading(true);
-        // Synced with Discord: the pseudo follows Discord, only the full name is saved. Otherwise
-        // the pseudo only when it changed (empty: Solar shows the full name)
-        const {error} = await authClient.updateUser(!discordSynced && pseudo !== current ? {name, displayUsername: pseudo} : {name});
+        // The pseudo only when it changed (empty: Solar shows the full name)
+        const {error} = await authClient.updateUser(pseudoChanged ? {name, displayUsername: pseudo} : {name});
         setLoading(false);
 
         if (error) {
             toast.error(error.code === "INVALID_DISPLAY_USERNAME" ? PSEUDO_ERROR : error.message || "Erreur lors de la mise à jour");
         } else {
             toast.success("Profil mis à jour avec succès");
+            if (pseudoChanged && discordFields.name) setSyncRefresh(n => n + 1);
             router.refresh();
         }
     };
@@ -279,16 +302,53 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
+            // A new address only from a recent sign-in (lib/security/accountGuards.ts)
+            if (error.code === "SESSION_NOT_FRESH") {
+                return void askToSignInAgain("Par sécurité, reconnectez-vous avant de changer d'adresse e-mail.", "account");
+            }
             toast.error(error.message || "Erreur lors du changement d'e-mail");
         } else {
             toast.success("Un e-mail de confirmation a été envoyé à votre nouvelle adresse");
         }
     };
 
-    // An account welcomed with Discord has no password until it sets one here: two-factor
-    // authentication needs one (to turn it on, and to sign in once Discord sign-in is refused)
+    // An account welcomed with Discord has no password, and needs none: it signs in with Discord,
+    // and two-factor authentication works without one (lib/security/passwordlessTwoFactor.ts)
     const hasPassword = accounts.some(a => a.providerId === "credential");
     const needsFirstPassword = accountsLoaded && !hasPassword;
+
+    /**
+     * A password nobody remembers (or never knew: an account invited before #251's fix, a welcome
+     * with Discord stopped half-way) must never be a dead end: a link to choose a new one, sent to
+     * the account's address. Choosing it signs out every device, as « Mot de passe oublié ».
+     */
+    const sendPasswordLink = async () => {
+        setLoading(true);
+        const {error} = await authClient.requestPasswordReset({
+            email: user.email,
+            redirectTo: `${window.location.origin}/auth/reset-password`,
+        });
+        setLoading(false);
+        if (error) return toast.error(authErrorMessage(error, "Le lien n'a pas pu être envoyé. Réessayez dans un instant."));
+        toast.success(`Un lien pour choisir un nouveau mot de passe a été envoyé à ${user.email}.`);
+    };
+
+    /** A session too old for this action (Better Auth wants one opened in the last day): sign in again, then back here */
+    const signInAgain = (section: string) => {
+        void signOutEverywhere(() => {
+            window.location.href = `/auth/sign-in?callbackURL=${encodeURIComponent(`/app/settings?section=${section}`)}`;
+        });
+    };
+    const askToSignInAgain = (message: string, section: string) => toast.error(message, {
+        duration: 15000,
+        action: {label: "Se reconnecter", onClick: () => signInAgain(section)},
+    });
+
+    /** Better Auth's « wrong password » on a password confirmed here */
+    const passwordError = (error: { code?: string; message?: string; status?: number }, fallback: string) =>
+        error.code === "INVALID_PASSWORD" || error.code === "INVALID_EMAIL_OR_PASSWORD"
+            ? "Mot de passe incorrect. Vous ne le connaissez pas ? « Recevoir un lien pour en choisir un nouveau »."
+            : authErrorMessage(error, fallback);
 
     const handleSetFirstPassword = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -298,14 +358,16 @@ export default function SettingsPage() {
         if (newPassword !== formData.get("firstPasswordConfirm")) {
             return toast.error("Les mots de passe ne correspondent pas");
         }
+        const code = (formData.get("firstPasswordCode") as string | null)?.trim() || undefined;
         setLoading(true);
-        const result = await setFirstPasswordAction(newPassword);
+        const result = await setFirstPasswordAction(newPassword, code);
         setLoading(false);
         if ("error" in result) {
-            toast.error(result.error);
+            if (result.signInAgain) askToSignInAgain(result.error, "account");
+            else toast.error(result.error);
             return;
         }
-        toast.success("Mot de passe enregistré : vous pouvez maintenant activer la double authentification.");
+        toast.success("Mot de passe enregistré.");
         form.reset();
         await fetchAccounts();
     };
@@ -330,7 +392,7 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
-            toast.error(error.message || "Erreur lors du changement de mot de passe");
+            toast.error(passwordError(error, "Le mot de passe n'a pas pu être changé."));
         } else {
             toast.success("Mot de passe mis à jour avec succès");
             (e.target as HTMLFormElement).reset();
@@ -346,27 +408,37 @@ export default function SettingsPage() {
         setPendingAction(null);
     };
 
+    /**
+     * With a password, it is confirmed first. Without one (Discord only), a sign-in of the last
+     * quarter of an hour stands for it (lib/security/passwordlessTwoFactor.ts).
+     */
     const handleEnableTwoFactor = async () => {
-        if (!confirmPassword) {
+        if (hasPassword && !confirmPassword) {
             setTwoFactorStep("password");
             return;
         }
 
         setLoading(true);
-        const {data, error} = await authClient.twoFactor.enable({
-            issuer: "Solar",
-            password: confirmPassword,
-        });
+        const {data, error} = await authClient.twoFactor.enable(hasPassword
+            ? {issuer: "Solar", password: confirmPassword}
+            : {issuer: "Solar"});
 
         if (error) {
             setLoading(false);
-            toast.error(error.message || "Erreur lors de l'activation de l'A2F");
-            if (error.status === 401 || error.message?.includes("password")) {
-                setConfirmPassword("");
-                setTwoFactorStep("password");
+            setConfirmPassword("");
+            if ("code" in error && error.code === "SESSION_NOT_FRESH") {
+                setIsTwoFactorDialogOpen(false);
+                resetTwoFactorStates();
+                return void askToSignInAgain(error.message || "Par sécurité, reconnectez-vous avec Discord, puis activez la double authentification.", "security");
             }
-        } else if (data && "totpURI" in data) {
+            toast.error(passwordError(error, "La double authentification n'a pas pu être activée."));
+            setTwoFactorStep("password");
+        } else if (data && "totpURI" in data && data.totpURI) {
             setQrCode(data.totpURI);
+            // The backup codes come with the secret: shown once the code is checked. Asking for new
+            // ones afterwards counted against the limit of three /two-factor/ calls in ten
+            // seconds, and after one wrong code none were shown, two-factor authentication on
+            setBackupCodes(data.backupCodes ?? []);
             setTwoFactorStep("qr");
             setLoading(false);
         }
@@ -377,61 +449,42 @@ export default function SettingsPage() {
         const {data, error} = await authClient.twoFactor.verifyTotp({
             code: twoFactorOTP,
         });
-
-        if (error) {
-            setLoading(false);
-            toast.error(error.message || "Code invalide");
-        } else if (data) {
-            // Generate backup codes after enabling
-            const {data: codesData, error: codesError} = await authClient.twoFactor.generateBackupCodes({
-                password: confirmPassword,
-            });
-
-
-            if (codesError) {
-                console.error("[A2F] Error generating backup codes:", codesError);
-                toast.error("Erreur lors de la génération des codes de secours : " + codesError.message);
-            }
-
-            if (codesData) {
-                // Better Auth typical response for generateBackupCodes is either the array or { backupCodes: string[] }
-                const codes = Array.isArray(codesData) ? codesData : (codesData as any).backupCodes;
-                if (Array.isArray(codes)) {
-                    setBackupCodes(codes);
-                } else {
-                    console.warn("[A2F] Unexpected backup codes format");
-                }
-            }
-
-            setLoading(false);
-            toast.success("A2F activée avec succès");
-            setIsTwoFactorEnabled(true);
-            setTwoFactorStep("recovery");
-        }
-    };
-
-    const handleDisableTwoFactor = async () => {
-        if (!confirmPassword) {
-            return withPassword(handleDisableTwoFactor, true);
-        }
-
-        setLoading(true);
-        const {error} = await authClient.twoFactor.disable({
-            password: confirmPassword,
-        });
         setLoading(false);
 
-        setConfirmPassword("");
-
         if (error) {
-            toast.error(error.message || "Erreur lors de la désactivation");
-        } else {
-            toast.success("A2F désactivée");
-            setIsTwoFactorEnabled(false);
+            setTwoFactorOTP("");
+            toast.error(authErrorMessage(error, "Code incorrect."));
+        } else if (data) {
+            toast.success("Double authentification activée");
+            setIsTwoFactorEnabled(true);
+            setTwoFactorStep("recovery");
+            // The session's user (twoFactorEnabled) and the 2FA banner of the layout
+            router.refresh();
         }
     };
 
-    const withPassword = (action: () => Promise<void> | void, isDestructive = false) => {
+    /** With the password, or without one (Discord only) with a current code of the authenticator */
+    const handleDisableTwoFactor = async (secret?: string) => {
+        if (!secret) return withPassword(handleDisableTwoFactor, true);
+
+        setLoading(true);
+        const {error} = hasPassword
+            ? await authClient.twoFactor.disable({password: secret})
+            : await authClient.$fetch("/two-factor/disable", {method: "POST", body: {code: secret}});
+        setLoading(false);
+
+        if (error) {
+            toast.error(passwordError(error as { code?: string; message?: string; status?: number },
+                "La double authentification n'a pas pu être désactivée."));
+            throw error;
+        }
+        toast.success("A2F désactivée");
+        setIsTwoFactorEnabled(false);
+        router.refresh();
+    };
+
+    const withPassword = (action: (secret: string) => Promise<void> | void, isDestructive = false) => {
+        setConfirmPassword("");
         setPendingAction(() => action);
         setIsDestructiveAction(isDestructive);
         setIsConfirmPasswordOpen(true);
@@ -439,23 +492,18 @@ export default function SettingsPage() {
 
     const handleConfirmPassword = async (e?: React.FormEvent) => {
         e?.preventDefault();
-        if (!confirmPassword) return;
-
-        // On n'appelle pas encore setIsConfirmPasswordOpen(false) 
-        // pour garder l'état du mot de passe stable pendant l'action
-        if (pendingAction) {
-            await pendingAction();
-            // Si l'action a réussi (pas d'erreur levée et pas besoin d'autres étapes), on ferme
+        if (!confirmPassword || !pendingAction) return;
+        try {
+            // What was typed goes with the call: the action kept here dates from an earlier
+            // render, its own view of the field was empty (the confirmation came back, again
+            // and again)
+            await pendingAction(confirmPassword);
             setIsConfirmPasswordOpen(false);
-
-            // On ne nettoie pendingAction que si on n'est pas dans le flux A2F
-            if (!isTwoFactorDialogOpen) {
-                setPendingAction(null);
-                setConfirmPassword(""); // On nettoie ici
-            }
-        } else {
-            setIsConfirmPasswordOpen(false);
-            setConfirmPassword(""); // On nettoie ici aussi
+            setPendingAction(null);
+        } catch {
+            // Wrong password or code: the dialog stays, to type it again
+        } finally {
+            setConfirmPassword("");
         }
     };
 
@@ -467,11 +515,19 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
-            if (error.status === 401 || error.message?.includes("fresh")) {
-                withPassword(handleAddPasskey);
-                return;
+            const code = "code" in error ? error.code : undefined;
+            // No password asked here: a session opened in the last quarter of an hour (it was
+            // asking for a password that changed nothing, again and again; lib/security/accountGuards.ts)
+            if (code === "SESSION_NOT_FRESH") {
+                return void askToSignInAgain("Par sécurité, reconnectez-vous avant d'ajouter une clé de sécurité.", "security");
             }
-            toast.error(error.message || "Erreur lors de l'ajout de la clé");
+            if (["AUTH_CANCELLED", "ERROR_CEREMONY_ABORTED", "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY"].includes(code ?? "")) return;
+            if (code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED" || code === "PREVIOUSLY_REGISTERED") {
+                return void toast.error("Cette clé est déjà enregistrée sur votre compte.");
+            }
+            toast.error(code?.startsWith("ERROR_")
+                ? "Les clés de sécurité ne sont pas disponibles dans ce navigateur ou cette application."
+                : authErrorMessage(error, "La clé de sécurité n'a pas pu être ajoutée."));
         } else {
             toast.success("Clé de sécurité ajoutée");
             setPasskeyName("");
@@ -488,11 +544,10 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
-            if (error.status === 401 || error.message?.includes("fresh")) {
-                withPassword(() => handleDeletePasskey(id));
-                return;
+            if (error.code === "SESSION_NOT_FRESH") {
+                return void askToSignInAgain("Par sécurité, reconnectez-vous avant de supprimer une clé de sécurité.", "security");
             }
-            toast.error(error.message || "Erreur lors de la suppression de la clé");
+            toast.error(authErrorMessage(error, "La clé de sécurité n'a pas pu être supprimée."));
         } else {
             toast.success("Clé de sécurité supprimée");
             fetchPasskeys();
@@ -524,6 +579,10 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
+            // A way of signing in is added only from a recent sign-in (lib/security/accountGuards.ts)
+            if (error.code === "SESSION_NOT_FRESH") {
+                return void askToSignInAgain("Par sécurité, reconnectez-vous avant d'associer Discord.", "account");
+            }
             toast.error(error.message || "Erreur lors de l'association Discord");
         }
     };
@@ -543,7 +602,9 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
-            toast.error(error.message || "Erreur lors de la dissociation");
+            toast.error(error.code === "FAILED_TO_UNLINK_LAST_ACCOUNT"
+                ? "Discord est votre seul moyen de connexion : définissez d'abord un mot de passe."
+                : authErrorMessage(error, "Discord n'a pas pu être dissocié."));
         } else {
             toast.success("Compte Discord dissocié");
             fetchAccounts();
@@ -628,7 +689,7 @@ export default function SettingsPage() {
                                         <div className="space-y-4 flex-1 max-w-sm">
                                             <div className="space-y-2">
                                                 <Label htmlFor="imageFile">Photo de profil</Label>
-                                                <Button type="button" variant="outline" className="gap-2" disabled={discordSynced}
+                                                <Button type="button" variant="outline" className="gap-2" disabled={loading}
                                                         onClick={() => document.getElementById("imageFile")?.click()}>
                                                     <Upload className="h-4 w-4" aria-hidden/>
                                                     Choisir une photo
@@ -643,7 +704,7 @@ export default function SettingsPage() {
                                                     onChange={handleImageUpload}
                                                 />
                                                 <p className="text-xs text-muted-foreground">
-                                                    {discordSynced ? "Suit votre photo Discord : arrêtez la synchronisation pour la modifier." : "JPEG ou PNG."}
+                                                    {discordFields.image ? "Suit votre photo Discord. Modifier votre photo arrête sa synchronisation avec Discord." : "JPEG ou PNG."}
                                                 </p>
                                             </div>
                                         </div>
@@ -662,24 +723,20 @@ export default function SettingsPage() {
                                         <div className="space-y-2">
                                             <Label htmlFor="pseudo" className="flex items-center gap-1.5">
                                                 Pseudo
-                                                {discordSynced && <Lock className="h-3 w-3 text-muted-foreground" aria-hidden/>}
                                             </Label>
                                             <Input
-                                                key={discordSynced ? "synced" : "own"}
+                                                key={discordFields.name ? "synced" : "own"}
                                                 id="pseudo"
                                                 name="pseudo"
                                                 defaultValue={(user as {displayUsername?: string | null}).displayUsername || ""}
                                                 placeholder={user.name || "Votre pseudo"}
                                                 maxLength={PSEUDO_MAX}
                                                 autoComplete="nickname"
-                                                readOnly={discordSynced}
-                                                aria-readonly={discordSynced}
                                                 aria-describedby="pseudo-help"
-                                                className={discordSynced ? "bg-muted text-muted-foreground cursor-not-allowed" : undefined}
                                             />
                                             <p id="pseudo-help" className="text-xs text-muted-foreground">
-                                                {discordSynced
-                                                    ? "Suit votre pseudo Discord : arrêtez la synchronisation pour le modifier."
+                                                {discordFields.name
+                                                    ? "Suit votre pseudo Discord. Modifier votre pseudo arrête sa synchronisation avec Discord."
                                                     : "Le nom affiché dans Solar. Laissé vide, c'est votre nom complet."}
                                             </p>
                                         </div>
@@ -691,7 +748,8 @@ export default function SettingsPage() {
                                 </form>
                             </CardContent>
                         </Card>
-                        <DiscordProfileSync linked={accounts.some(a => a.providerId === "discord")} onEnabledChange={setDiscordSynced}/>
+                        <DiscordProfileSync linked={accounts.some(a => a.providerId === "discord")} onStateChange={onSyncState} refreshKey={syncRefresh}/>
+                        {confirmDialog}
                         <Card>
                             <CardHeader>
                                 <CardTitle>Visite guidée</CardTitle>
@@ -740,7 +798,7 @@ export default function SettingsPage() {
                                 <CardTitle>Mot de passe</CardTitle>
                                 <CardDescription>
                                     {needsFirstPassword
-                                        ? "Votre compte se connecte avec Discord et n'a pas encore de mot de passe. Il en faut un pour activer la double authentification, obligatoire pour les accès privilégiés."
+                                        ? "Votre compte se connecte avec Discord, sans mot de passe : c'est ce que nous recommandons. Un mot de passe reste possible, en secours si Discord n'est pas disponible."
                                         : "Sécurisez votre compte avec un mot de passe robuste."}
                                 </CardDescription>
                             </CardHeader>
@@ -757,6 +815,15 @@ export default function SettingsPage() {
                                         <Input id="firstPasswordConfirm" name="firstPasswordConfirm" type="password" autoComplete="new-password"
                                                minLength={8} maxLength={128} required/>
                                     </div>
+                                    {isTwoFactorEnabled && (
+                                        // The password would then stand in for the code: a current
+                                        // code is asked first (app/actions/account-security.ts)
+                                        <div className="space-y-2">
+                                            <Label htmlFor="firstPasswordCode">Code de votre application d&apos;authentification</Label>
+                                            <Input id="firstPasswordCode" name="firstPasswordCode" inputMode="numeric"
+                                                   autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required/>
+                                        </div>
+                                    )}
                                     <Button type="submit" disabled={loading}>
                                         {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}
                                         Définir mon mot de passe
@@ -780,6 +847,7 @@ export default function SettingsPage() {
                                         {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}
                                         Changer le mot de passe
                                     </Button>
+                                    <UnknownPassword onSend={() => void sendPasswordLink()} disabled={loading}/>
                                 </form>
                                 )}
                             </CardContent>
@@ -788,7 +856,11 @@ export default function SettingsPage() {
                         <Card>
                             <CardHeader>
                                 <CardTitle>Comptes connectés</CardTitle>
-                                <CardDescription>Gérez les services tiers connectés à votre compte.</CardDescription>
+                                <CardDescription>
+                                    {accounts.some(a => a.providerId === "discord")
+                                        ? "Gérez les services tiers connectés à votre compte."
+                                        : "Recommandé : associez Discord pour vous connecter avec le compte de l'association, sans mot de passe à retenir."}
+                                </CardDescription>
                             </CardHeader>
                             <CardContent className="space-y-4">
                                 <div className="flex items-center justify-between p-4 border rounded-lg">
@@ -812,7 +884,8 @@ export default function SettingsPage() {
                                     </div>
                                     {accounts.some(a => a.providerId === "discord") ? (
                                         <Button variant="outline" size="sm" onClick={handleUnlinkDiscord}
-                                                disabled={loading}>
+                                                disabled={loading || !hasPassword}
+                                                title={!hasPassword ? "Discord est votre seul moyen de connexion : définissez d'abord un mot de passe" : undefined}>
                                             Dissocier
                                         </Button>
                                     ) : (
@@ -847,19 +920,17 @@ export default function SettingsPage() {
                                         </div>
                                     </div>
                                     {isTwoFactorEnabled ? (
-                                        <Button variant="destructive" size="sm" onClick={handleDisableTwoFactor}
+                                        <Button variant="destructive" size="sm" onClick={() => void handleDisableTwoFactor()}
                                                 disabled={loading}>
                                             Désactiver
                                         </Button>
-                                    ) : needsFirstPassword ? (
-                                        <Button variant="outline" size="sm" onClick={() => openSection("account")}>
-                                            Définir un mot de passe d&apos;abord
-                                        </Button>
                                     ) : (
-                                        <Button variant="outline" size="sm"
+                                        <Button variant="outline" size="sm" disabled={!accountsLoaded}
                                                 onClick={() => {
                                                     setTwoFactorStep("password");
                                                     setIsTwoFactorDialogOpen(true);
+                                                    // Discord only: no password to confirm, straight to the QR code
+                                                    if (!hasPassword) void handleEnableTwoFactor();
                                                 }}>
                                             Activer
                                         </Button>
@@ -1050,7 +1121,7 @@ export default function SettingsPage() {
                     <DialogHeader>
                         <DialogTitle>Double authentification (A2F)</DialogTitle>
                         <DialogDescription>
-                            {twoFactorStep === "password" && "Veuillez confirmer votre mot de passe pour continuer."}
+                            {twoFactorStep === "password" && (hasPassword ? "Veuillez confirmer votre mot de passe pour continuer." : "Préparation de votre code QR…")}
                             {twoFactorStep === "qr" && "Scannez ce QR Code avec votre application d'authentification."}
                             {twoFactorStep === "verify" && "Entrez le code à 6 chiffres généré par votre application."}
                             {twoFactorStep === "recovery" && "Conservez ces codes de secours en lieu sûr. Ils vous permettront d'accéder à votre compte si vous perdez votre appareil."}
@@ -1058,7 +1129,10 @@ export default function SettingsPage() {
                     </DialogHeader>
 
                     <div className="py-4">
-                        {twoFactorStep === "password" && (
+                        {twoFactorStep === "password" && !hasPassword && (
+                            <div className="flex justify-center py-6"><Loader2 className="h-6 w-6 animate-spin" aria-label="Préparation"/></div>
+                        )}
+                        {twoFactorStep === "password" && hasPassword && (
                             <form onSubmit={(e) => {
                                 e.preventDefault();
                                 handleEnableTwoFactor();
@@ -1074,6 +1148,7 @@ export default function SettingsPage() {
                                         required
                                         autoFocus
                                     />
+                                    <UnknownPassword onSend={() => void sendPasswordLink()} disabled={loading}/>
                                 </div>
                                 <div className="flex gap-2 pt-2">
                                     <Button type="button" variant="ghost"
@@ -1212,24 +1287,29 @@ export default function SettingsPage() {
             <Dialog open={isConfirmPasswordOpen} onOpenChange={setIsConfirmPasswordOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>Confirmez votre mot de passe</DialogTitle>
+                        <DialogTitle>{hasPassword ? "Confirmez votre mot de passe" : "Confirmez avec votre code"}</DialogTitle>
                         <DialogDescription>
-                            Pour des raisons de sécurité, veuillez confirmer votre mot de passe avant de procéder à
-                            cette action sensible.
+                            {hasPassword
+                                ? "Pour des raisons de sécurité, veuillez confirmer votre mot de passe avant de procéder à cette action sensible."
+                                : "Votre compte se connecte avec Discord : saisissez le code à 6 chiffres de votre application d'authentification."}
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={handleConfirmPassword} className="space-y-4 py-4">
                         <div className="space-y-2">
-                            <Label htmlFor="confirm-password">Mot de passe</Label>
+                            <Label htmlFor="confirm-password">{hasPassword ? "Mot de passe" : "Code de vérification"}</Label>
                             <Input
                                 id="confirm-password"
-                                type="password"
+                                type={hasPassword ? "password" : "text"}
+                                inputMode={hasPassword ? undefined : "numeric"}
+                                autoComplete={hasPassword ? "current-password" : "one-time-code"}
+                                maxLength={hasPassword ? undefined : 6}
                                 value={confirmPassword}
-                                onChange={(e) => setConfirmPassword(e.target.value)}
-                                placeholder="••••••••"
+                                onChange={(e) => setConfirmPassword(hasPassword ? e.target.value : e.target.value.replace(/\D/g, ""))}
+                                placeholder={hasPassword ? "••••••••" : "123456"}
                                 required
                                 autoFocus
                             />
+                            {hasPassword && <UnknownPassword onSend={() => void sendPasswordLink()} disabled={loading}/>}
                         </div>
                         <DialogFooter>
                             <Button type="button" variant="ghost" onClick={() => setIsConfirmPasswordOpen(false)}>
@@ -1248,5 +1328,15 @@ export default function SettingsPage() {
                 </DialogContent>
             </Dialog>
         </div>
+    );
+}
+
+/** « Je ne connais pas mon mot de passe » : a link to choose a new one, by e-mail */
+function UnknownPassword({onSend, disabled}: { onSend: () => void; disabled?: boolean }) {
+    return (
+        <button type="button" onClick={onSend} disabled={disabled}
+                className="block text-left text-xs text-primary hover:underline disabled:opacity-50">
+            Vous ne connaissez pas votre mot de passe ? Recevoir un lien pour en choisir un nouveau
+        </button>
     );
 }

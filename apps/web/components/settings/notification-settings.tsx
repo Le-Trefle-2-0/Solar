@@ -8,7 +8,7 @@ import {Button} from "@/components/ui/button";
 import {Switch} from "@/components/ui/switch";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 import {apiFetch} from "@/lib/api";
-import {closeQuits, desktopVersion, isAutostartEnabled, isDesktop, PREFERENCES_CHANGED_EVENT, sendTestNotification, setAutostart, setCloseQuits, windowActiveCheck} from "@/lib/desktop";
+import {closeQuits, desktopVersion, isDesktop, PREFERENCES_CHANGED_EVENT, sendTestNotification, setCloseQuits, windowActiveCheck} from "@/lib/desktop";
 import {DEFAULT_PREFERENCES, LEAD_OPTIONS, type NotificationPreferences} from "@/lib/notification-rules";
 import {ReinforcementSettings} from "@/components/settings/reinforcement-settings";
 
@@ -37,7 +37,6 @@ export function NotificationSettings() {
     const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
     const desktop = useSyncExternalStore(noSubscription, isDesktop, () => false);
     const [version, setVersion] = useState<string | null>(null);
-    const [autostart, setAutostartState] = useState<boolean | null>(null);
     /** The close button: true quits, false keeps Solar in the tray; null with an older app */
     const [quitOnClose, setQuitOnClose] = useState<boolean | null>(null);
 
@@ -53,7 +52,6 @@ export function NotificationSettings() {
     useEffect(() => {
         if (!desktop) return;
         void desktopVersion().then(setVersion);
-        void isAutostartEnabled().then(setAutostartState);
         void closeQuits().then(setQuitOnClose);
     }, [desktop]);
 
@@ -88,18 +86,10 @@ export function NotificationSettings() {
         }
     };
 
-    const toggleAutostart = async (enabled: boolean) => {
-        setAutostartState(enabled);
-        if (!await setAutostart(enabled)) {
-            setAutostartState(!enabled);
-            toast.error("Impossible de modifier le lancement au démarrage");
-        }
-    };
-
     const changeClose = async (quits: boolean) => {
         setQuitOnClose(quits);
         if (await setCloseQuits(quits)) {
-            toast.success(quits ? "La croix fermera complètement Solar" : "La croix gardera Solar en arrière-plan");
+            toast.success(quits ? "La croix quittera l'application" : "La croix réduira Solar en arrière-plan");
         } else {
             setQuitOnClose(!quits);
             toast.error("Impossible de modifier ce réglage");
@@ -116,7 +106,7 @@ export function NotificationSettings() {
                     <CardTitle>Notifications</CardTitle>
                     <CardDescription>
                         {desktop
-                            ? "Elles s'affichent quand la fenêtre de Solar est fermée, réduite ou derrière une autre."
+                            ? "Elles s'affichent quand la fenêtre de Solar est réduite ou derrière une autre, et fenêtre fermée si Solar reste en arrière-plan (voir plus bas)."
                             : "Elles s'affichent dans l'application de bureau Solar, quand sa fenêtre n'est pas au premier plan. Vos choix valent pour tous vos appareils."}
                     </CardDescription>
                 </CardHeader>
@@ -179,23 +169,18 @@ export function NotificationSettings() {
                         <CardDescription>{version ? `Solar pour ordinateur, version ${version}.` : "Solar pour ordinateur."}</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-6">
-                        <SettingRow id={`${ids}-autostart`} label="Lancer au démarrage de l'ordinateur"
-                                    description="Solar s'ouvre en arrière-plan, dans la zone de notification, prêt à vous prévenir.">
-                            <Switch id={`${ids}-autostart`} aria-describedby={`${ids}-autostart-description`}
-                                    disabled={autostart === null} checked={!!autostart} onCheckedChange={toggleAutostart}/>
-                        </SettingRow>
                         {quitOnClose !== null && (
                             <SettingRow id={`${ids}-close`} label="Bouton de fermeture (croix)"
                                         description={quitOnClose
-                                            ? "La croix ferme complètement Solar : plus aucune notification jusqu'à ce que vous le rouvriez."
+                                            ? "La croix quitte Solar : plus aucune notification sur cet ordinateur jusqu'à ce que vous le rouvriez."
                                             : "La croix réduit Solar en arrière-plan, dans la zone de notification : il continue de vous prévenir."}>
                                 <Select value={quitOnClose ? "quit" : "tray"} onValueChange={v => void changeClose(v === "quit")}>
                                     <SelectTrigger id={`${ids}-close`} aria-describedby={`${ids}-close-description`} className="w-[220px]">
                                         <SelectValue/>
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="tray">Garder en arrière-plan</SelectItem>
-                                        <SelectItem value="quit">Fermer complètement</SelectItem>
+                                        <SelectItem value="quit">Quitter l'application</SelectItem>
+                                        <SelectItem value="tray">Réduire en arrière-plan</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </SettingRow>

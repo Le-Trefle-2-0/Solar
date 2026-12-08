@@ -13,6 +13,10 @@ import Link from "next/link";
 import Image from "next/image";
 import {InputOTP, InputOTPGroup, InputOTPSlot} from "@/components/ui/input-otp";
 import {DiscordWelcome} from "@/components/auth/discord-welcome";
+import {Checkbox} from "@/components/ui/checkbox";
+import {Alert, AlertDescription} from "@/components/ui/alert";
+import {authErrorMessage, discordErrorMessage, isExpiredChallenge} from "@/lib/authErrors";
+import {safeDestination, TWO_FACTOR_PARAM} from "@/lib/authRedirect";
 
 export function AuthView({pathname}: { pathname: string }) {
     const isSignUp = pathname === "sign-up";
@@ -23,6 +27,11 @@ export function AuthView({pathname}: { pathname: string }) {
     const [otp, setOtp] = useState("");
     const [newPassword, setNewPassword] = useState("");
     const [token, setToken] = useState("");
+    /** « Se souvenir de cet appareil » : no code asked here for 30 days */
+    const [trustDevice, setTrustDevice] = useState(false);
+    /** Where to go once signed in: the page the sign-in was for, on this site */
+    const [destination, setDestination] = useState("/app");
+    const [discordError, setDiscordError] = useState<string | null>(null);
     const [form, setForm] = useState({
         name: "",
         email: "",
@@ -47,35 +56,47 @@ export function AuthView({pathname}: { pathname: string }) {
             }
         }
 
+        const params = new URLSearchParams(window.location.search);
         // Capture token from URL if on reset-password
         if (pathname === "reset-password") {
-            const urlParams = new URLSearchParams(window.location.search);
-            const t = urlParams.get("token");
+            const t = params.get("token");
             if (t) setToken(t);
         }
+        const next = safeDestination(params.get("callbackURL"));
+        setDestination(next);
+        // Back from Discord: the account has two-factor authentication, its code comes next
+        // (lib/security/oauthTwoFactor.ts); or Discord's sign-in did not go through
+        const fromDiscord = params.get(TWO_FACTOR_PARAM) === "1";
+        if (pathname === "sign-in" && fromDiscord) setTwoFactor(true);
+        const failure = pathname === "sign-in" ? discordErrorMessage(params.get("error")) : null;
+        if (failure) setDiscordError(failure);
+        if (fromDiscord || params.has("error")) {
+            // Not again on a reload or after « Retour »
+            window.history.replaceState(null, "", window.location.pathname + (next !== "/app" ? `?callbackURL=${encodeURIComponent(next)}` : ""));
+        }
 
-        // Force refresh session state on auth page to avoid ghost sessions
+        // Already signed in (a session is only opened once the code, if any, is checked): straight
+        // to the app. Only from the sign-in page: an invitation or a reset link opened while signed
+        // in to another account must stay usable.
+        if (pathname !== "sign-in") return;
+        let alive = true;
         authClient.getSession().then(({data}) => {
-            if (data && !isSignUp) {
-                // If 2FA is required/enabled but not yet verified, don't redirect
-                if (twoFactor) {
-                    return;
-                }
+            if (alive && data?.session) router.replace(next);
+        }).catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+    }, [router, pathname]);
 
-                // Better-auth 2FA: if twoFactorRedirect is true in session, 2FA is needed
-                const session = data.session as any;
-                const user = data.user as any;
-
-                if (session?.twoFactorRedirect || (user?.twoFactorEnabled && !session?.twoFactorVerified)) {
-                    setTwoFactor(true);
-                    return;
-                }
-
-                // If we are on sign-in but have a valid and verified session, redirect to app
-                router.push("/app");
-            }
-        });
-    }, [isSignUp, router, twoFactor, pathname]);
+    // Back from Discord with the browser's « Précédent »: the page comes back as it was left,
+    // buttons still waiting
+    useEffect(() => {
+        const restored = (e: PageTransitionEvent) => {
+            if (e.persisted) setLoading(false);
+        };
+        window.addEventListener("pageshow", restored);
+        return () => window.removeEventListener("pageshow", restored);
+    }, []);
 
     const handleSignUp = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -107,43 +128,37 @@ export function AuthView({pathname}: { pathname: string }) {
     const handleSignIn = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
-        const {error, data} = await signIn.email({
-            email: form.email,
-            password: form.password,
-            callbackURL: "/app",
-        }, {
-            onRequest: () => setLoading(true),
-            onResponse: () => setLoading(false),
-            onError: (ctx) => {
-                // Better Auth returns 403 or 400 with TWO_FACTOR_REQUIRED code or message
-                const is2FA = ctx.error.status === 403 ||
-                    ctx.error.code === "TWO_FACTOR_REQUIRED" ||
-                    (ctx.error as any).twoFactorRequired ||
-                    ctx.error.message?.toLowerCase().includes("two-factor");
-
-                if (is2FA) {
-                    setTwoFactor(true);
-                } else {
-                    toast.error(ctx.error.message || "Email ou mot de passe incorrect");
-                }
-            },
-            onSuccess: (ctx) => {
-                // Better Auth might return success with twoFactorRedirect or twoFactorRequired
-                if (ctx.data && ((ctx.data as any).twoFactorRequired || (ctx.data as any).twoFactorRedirect)) {
-                    setTwoFactor(true);
-                    return;
-                }
-                toast.success("Connecté avec succès !");
-                router.push("/app");
+        setDiscordError(null);
+        try {
+            const {error, data} = await signIn.email({
+                email: form.email.trim(),
+                password: form.password,
+                callbackURL: destination,
+            });
+            if (error) {
+                toast.error(authErrorMessage(error, "Adresse e-mail ou mot de passe incorrect."));
+                return;
             }
-        });
-
-        // Fallback check if response data is returned outside of onSuccess/onError context
-        if (data && ((data as any).twoFactorRequired || (data as any).twoFactorRedirect)) {
-            setTwoFactor(true);
+            // Two-factor authentication: no session yet, the code comes next
+            if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) {
+                setOtp("");
+                setIsBackupCode(false);
+                setTwoFactor(true);
+                return;
+            }
+            router.push(destination);
+        } catch {
+            toast.error("Connexion impossible. Vérifiez votre connexion internet et réessayez.");
+        } finally {
+            setLoading(false);
         }
+    };
 
-        setLoading(false);
+    /** Back to the first step (« Retour », or a challenge that expired) */
+    const leaveTwoFactor = () => {
+        setTwoFactor(false);
+        setIsBackupCode(false);
+        setOtp("");
     };
 
     const handleTwoFactorVerify = async (e?: React.FormEvent | string) => {
@@ -154,36 +169,24 @@ export function AuthView({pathname}: { pathname: string }) {
             return;
         }
 
+        if (loading) return;
         setLoading(true);
         try {
-            if (isBackupCode) {
-                const {error} = await authClient.twoFactor.verifyBackupCode({
-                    code: codeToVerify,
-                }, {
-                    onError: (ctx) => {
-                        toast.error(ctx.error.message || "Code de secours invalide");
-                    },
-                    onSuccess: () => {
-                        toast.success("Connecté avec succès !");
-                        router.push("/app");
-                    }
-                });
-            } else {
-                const {error} = await authClient.twoFactor.verifyTotp({
-                    code: codeToVerify,
-                }, {
-                    onError: (ctx) => {
-                        toast.error(ctx.error.message || "Code invalide");
-                    },
-                    onSuccess: () => {
-                        toast.success("Connecté avec succès !");
-                        router.push("/app");
-                    }
-                });
+            const code = codeToVerify.trim();
+            const {error} = isBackupCode
+                ? await authClient.twoFactor.verifyBackupCode({code, trustDevice})
+                : await authClient.twoFactor.verifyTotp({code, trustDevice});
+            if (error) {
+                toast.error(authErrorMessage(error, isBackupCode ? "Code de secours incorrect." : "Code incorrect."));
+                setOtp("");
+                // Ten minutes are up, or too many wrong codes: the sign-in starts again
+                if (isExpiredChallenge(error)) leaveTwoFactor();
+                return;
             }
+            router.push(destination);
         } catch (err) {
             console.error("[A2F] Error during verification:", err);
-            toast.error("Une erreur est survenue lors de la vérification");
+            toast.error("La vérification n'a pas pu être faite. Vérifiez votre connexion internet et réessayez.");
         } finally {
             setLoading(false);
         }
@@ -191,22 +194,38 @@ export function AuthView({pathname}: { pathname: string }) {
 
     const handlePasskeySignIn = async () => {
         setLoading(true);
-        const {error} = await authClient.signIn.passkey();
-        setLoading(false);
-
-        if (error) {
-            toast.error(error.message || "Erreur lors de la connexion via clé de sécurité");
-        } else {
-            toast.success("Connecté avec succès !");
-            router.push("/app");
+        setDiscordError(null);
+        try {
+            const {error} = await authClient.signIn.passkey();
+            if (!error) return router.push(destination);
+            const code = "code" in error ? error.code : undefined;
+            // Closing the system's window (or letting it time out) is not an error worth a message
+            if (["AUTH_CANCELLED", "ERROR_CEREMONY_ABORTED", "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY"].includes(code ?? "")) return;
+            // WebAuthn refused by this browser or this application window
+            if (code?.startsWith("ERROR_")) {
+                return void toast.error("Les clés de sécurité ne sont pas disponibles ici. Connectez-vous avec votre mot de passe ou Discord.");
+            }
+            toast.error(authErrorMessage(error, "Cette clé de sécurité n'a pas été reconnue. Elle doit d'abord être ajoutée dans Paramètres › Sécurité."));
+        } catch {
+            toast.error("La clé de sécurité n'est pas disponible sur cet appareil.");
+        } finally {
+            setLoading(false);
         }
     };
 
     const handleDiscordSignIn = async () => {
-        await signIn.social({
+        setLoading(true);
+        setDiscordError(null);
+        const {error} = await signIn.social({
             provider: "discord",
-            callbackURL: "/app"
+            callbackURL: destination,
+            // A failure comes back here (?error=…), in French, instead of Better Auth's own page
+            errorCallbackURL: "/auth/sign-in",
         });
+        if (error) {
+            setLoading(false);
+            toast.error(authErrorMessage(error, "La connexion avec Discord n'a pas pu commencer. Réessayez."));
+        }
     };
 
     const handleForgotPassword = async (e: React.FormEvent) => {
@@ -332,6 +351,13 @@ export function AuthView({pathname}: { pathname: string }) {
                                         </InputOTP>
                                     )}
                                 </div>
+                                <div className="flex items-center gap-2">
+                                    <Checkbox id="trust-device" checked={trustDevice}
+                                              onCheckedChange={v => setTrustDevice(v === true)}/>
+                                    <Label htmlFor="trust-device" className="text-sm font-normal">
+                                        Se souvenir de cet appareil pendant 30 jours
+                                    </Label>
+                                </div>
                                 <Button type="submit" className="w-full"
                                         disabled={loading || (isBackupCode ? otp.length < 8 : otp.length < 6)}>
                                     {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}
@@ -357,11 +383,7 @@ export function AuthView({pathname}: { pathname: string }) {
                                         type="button"
                                         variant="ghost"
                                         className="w-full"
-                                        onClick={() => {
-                                            setTwoFactor(false);
-                                            setIsBackupCode(false);
-                                            setOtp("");
-                                        }}
+                                        onClick={leaveTwoFactor}
                                     >
                                         Retour
                                     </Button>
@@ -369,6 +391,11 @@ export function AuthView({pathname}: { pathname: string }) {
                             </form>
                         ) : (
                             <>
+                                {discordError && (
+                                    <Alert variant="destructive" role="alert">
+                                        <AlertDescription>{discordError}</AlertDescription>
+                                    </Alert>
+                                )}
                                 {/* A first invitation: Discord offered instead of a password */}
                                 {pathname === "reset-password" && token && <DiscordWelcome token={token}/>}
                                 <form

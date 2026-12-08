@@ -4,15 +4,21 @@ import {
     DiscordProfileError,
     downloadAvatar,
     fetchDiscordFullProfile,
+    fetchGuildMember,
 } from './discordProfiles.js';
 import {canReadWithSignIn, fetchProfileWithSignIn} from './discordOAuth.js';
 
 /**
  * A member's profile following their Discord account, when they turn it on (Paramètres > Profil):
  * the pseudo (displayUsername), the photo and the banner. Discord is only read: with the access
- * their own Discord sign-in gave Solar, or else with the association's bot (which also knows their
- * server nickname and avatar). Nothing of Solar is sent there, and the full name, the membership details and the
+ * their own Discord sign-in gave Solar, or else with the association's bot. When the bot is on the
+ * association's server, the member's profile there (server nickname, avatar, banner) wins over the
+ * account's own. Nothing of Solar is sent there, and the full name, the membership details and the
  * username used to sign in are never touched.
+ *
+ * Each field can be set by hand meanwhile (discordSyncName / Image / Banner turned off by the
+ * profile update, see apps/web/lib/discordSyncFields.ts): the sync then leaves it alone until the
+ * member resyncs it.
  *
  * Synced when turned on, on demand, and every DISCORD_PROFILE_SYNC_MINUTES minutes (10 by default),
  * so a change on Discord reaches Solar within that time.
@@ -21,6 +27,10 @@ import {canReadWithSignIn, fetchProfileWithSignIn} from './discordOAuth.js';
 const MAX_BANNER_BYTES = 3 * 1024 * 1024;
 
 export type SyncedProfile = {
+    /** Which fields follow Discord */
+    discordSyncName: boolean;
+    discordSyncImage: boolean;
+    discordSyncBanner: boolean;
     displayUsername: string | null;
     image: string | null;
     banner: string | null;
@@ -40,7 +50,10 @@ export type ProfileUpdate = {
 
 export type FullProfile = Awaited<ReturnType<typeof fetchDiscordFullProfile>>;
 
-/** What a sync changes: images only when Discord's changed (or `force`), the banner removed with Discord's. */
+/**
+ * What a sync changes: only the fields that follow Discord, images only when Discord's changed (or
+ * `force`), the banner removed with Discord's.
+ */
 export async function planProfileSync(
     current: SyncedProfile,
     profile: FullProfile,
@@ -48,11 +61,12 @@ export async function planProfileSync(
     {force = false, now = new Date()}: {force?: boolean; now?: Date} = {},
 ): Promise<ProfileUpdate> {
     const update: ProfileUpdate = {discordSyncedAt: now, discordSyncError: null};
-    if (profile.displayName && profile.displayName !== current.displayUsername) update.displayUsername = profile.displayName;
-    if (force || !current.image || profile.avatarHash !== current.discordAvatarHash) {
+    if (current.discordSyncName && profile.displayName && profile.displayName !== current.displayUsername) update.displayUsername = profile.displayName;
+    if (current.discordSyncImage && (force || !current.image || profile.avatarHash !== current.discordAvatarHash)) {
         update.image = await download(profile.avatarUrl);
         update.discordAvatarHash = profile.avatarHash;
     }
+    if (!current.discordSyncBanner) return update;
     if (!profile.banner) {
         if (current.banner || current.discordBannerHash) {
             update.banner = null;
@@ -79,9 +93,16 @@ export async function discordAccountOf(userId: string) {
 export async function syncUserFromDiscord(userId: string, {force = false} = {}) {
     const user = await prisma.user.findUnique({
         where: {id: userId},
-        select: {id: true, discordSync: true, displayUsername: true, image: true, banner: true, discordAvatarHash: true, discordBannerHash: true},
+        select: {
+            id: true, discordSync: true, discordSyncName: true, discordSyncImage: true, discordSyncBanner: true,
+            displayUsername: true, image: true, banner: true, discordAvatarHash: true, discordBannerHash: true,
+        },
     });
     if (!user?.discordSync) return null;
+    // Every field set by hand: nothing to ask Discord
+    if (!user.discordSyncName && !user.discordSyncImage && !user.discordSyncBanner) {
+        return prisma.user.update({where: {id: userId}, data: {discordSyncedAt: new Date(), discordSyncError: null}, select: SYNC_STATE});
+    }
     const account = await discordAccountOf(userId);
     // Discord unlinked since: the sync stops, the profile stays as it is
     if (!account) {
@@ -93,14 +114,17 @@ export async function syncUserFromDiscord(userId: string, {force = false} = {}) 
     }
     let update: ProfileUpdate;
     try {
+        // Their profile on the association's server first, when the bot is there (null otherwise)
+        const deps = await defaultDiscordDeps();
+        const member = await fetchGuildMember(account.accountId, deps);
         // The member's own sign-in first; the bot when it cannot (and it is set up)
         let profile: FullProfile;
         try {
             if (!canReadWithSignIn(account)) throw new DiscordProfileError('not_found', 'Reconnectez votre compte Discord (Paramètres > Comptes associés)');
-            profile = await fetchProfileWithSignIn(account);
+            profile = await fetchProfileWithSignIn(account, undefined, {guildId: deps.guildId, member});
         } catch (signInError) {
-            if (!(await defaultDiscordDeps()).token) throw signInError;
-            profile = await fetchDiscordFullProfile(account.accountId);
+            if (!deps.token) throw signInError;
+            profile = await fetchDiscordFullProfile(account.accountId, deps, member);
         }
         update = await planProfileSync(user, profile, (url, maxBytes) => downloadAvatar(url, {fetch}, maxBytes), {force});
     } catch (e) {
@@ -110,7 +134,10 @@ export async function syncUserFromDiscord(userId: string, {force = false} = {}) 
     return prisma.user.update({where: {id: userId}, data: update, select: SYNC_STATE});
 }
 
-export const SYNC_STATE = {discordSync: true, discordSyncedAt: true, discordSyncError: true} as const;
+export const SYNC_STATE = {
+    discordSync: true, discordSyncName: true, discordSyncImage: true, discordSyncBanner: true,
+    discordSyncedAt: true, discordSyncError: true,
+} as const;
 
 /** Every member who turned it on, one after the other (Discord rate limits). */
 export async function syncAllUsersFromDiscord() {

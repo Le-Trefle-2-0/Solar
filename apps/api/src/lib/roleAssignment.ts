@@ -82,6 +82,13 @@ export function checkRoleAssignment({actor, target, requested, knownRoles}: Role
     if (changed.some(r => weights.has(r) && weights.get(r)! >= rank)) {
         return forbidden('cannot assign or remove roles of equal or higher rank');
     }
+    // A role brings its permissions: given only by someone who holds them all (a lower role may
+    // carry a permission the actor's own roles were denied)
+    const permissionsOf = new Map(knownRoles.map(r => [r.name, r.permissions ?? []]));
+    const added = [...after].filter(r => !before.has(r));
+    if (!actor.isOwner && added.some(r => (permissionsOf.get(r) ?? []).some(p => !hasPermission(actor.permissions, p)))) {
+        return forbidden('cannot assign a role carrying permissions you do not hold');
+    }
     return null;
 }
 

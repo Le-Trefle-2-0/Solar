@@ -10,6 +10,7 @@ import {
     discountFor,
     helloAssoName,
     MAX_LINES,
+    MAX_UNITS_PER_ORDER,
     MAX_ORDER_DONATION_CENTS,
     priceCart,
     promoProblem,
@@ -61,6 +62,9 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     const parsed = orderSchema.safeParse(input);
     if (!parsed.success) return {error: parsed.error.issues[0]?.message || "Données invalides"};
     const data = parsed.data;
+    if (data.lines.reduce((sum, l) => sum + l.quantity, 0) > MAX_UNITS_PER_ORDER) {
+        return {error: `${MAX_UNITS_PER_ORDER} articles au plus par commande : pour davantage, écrivez-nous.`};
+    }
 
     const config = await getShopConfig();
     if (!config.enabled) return {error: "La boutique est fermée pour le moment."};

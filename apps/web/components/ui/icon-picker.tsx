@@ -75,7 +75,8 @@ export function IconPicker({value, onChange, className, placeholder = "Choisir u
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50"/>
                 </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+            {/* As wide as the trigger, but never narrower than the icon names: a short trigger (beside a title) cut them */}
+            <PopoverContent className="w-[max(var(--radix-popover-trigger-width),18rem)] max-w-[calc(100vw-2rem)] p-0" align="start">
                 <Command shouldFilter={false}>
                     <CommandInput
                         placeholder="Rechercher une icône..."
@@ -98,12 +99,12 @@ export function IconPicker({value, onChange, className, placeholder = "Choisir u
                                     >
                                         <Check
                                             className={cn(
-                                                "mr-2 h-4 w-4",
+                                                "mr-2 h-4 w-4 shrink-0",
                                                 value === iconName ? "opacity-100" : "opacity-0"
                                             )}
                                         />
-                                        <Icon className="mr-2 h-4 w-4"/>
-                                        {iconName}
+                                        <Icon className="mr-2 h-4 w-4 shrink-0"/>
+                                        <span className="truncate">{iconName}</span>
                                     </CommandItem>
                                 );
                             })}

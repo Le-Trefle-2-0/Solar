@@ -7,6 +7,7 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 import {Switch} from "@/components/ui/switch";
+import {usePermissions} from "@/hooks/use-permissions";
 import type {NotificationPreferences} from "@/lib/notification-rules";
 
 const HOUR = 60 * 60 * 1000;
@@ -27,7 +28,8 @@ const localInput = (d: Date) => {
 
 /**
  * Reinforcement calls, on the mobile app: a manager short of volunteers during a permanence calls
- * everyone who may take écoutes. Take them or not, and pause them for some time off.
+ * everyone who may take écoutes. Take them or not, say whether a voice reinforcement suits too
+ * (those who may take voice écoutes), and pause them for some time off.
  */
 export function ReinforcementSettings({prefs, disabled, save}: {
     prefs: NotificationPreferences;
@@ -35,6 +37,7 @@ export function ReinforcementSettings({prefs, disabled, save}: {
     save: (changes: Partial<NotificationPreferences>) => Promise<void>;
 }) {
     const ids = useId();
+    const {can} = usePermissions();
     const [date, setDate] = useState(() => localInput(new Date(Date.now() + 24 * HOUR)));
     // The clock, read once per visit of the page
     const [now] = useState(() => Date.now());
@@ -57,6 +60,18 @@ export function ReinforcementSettings({prefs, disabled, save}: {
                     <Switch id={`${ids}-on`} disabled={disabled} checked={prefs.reinforcementCalls}
                             onCheckedChange={v => void save({reinforcementCalls: v})}/>
                 </div>
+                {prefs.reinforcementCalls && can("tickets.launch_voice") && (
+                    <div className="flex items-center justify-between gap-4">
+                        <div className="space-y-0.5">
+                            <Label htmlFor={`${ids}-voice`}>Disponible pour un renfort vocal</Label>
+                            <p className="text-sm text-muted-foreground">
+                                Recevoir aussi les appels à renfort vocal, pour prendre des écoutes en vocal.
+                            </p>
+                        </div>
+                        <Switch id={`${ids}-voice`} disabled={disabled} checked={!!prefs.reinforcementVoice}
+                                onCheckedChange={v => void save({reinforcementVoice: v})}/>
+                    </div>
+                )}
                 {prefs.reinforcementCalls && (
                     <div className="space-y-3">
                         <div className="flex items-center justify-between gap-4">

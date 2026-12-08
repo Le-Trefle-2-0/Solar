@@ -24,7 +24,7 @@ export function PublicFooter() {
         try {
             const result = await subscribeToNewsletter(email);
             if (result.success) {
-                toast.success("Vous êtes maintenant inscrit à notre newsletter !");
+                toast.success("Un e-mail vient de vous être envoyé : suivez son lien pour confirmer votre inscription.");
                 setEmail("");
             } else {
                 toast.error(result.error || "Une erreur est survenue");

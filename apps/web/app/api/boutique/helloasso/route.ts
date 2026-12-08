@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import {notificationIntentIds} from "@/lib/shop";
 import {confirmOrderPayment, reconcilePendingOrders} from "@/lib/shopServer";
 import {confirmDonationPayment, reconcilePendingDonations} from "@/lib/billingServer";
+import {readTextWithin} from "@/lib/security/bodyLimit";
 
 /**
  * HelloAsso's notifications (Mon compte > Intégrations et API > Notifications). They are not
@@ -16,9 +17,8 @@ const SWEEP_EVERY_MS = 15_000;
 export async function POST(req: Request) {
     let body: unknown = null;
     try {
-        const raw = await req.text();
-        if (raw.length > 200_000) return NextResponse.json({ok: true});
-        body = JSON.parse(raw);
+        // Counted as it arrives: anyone can post here (lib/security/bodyLimit.ts)
+        body = JSON.parse(await readTextWithin(req, 200_000));
     } catch {
         return NextResponse.json({ok: true});
     }

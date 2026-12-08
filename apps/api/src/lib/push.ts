@@ -1,8 +1,8 @@
 import {prisma} from '../prisma.js';
 import {DEFAULT_PREFERENCES, type NotificationPreferences} from '../routes/v1/notifications.js';
-import {getUserPermissions, hasPermission} from './permissions.js';
+import {getActor, getUserPermissions, hasPermission} from './permissions.js';
 import {canHandleTickets} from './presence.js';
-import {gapsOf, gapStage, planningGapNotice, reinforcementNotice, reinforcementWanted, transmissionNotice, transmissionStage} from './pushReminders.js';
+import {gapsOf, gapStage, planningGapNotice, type ReinforcementKind, reinforcementNotice, reinforcementWanted, transmissionNotice, transmissionStage} from './pushReminders.js';
 import {activeManagerIds} from './activeManagers.js';
 import {unreadEcoutes} from './unread.js';
 import {type NoticeKind, parseDaysOff, silences} from './quietTime.js';
@@ -38,7 +38,8 @@ export type NoticeData =
     | {kind: 'planning'; eventId: string}
     /** Permanences deleted, or several changed at once: the app opens the planning (#328, #329) */
     | {kind: 'planningChanged'}
-    | {kind: 'reinforcement'; eventId: string}
+    /** `voice`: a voice reinforcement */
+    | {kind: 'reinforcement'; eventId: string; voice?: boolean}
     | {kind: 'direct'; channelId: string};
 
 export interface PushNotice {
@@ -216,8 +217,19 @@ async function leftAlone(userIds: string[], kind: NoticeKind, now = Date.now()):
     return new Set([...reasons].filter(([, reason]) => silences(reason, kind)).map(([id]) => id));
 }
 
+/** How long a phone registered without its sign-in still receives notices */
+const UNLINKED_DEVICE_MS = 30 * 24 * 60 * 60 * 1000;
+
 async function tokensOf(userIds: string[]): Promise<Map<string, string[]>> {
-    const devices = await prisma.pushDevice.findMany({where: {userId: {in: userIds}}, select: {userId: true, token: true}});
+    // A phone follows the sign-in that registered it (deleted with it). One registered before that
+    // link existed counts for a month at most: the app registers again, with its sign-in, at launch
+    const devices = await prisma.pushDevice.findMany({
+        where: {
+            userId: {in: userIds},
+            OR: [{sessionId: {not: null}}, {updatedAt: {gt: new Date(Date.now() - UNLINKED_DEVICE_MS)}}],
+        },
+        select: {userId: true, token: true},
+    });
     const byUser = new Map<string, string[]>();
     for (const d of devices) byUser.set(d.userId, [...(byUser.get(d.userId) ?? []), d.token]);
     return byUser;
@@ -255,7 +267,9 @@ async function pushTo(userIds: string[], notice: PushNotice, pref: keyof Notific
     const ids = [...new Set(userIds)];
     if (!ids.length) return;
     const tokens = await tokensOf(ids);
-    const withPhone = ids.filter(id => tokens.has(id));
+    // Never to an account that may no longer act (banned, closed, documents blocked)
+    const withPhone: string[] = [];
+    for (const id of ids) if (tokens.has(id) && await getActor(id)) withPhone.push(id);
     if (!withPhone.length) return;
     const prefs = await preferencesOf(withPhone);
     const now = Date.now();
@@ -312,7 +326,11 @@ export function pushTicketAssigned(ticketId: number, channelId: string, assignee
  * only), so one of them takes the role; the écoute itself stays closed to them until then.
  */
 async function managersOnDuty(): Promise<string[]> {
-    const active = await activeManagerIds();
+    // An active manager still able to assign écoutes (a role changed since keeps the row)
+    const active: string[] = [];
+    for (const id of await activeManagerIds()) {
+        if (hasPermission(await getUserPermissions(id), 'tickets.attribute')) active.push(id);
+    }
     if (active.length) return active;
     const now = new Date();
     const registrations = await prisma.eventRegistration.findMany({
@@ -515,31 +533,45 @@ export const REINFORCEMENT_COOLDOWN_MS = 10 * 60 * 1000;
 
 export type ReinforcementResult = {sent: number} | {retryAt: Date};
 
+/** Who a reinforcement of this kind may reach: those who may take écoutes; voice ones only for those who may take voice écoutes. */
+export function mayAnswerReinforcement(permissions: string[], kind: ReinforcementKind): boolean {
+    if (!canHandleTickets(permissions)) return false;
+    return kind !== 'voice' || hasPermission(permissions, 'tickets.launch_voice');
+}
+
 /**
  * A manager calls for reinforcement: every volunteer who may take écoutes, with a phone, not
- * already present, and who has not turned the calls off or paused them. Once every ten minutes
- * per permanence at most. Sent even when their desktop app is open: it is an urgent call.
+ * already present, and who has not turned the calls off or paused them. A voice reinforcement only
+ * reaches those who may take voice écoutes and said they are available for one. Once every ten
+ * minutes per permanence and kind at most. Sent even when their desktop app is open: it is an urgent call.
  */
-export async function callReinforcement(event: {id: string; title: string}, now = Date.now()): Promise<ReinforcementResult> {
+export async function callReinforcement(event: {id: string; title: string}, now = Date.now(), kind: ReinforcementKind = 'classic'): Promise<ReinforcementResult> {
     const prefix = `reinforcement:${event.id}:`;
-    const last = await prisma.pushSentOnce.findFirst({where: {key: {startsWith: prefix}}, orderBy: {sentAt: 'desc'}});
+    // Keys "reinforcement:<event>:<time>" and "reinforcement:<event>:voice:<time>" (the event stays second, for the statistics)
+    const voicePrefix = `${prefix}voice:`;
+    const last = await prisma.pushSentOnce.findFirst({
+        where: kind === 'voice'
+            ? {key: {startsWith: voicePrefix}}
+            : {AND: [{key: {startsWith: prefix}}, {NOT: {key: {startsWith: voicePrefix}}}]},
+        orderBy: {sentAt: 'desc'},
+    });
     if (last && now - last.sentAt.getTime() < REINFORCEMENT_COOLDOWN_MS) return {retryAt: new Date(last.sentAt.getTime() + REINFORCEMENT_COOLDOWN_MS)};
-    if (!await once(`${prefix}${now}`)) return {retryAt: new Date(now + REINFORCEMENT_COOLDOWN_MS)};
+    if (!await once(`${kind === 'voice' ? voicePrefix : prefix}${now}`)) return {retryAt: new Date(now + REINFORCEMENT_COOLDOWN_MS)};
 
     const present = new Set((await prisma.permanencePresence.findMany({where: {eventId: event.id, leftAt: null}, select: {userId: true}})).map(p => p.userId));
     const users = (await prisma.user.findMany({where: {pushDevices: {some: {}}}, select: {id: true}})).map(u => u.id).filter(id => !present.has(id));
     const able: string[] = [];
     for (const id of users) {
-        if (canHandleTickets(await getUserPermissions(id))) able.push(id);
+        if (mayAnswerReinforcement(await getUserPermissions(id), kind)) able.push(id);
     }
     const prefs = await preferencesOf(able);
     // Not those resting: the night, a day off, Ne pas déranger
     const resting = await leftAlone(able, 'planning', now);
-    const recipients = able.filter(id => reinforcementWanted(prefs.get(id)!, now) && !resting.has(id));
+    const recipients = able.filter(id => reinforcementWanted(prefs.get(id)!, now, kind) && !resting.has(id));
     if (!recipients.length) return {sent: 0};
     const waiting = await prisma.ticket.count({where: {statusName: 'waiting'}});
     const tokens = await tokensOf(recipients);
-    const notice = reinforcementNotice(event, waiting);
+    const notice = reinforcementNotice(event, waiting, kind);
     await send(recipients.flatMap(id => expoMessages(tokens.get(id) ?? [], notice)));
     return {sent: recipients.length};
 }

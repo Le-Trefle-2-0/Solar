@@ -22,6 +22,8 @@ interface Preferences {
   planningGaps?: boolean;
   reinforcementCalls?: boolean;
   reinforcementPausedUntil?: string | null;
+  /** Available for voice reinforcements too (absent from an older server) */
+  reinforcementVoice?: boolean;
 }
 
 const LEADS = [0, 5, 10, 15, 30, 60];
@@ -136,7 +138,8 @@ export function NotificationSettings() {
 
           {prefs.reinforcementCalls !== undefined && canTakeEcoutes && (
             <ReinforcementSettings
-              prefs={{ reinforcementCalls: prefs.reinforcementCalls, reinforcementPausedUntil: prefs.reinforcementPausedUntil ?? null }}
+              prefs={{ reinforcementCalls: prefs.reinforcementCalls, reinforcementPausedUntil: prefs.reinforcementPausedUntil ?? null, reinforcementVoice: prefs.reinforcementVoice }}
+              canVoice={can('tickets.launch_voice') && prefs.reinforcementVoice !== undefined}
               change={change}
             />
           )}

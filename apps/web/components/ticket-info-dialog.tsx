@@ -236,6 +236,22 @@ export function TicketInfoDialog({channelId}: { channelId: string }) {
     );
 }
 
+/** The same dialog, opened from elsewhere (« Écoutes en parallèle »'s menu): loaded when opened */
+export function TicketInfoDialogOpen({channelId, open, onOpenChange, title}: { channelId: string; open: boolean; onOpenChange: (open: boolean) => void; title?: string }) {
+    const {info, failed} = useTicketInfo(channelId, open);
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
+                <DialogHeader>
+                    <DialogTitle>{title ?? "Informations de l'écoute"}</DialogTitle>
+                    <DialogDescription>Ce que l&apos;équipe sait de la personne, sans l&apos;identifier.</DialogDescription>
+                </DialogHeader>
+                <TicketInfoContent channelId={channelId} info={info} failed={failed}/>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 /** The active managers' side bar of an écoute (#331): the same information, always in view. */
 export function TicketInfoPanel({channelId, info, failed, header}: {
     channelId: string;

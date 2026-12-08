@@ -4,7 +4,9 @@ import {
     avatarOf,
     displayNameOf,
     downloadAvatar,
+    fetchDiscordFullProfile,
     fetchDiscordProfile,
+    fetchGuildMember,
     planPersonSync,
     type DiscordDeps,
     type SyncablePerson,
@@ -58,6 +60,33 @@ test('profile: member of the server, else the account, else not found', async ()
     await assert.rejects(fetchDiscordProfile(ID, unknown), {code: 'not_found'});
     await assert.rejects(fetchDiscordProfile(ID, {...deps({}), token: undefined}), {code: 'no_token'});
     await assert.rejects(fetchDiscordProfile('not-an-id', deps({})), {code: 'not_found'});
+});
+
+test('server profile: read with the bot, none without a server, off the server or without access to it', async () => {
+    const member = {nick: 'Cam', avatar: 'srv', banner: 'sbn', user};
+    assert.deepEqual(await fetchGuildMember(ID, deps({[`/guilds/${GUILD}/members/${ID}`]: {status: 200, body: member}})), member);
+    assert.equal(await fetchGuildMember(ID, deps({[`/guilds/${GUILD}/members/${ID}`]: {status: 404}})), null);
+    assert.equal(await fetchGuildMember(ID, deps({[`/guilds/${GUILD}/members/${ID}`]: {status: 403}})), null);
+    const noServer = {...deps({}), guildId: null};
+    assert.equal(await fetchGuildMember(ID, noServer), null);
+    assert.equal(noServer.calls.length, 0);
+    // Discord failing is not « not on the server »: the sync keeps the profile
+    await assert.rejects(fetchGuildMember(ID, deps({[`/guilds/${GUILD}/members/${ID}`]: {status: 500}})), {code: 'unavailable'});
+});
+
+test('full profile: server nickname, avatar and banner first; a member already read is not asked again', async () => {
+    const both = deps({
+        [`/guilds/${GUILD}/members/${ID}`]: {status: 200, body: {nick: null, avatar: 'srv', banner: null, user}},
+        [`/users/${ID}`]: {status: 200, body: {...user, banner: 'own'}},
+    });
+    const profile = await fetchDiscordFullProfile(ID, both);
+    assert.equal(profile.displayName, 'Camille');
+    assert.equal(profile.avatarHash, 'guild:srv');
+    assert.equal(profile.banner?.hash, 'user:own');
+
+    const given = deps({[`/users/${ID}`]: {status: 200, body: user}});
+    assert.equal((await fetchDiscordFullProfile(ID, given, {nick: 'Cam'})).displayName, 'Cam');
+    assert.deepEqual(given.calls, [`/users/${ID}`]);
 });
 
 test('profile: waits once when Discord rate limits', async () => {

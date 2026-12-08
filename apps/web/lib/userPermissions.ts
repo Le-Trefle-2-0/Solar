@@ -98,3 +98,27 @@ export async function getRank(userId: string, role: string | null | undefined): 
     const rows = await prisma.role.findMany({where: {name: {in: names}}, select: {weight: true}});
     return Math.max(-Infinity, ...rows.map(r => r.weight));
 }
+
+/**
+ * The members who may act on accounts right now (management.manage_accounts, with its 2FA gate),
+ * the owner included: those whose screens follow the review of documents, and no one else.
+ */
+export async function accountManagerIds(): Promise<string[]> {
+    const roles = await prisma.role.findMany({select: {name: true, permissions: true}});
+    const managing = new Set(roles.filter(r => {
+        try {
+            const parsed = JSON.parse(r.permissions || "[]");
+            return Array.isArray(parsed) && (parsed.includes("management.manage_accounts") || parsed.includes("admin.sudo"));
+        } catch {
+            return false;
+        }
+    }).map(r => r.name));
+    const ownerId = await getOwnerId();
+    const users = await prisma.user.findMany({where: {banned: {not: true}}, select: {id: true, role: true}});
+    const candidates = users.filter(u => u.id === ownerId || splitRoles(u.role).some(name => managing.has(name)));
+    const ids: string[] = [];
+    for (const u of candidates) {
+        if (can(await getEffectivePermissions(u.id), "management.manage_accounts")) ids.push(u.id);
+    }
+    return ids;
+}

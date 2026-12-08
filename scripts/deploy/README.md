@@ -65,7 +65,7 @@ Secrets du dépôt GitHub (*Settings* → *Secrets and variables* → *Actions*)
      | sudo bash -s -- --domain exemple.org --email admin@exemple.org
    ```
 
-4. Les secrets GitHub ci-dessus, puis le premier compte (le propriétaire) sur `https://exemple.org/auth/sign-up`.
+4. Les secrets GitHub ci-dessus, puis le premier compte (le propriétaire), sur le serveur : `sudo -u solar bash -c 'cd ~solar/solar/current && npm run setup:admin'` (l'inscription par le site reste fermée).
 
 `install.sh --help` liste les options. Le relancer ne casse rien : ce qui existe est gardé, le `.env` n'est jamais
 réécrit.

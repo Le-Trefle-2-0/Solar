@@ -19,7 +19,7 @@ export const PUBLIC_ACTION_RULES = {
     // Each one asks HelloAsso for a checkout (#280)
     donation: {max: 10, windowMs: HOUR},
     // Each one holds stock for 30 minutes and asks HelloAsso for a checkout
-    shopOrder: {max: 10, windowMs: HOUR},
+    shopOrder: {max: 5, windowMs: HOUR},
     // Trying codes one after another
     promoCheck: {max: 20, windowMs: HOUR},
 } satisfies Record<string, Rule>;

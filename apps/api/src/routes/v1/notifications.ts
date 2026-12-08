@@ -1,7 +1,7 @@
 import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
 import {prisma} from '../../prisma.js';
-import {authenticate} from '../../auth.js';
+import {authenticate, sessionIdOf} from '../../auth.js';
 import {formatDaysOff, parseDaysOff, QUIET_STEP_MINUTES, scheduledQuietUntil, quietPreferencesOf} from '../../lib/quietTime.js';
 import {quietReasons} from '../../lib/quietUsers.js';
 
@@ -22,6 +22,8 @@ export interface NotificationPreferences {
     reinforcementCalls: boolean;
     /** Reinforcement calls paused until then (time off); null when not paused */
     reinforcementPausedUntil: Date | null;
+    /** Available for voice reinforcements too (those who may take voice écoutes) */
+    reinforcementVoice: boolean;
     /** A direct message from another member */
     directMessage: boolean;
     /** Mentions and direct messages only during my permanences (digital well-being) */
@@ -46,6 +48,7 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
     planningGaps: true,
     reinforcementCalls: true,
     reinforcementPausedUntil: null,
+    reinforcementVoice: false,
     directMessage: true,
     onDutyOnly: true,
     quietHours: true,
@@ -69,7 +72,8 @@ export interface NotificationsRouteDeps {
     /** Permanences the user is confirmed for, not over at `from` and starting before `to` */
     upcomingPermanences: (userId: string, from: Date, to: Date) => Promise<UpcomingPermanence[]>;
     /** A phone of this volunteer; a token already known moves to them (another account signed in) */
-    saveDevice?: (userId: string, token: string, platform: string) => Promise<void>;
+    /** `sessionId`: the sign-in that registers it, the phone's registration ending with it */
+    saveDevice?: (userId: string, token: string, platform: string, sessionId: string | null) => Promise<void>;
     /** Only this volunteer's own phone */
     removeDevice?: (userId: string, token: string) => Promise<void>;
     /** The desktop app says it is open (the phone then stays quiet about what it shows) */
@@ -95,6 +99,7 @@ const preferenceFields = {
     planningGaps: true,
     reinforcementCalls: true,
     reinforcementPausedUntil: true,
+    reinforcementVoice: true,
     directMessage: true,
     onDutyOnly: true,
     quietHours: true,
@@ -139,8 +144,8 @@ const defaultDeps: NotificationsRouteDeps = {
         select: {id: true, title: true, start: true, end: true},
         orderBy: {start: 'asc'},
     }),
-    saveDevice: async (userId, token, platform) => {
-        await prisma.pushDevice.upsert({where: {token}, create: {userId, token, platform}, update: {userId, platform}});
+    saveDevice: async (userId, token, platform, sessionId) => {
+        await prisma.pushDevice.upsert({where: {token}, create: {userId, token, platform, sessionId}, update: {userId, platform, sessionId}});
     },
     removeDevice: async (userId, token) => {
         await prisma.pushDevice.deleteMany({where: {userId, token}});
@@ -178,6 +183,7 @@ const preferencesSchema = z.object({
     transmissionReminder: z.boolean(),
     planningGaps: z.boolean(),
     reinforcementCalls: z.boolean(),
+    reinforcementVoice: z.boolean(),
     directMessage: z.boolean(),
     onDutyOnly: z.boolean(),
     quietHours: z.boolean(),
@@ -234,7 +240,7 @@ export async function registerNotificationsRoutes(app: FastifyInstance, deps: No
         if (!userId) return reply.status(401).send('unauthorized');
         const parsed = deviceSchema.safeParse(req.body ?? {});
         if (!parsed.success) return reply.status(400).send({success: false, error: 'invalid_device'});
-        await (deps.saveDevice ?? defaultDeps.saveDevice!)(userId, parsed.data.token, parsed.data.platform);
+        await (deps.saveDevice ?? defaultDeps.saveDevice!)(userId, parsed.data.token, parsed.data.platform, await sessionIdOf(req));
         return reply.send({success: true});
     });
 

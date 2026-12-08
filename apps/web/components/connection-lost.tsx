@@ -20,8 +20,7 @@ const TIPS = [
 ];
 /** Only true in the desktop app (same tips as its loading screen) */
 const DESKTOP_TIPS = [
-    "Fermer la fenêtre ne quitte pas Solar : il reste en arrière-plan pour vous prévenir.",
-    "Solar peut se lancer au démarrage de l'ordinateur : activez-le dans Paramètres, onglet Notifications.",
+    "Pour que Solar continue de vous prévenir fenêtre fermée : « Réduire en arrière-plan », dans Paramètres, onglet Notifications.",
     "Une page ne répond plus ? « Recharger », dans le menu de l'icône Solar, la rouvre.",
     "Un lien solar:// ouvre directement la bonne page dans l'application.",
 ];

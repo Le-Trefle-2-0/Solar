@@ -1,7 +1,7 @@
 import {createHash, createHmac, randomBytes, timingSafeEqual} from 'crypto';
 
-/** Leading zero bits the solution hash must have: about 32 000 attempts on average. */
-export const POW_DIFFICULTY = 15;
+/** Leading zero bits the solution hash must have: about 130 000 attempts on average (a second or two in a browser). */
+export const POW_DIFFICULTY = 17;
 const TTL_MS = 5 * 60 * 1000;
 
 /** Solved challenges, kept until they expire so each one works once (per API instance). */

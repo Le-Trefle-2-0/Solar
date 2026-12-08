@@ -72,7 +72,7 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
   // In a tab, this includes the tab bar: each tab measures its own safe area
   const insets = useSafeAreaInsets();
   const keyboardShown = useKeyboardShown();
-  const { me } = useSession();
+  const { me, can } = useSession();
   const { socket } = useSocket();
   const { permanence: sharedPermanence, setShown } = useSharedChannels();
   // A shared channel (Discussions, Permanence) on screen: it never shows as unread meanwhile
@@ -323,6 +323,23 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
     }
   }, [me?.id]);
 
+  /** Deleting a message: its author, or a holder of messages.delete (the API checks again). */
+  const deleteMessage = useCallback((m: Message) => {
+    setActionsFor(null);
+    Alert.alert('Supprimer ce message ?', 'Il sera supprimé pour tout le monde. Cette action est irréversible.', [
+      { text: 'Annuler', style: 'cancel' },
+      {
+        text: 'Supprimer',
+        style: 'destructive',
+        onPress: () => {
+          api(`/v1/message/${m.id}`, { method: 'DELETE' })
+            .then(() => setMessages(prev => prev.filter(x => x.id !== m.id)))
+            .catch(() => Alert.alert('Message non supprimé', 'Vérifiez votre connexion et réessayez.'));
+        },
+      },
+    ]);
+  }, []);
+
   // Newest first for the inverted list (the latest message sits just above the composer)
   const data = useMemo(() => [...messages].reverse(), [messages]);
   const byId = useMemo(() => new Map(messages.map(m => [m.id, m])), [messages]);
@@ -385,6 +402,9 @@ export function Conversation({ channelId, writable, footer, banner, emptyText = 
         mine={actionsFor?.reactions?.filter(r => r.userID === me?.id).map(r => r.emoji) ?? []}
         onReact={emoji => actionsFor && void toggleReaction(actionsFor, emoji)}
         onReply={() => actionsFor && reply(actionsFor)}
+        onDelete={actionsFor && (actionsFor.author?.id === me?.id || can('messages.delete'))
+          ? () => deleteMessage(actionsFor)
+          : undefined}
         onMore={() => {
           const m = actionsFor;
           setActionsFor(null);

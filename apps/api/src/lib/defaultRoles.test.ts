@@ -58,6 +58,11 @@ test('listening manager: runs the planning, assigns and can step into any ticket
         assert.ok(ref.includes(p as any), p);
     }
     assert.equal(ref.includes('roles.manage' as any), false);
+    // In the administration: the écoutes history and the statistics, nothing else
+    for (const p of ['management.ticket_history', 'management.view_stats']) assert.ok(ref.includes(p as any), p);
+    for (const p of ['management.manage_accounts', 'settings.manage', 'system.debug', 'shop.manage', 'finance.manage']) {
+        assert.equal(ref.includes(p as any), false, p);
+    }
 });
 
 test('listening volunteer: assigned tickets and own planning sign-up only', () => {

@@ -15,6 +15,23 @@ import {parseQuickReplies, QUICK_REPLIES_KEY} from '../../lib/quickReplies.js';
 import {forgetWidgetSwitch, WIDGET_ENABLED_KEY} from '../../lib/widgetSwitch.js';
 import {isValidReceptionNotice, RECEPTION_NOTICE_KEY} from '../../lib/receptionNotice.js';
 import {isValidReceptionCutoff, RECEPTION_CUTOFF_KEY} from '../../lib/permanenceStatus.js';
+import {WEEKLY_CAP_KEY} from '../../lib/planningRules.js';
+
+/**
+ * The settings that POST /v1/admin/settings writes and GET /v1/admin/settings reads, for
+ * settings.manage: exactly those of the configuration screens that use them (components/admin/
+ * settings and quick-replies-settings). Every other row has its own route and permission.
+ */
+const GENERIC_SETTING_KEYS: ReadonlySet<string> = new Set([
+    'monitoring_categories',
+    'planning_default_slots',
+    WEEKLY_CAP_KEY,
+    RECEPTION_CUTOFF_KEY,
+    RECEPTION_NOTICE_KEY,
+    WIDGET_ENABLED_KEY,
+    QUICK_REPLIES_KEY,
+]);
+const MAX_SETTING_LENGTH = 64 * 1024;
 
 /** Authenticated user holding `permission` (admin.sudo and the owner hold every permission). */
 async function requirePermission(req: any, reply: any, permission: string) {
@@ -64,9 +81,10 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         if (!admin) return;
 
         try {
-            // @ts-ignore
-            const settings = await prisma.settings.findMany();
-            return reply.send({settings});
+            // Only the settings this route manages: the others (ownership, the bot's secrets, the
+            // bridge's webhook, the shop's and receipts' configuration) have their own permission
+            const settings = await prisma.settings.findMany({where: {key: {in: [...GENERIC_SETTING_KEYS]}}});
+            return reply.send({settings: settings.filter(s => GENERIC_SETTING_KEYS.has(s.key))});
         } catch (e) {
             console.error("[Settings] Failed to fetch settings in API:", e);
             return reply.send({settings: []});
@@ -77,12 +95,16 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         const admin = await requirePermission(req, reply, 'settings.manage');
         if (!admin) return;
 
-        const {key, value} = req.body as { key: string, value: string };
+        const {key, value} = (req.body ?? {}) as { key?: unknown, value?: unknown };
         if (typeof key !== 'string' || !key || typeof value !== 'string') return reply.status(400).send('invalid setting');
-        // Ownership is not a setting anyone with settings.manage may change
+        if (value.length > MAX_SETTING_LENGTH) return reply.status(400).send('setting too long');
+        // An exact match against a closed list: the settings table compares keys without regard to
+        // case or trailing spaces, so a list of refused keys (OWNER_USER_ID, `owner_user_id `…)
+        // could be got around. Ownership, the bot, the bridge, the shop and the receipts each have
+        // their own route and permission.
         if (key === OWNER_SETTING_KEY) return reply.status(403).send('forbidden: reserved setting');
-        // Checked and applied by its own route (PUT /v1/bot/discord-settings)
         if (key === DISCORD_BOT_SETTING_KEY) return reply.status(400).send('use /v1/bot/discord-settings');
+        if (!GENERIC_SETTING_KEYS.has(key)) return reply.status(403).send('forbidden: not a setting of this route');
         if (key === RECEPTION_NOTICE_KEY && !isValidReceptionNotice(value)) return reply.status(400).send('notice too long');
         if (key === RECEPTION_CUTOFF_KEY && !isValidReceptionCutoff(value)) return reply.status(400).send('minutes from 0 to 120');
 

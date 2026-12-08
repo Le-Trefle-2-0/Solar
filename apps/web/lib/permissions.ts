@@ -6,7 +6,7 @@ export const statement = {
     tickets: ['open', 'close', 'read_all', 'attribute', 'launch_voice', 'send_message_all', 'send_message', 'transmission', 'reveal_identity', 'spectate', 'voice_support'],
     management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats', 'view_team_load'],
     permanence: ['open', 'close', 'register', 'unregister', 'unregister_other_all', 'unregister_other_user', 'register_other_all', 'register_other_user'],
-    messages: ['manage'],
+    messages: ['manage', 'delete'],
     newsletters: ['manage'],
     users: ['read_all'],
     roles: ['manage'],
@@ -190,6 +190,12 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
         description: 'Configuration des messages automatiques et d\'accueil',
         category: 'Communication'
     },
+    'messages.delete': {
+        id: 'messages.delete',
+        label: 'Supprimer les messages',
+        description: "Supprimer n'importe quel message d'un salon que l'on peut lire, comme un modérateur. N'ouvre aucune écoute ni conversation privée : seulement celles que l'on voit déjà. Ne permet pas de modifier un message.",
+        category: 'Communication'
+    },
     'messages.purge_channel': {
         id: 'messages.purge_channel',
         label: 'Vider un salon de discussion',
@@ -306,7 +312,7 @@ export const admin = ac.newRole({
     tickets: ['open', 'close', 'read_all', 'attribute', 'launch_voice', 'send_message_all', 'send_message', 'transmission', 'reveal_identity', 'spectate', 'voice_support'],
     management: ['manage_accounts', 'ticket_history', 'view_transmission', 'view_stats', 'view_team_load'],
     permanence: ['open', 'close', 'register', 'unregister', 'unregister_other_all', 'unregister_other_user', 'register_other_all', 'register_other_user'],
-    messages: ['manage'],
+    messages: ['manage', 'delete'],
     users: ['read_all'],
     roles: ['manage'],
     settings: ['manage'],

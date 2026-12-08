@@ -13,6 +13,7 @@ import {archiveNote, canArchiveWithoutTransmission, closeTicket, broadcastStatus
 import {assignRefusal, canHandleTickets} from '../../lib/presence.js';
 import {assignmentContext} from './presence.js';
 import {pushTicketAssigned} from '../../lib/push.js';
+import {endVoiceCall} from '../../lib/voiceControl.js';
 import {unreadEcoutes} from '../../lib/unread.js';
 
 export interface TicketsRouteDeps {
@@ -188,6 +189,11 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
                 },
             });
             await broadcastStatusUpdate(ticket.channelId as string, status.id, status.name);
+            // A call in progress was the previous volunteer's: it ends (they would stay in it, and
+            // the new one could not join); the new volunteer starts it again
+            if (ticket.channelId && ticket.voice && ticket.assignedUserId && ticket.assignedUserId !== user.id) {
+                await endVoiceCall(ticket.channelId);
+            }
             if (ticket.channelId) pushTicketAssigned(ticket.id, ticket.channelId, user.id, userId);
             return reply.send({success: true, update: publicTicket(update)});
         } catch (err) {
@@ -198,14 +204,13 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
 
     // POST /v1/tickets/close
     app.post('/v1/tickets/close', async (req, reply) => {
+        // By the écoute's channel only: a lookup by Discord user id told any volunteer whether a given
+        // Discord account was in an écoute (only the bot closes by user, through its own routes)
         const bodySchema = z.object({
-            channelID: z.string().optional(),
-            discordUserID: z.string().optional(),
+            channelID: z.string().min(1),
             /** Managers, on an écoute nobody was assigned to: archived at once, no transmission. */
             withoutTransmission: z.boolean().optional(),
             reason: z.string().trim().max(500).optional(),
-        }).refine(data => data.channelID || data.discordUserID, {
-            message: "Either channelID or discordUserID must be provided"
         });
 
         try {
@@ -219,24 +224,15 @@ export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsR
             const perms = await deps.getPermissions(userId);
             if (!hasPermission(perms, 'tickets.close')) return reply.status(403).send('forbidden');
 
-            const {channelID, discordUserID, withoutTransmission, reason} = bodySchema.parse((req.body ?? {}) as any);
+            const {channelID, withoutTransmission, reason} = bodySchema.parse((req.body ?? {}) as any);
 
             const ticket = await prisma.ticket.findFirst({
-                where: {
-                    OR: [
-                        {channelId: channelID || undefined},
-                        {discordUserID: discordUserID || undefined}
-                    ],
-                    statusName: {notIn: ['closed', 'commented']}
-                }
+                where: {channelId: channelID, statusName: {notIn: ['closed', 'commented']}}
             });
 
-            if (!ticket) {
-                console.warn(`[api] No active ticket found for identifier(s) provided`);
+            // The same answer whether no open écoute has this channel or it is not the caller's
+            if (!ticket || !(await mayAct(perms, ticket.assignedUserId, userId))) {
                 return reply.status(404).send({success: false, error: 'Ticket not found or already closed'});
-            }
-            if (!(await mayAct(perms, ticket.assignedUserId, userId))) {
-                return reply.status(403).send('forbidden');
             }
 
             if (withoutTransmission && !canArchiveWithoutTransmission(perms, ticket.assignedUserId)) {

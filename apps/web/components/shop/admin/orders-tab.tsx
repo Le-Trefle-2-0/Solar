@@ -54,7 +54,7 @@ export function OrdersTab({orders, setOrders}: {orders: AdminOrder[]; setOrders:
             {filter === "pending" && (
                 <p className="text-sm text-muted-foreground">
                     Commandes envoyées vers HelloAsso sans paiement confirmé (abandonnées le plus souvent). Elles ne
-                    réservent plus leurs articles après 30 minutes et disparaissent d&apos;ici après une semaine.
+                    réservent plus leurs articles après 20 minutes et disparaissent d&apos;ici après une semaine.
                 </p>
             )}
             {shown.length === 0 ? (

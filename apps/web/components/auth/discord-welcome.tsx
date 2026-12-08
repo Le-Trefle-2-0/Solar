@@ -42,7 +42,12 @@ export function DiscordWelcome({token}: {token: string}) {
             if (signedIn.error) throw new Error(signedIn.error.message || "Connexion impossible");
             await beginDiscordWelcomeAction();
             // ...then Discord is linked; the password is removed when coming back
-            const linked = await authClient.linkSocial({provider: "discord", callbackURL: "/auth/discord-welcome"});
+            const linked = await authClient.linkSocial({
+                provider: "discord",
+                callbackURL: "/auth/discord-welcome",
+                // Cancelled or refused: the same page says so, instead of Better Auth's error page
+                errorCallbackURL: "/auth/discord-welcome",
+            });
             if (linked.error) throw new Error(linked.error.message || "Discord n'a pas pu être associé");
         } catch (e) {
             toast.error((e as Error).message);

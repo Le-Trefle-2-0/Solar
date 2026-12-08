@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {prisma} from '../prisma.js';
 import {VOLUNTEERS_CHANNEL_ID} from './channelAccess.js';
+import {getDiscordCredentials} from './discordBotCredentials.js';
 
 /**
  * The volunteers' chat ("Bénévoles") bridged with a channel of the association's Discord, so a
@@ -85,7 +86,7 @@ export async function relayToDiscord(
 
     const author = await prisma.user.findUnique({
         where: {id: message.userId},
-        select: {name: true, displayUsername: true, discordSync: true, discordAvatarHash: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
+        select: {name: true, displayUsername: true, discordSync: true, discordSyncImage: true, discordAvatarHash: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
     });
     if (!author) return null;
     const authorDiscordId = author.accounts[0]?.accountId;
@@ -97,13 +98,17 @@ export async function relayToDiscord(
         select: {id: true, name: true, displayUsername: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
     }) : [];
     const discordIdOf = new Map(mentioned.flatMap(u => (u.accounts[0] ? [[u.id, u.accounts[0].accountId] as [string, string]] : [])));
-    const nameOf = new Map(mentioned.map(u => [u.id, u.displayUsername || u.name]));
+    // The pseudo only: the full name stays inside Solar, never on the bridged Discord channel
+    const nameOf = new Map(mentioned.map(u => [u.id, u.displayUsername || 'membre']));
 
-    // The Discord avatar, when the profile follows Discord (Solar's photos are not public URLs)
+    // The Discord avatar, when the photo follows Discord (Solar's photos are not public URLs): the
+    // server's one when it came from the association's server
     const [kind, hash] = (author.discordAvatarHash ?? '').split(':');
-    const avatarUrl = author.discordSync && authorDiscordId && kind === 'user' && hash
-        ? `https://cdn.discordapp.com/avatars/${authorDiscordId}/${hash}.webp?size=128`
-        : undefined;
+    const follows = author.discordSync && author.discordSyncImage && authorDiscordId && hash;
+    const guildId = follows && kind === 'guild' ? (await getDiscordCredentials().catch(() => null))?.guildId : null;
+    const avatarUrl = follows && kind === 'user' ? `https://cdn.discordapp.com/avatars/${authorDiscordId}/${hash}.webp?size=128`
+        : follows && guildId ? `https://cdn.discordapp.com/guilds/${guildId}/users/${authorDiscordId}/avatars/${hash}.webp?size=128`
+            : undefined;
 
     const res = await fetchImpl(`${bridge.webhookUrl}?wait=true`, {
         method: 'POST',

@@ -4,6 +4,7 @@ import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
 import {getChannelAccess} from '../../lib/channelAccess.js';
 import {postMessage} from '../../lib/postMessage.js';
+import {getActor} from '../../lib/permissions.js';
 
 /**
  * Scheduled send (« Programmer l'envoi »): a message written now, sent later (written at 23 h,
@@ -87,6 +88,11 @@ export async function registerScheduledMessagesRoutes(app: FastifyInstance, deps
             return reply.status(429).send({success: false, error: 'too_many', message: `${MAX_PENDING} messages programmés au plus : envoyez ou annulez-en d'abord.`});
         }
         const row = await deps.create({userId, channelId, content, replyID: replyID ?? null, sendAt});
+        // Counted again once written: requests sent together all passed the count above
+        if (await deps.countPending(userId) > MAX_PENDING) {
+            await deps.removeMine(userId, row.id);
+            return reply.status(429).send({success: false, error: 'too_many', message: `${MAX_PENDING} messages programmés au plus : envoyez ou annulez-en d'abord.`});
+        }
         return reply.status(201).send({success: true, scheduled: view(row)});
     });
 
@@ -122,7 +128,8 @@ export async function sendDueScheduledMessages(now = new Date()): Promise<number
         const taken = await prisma.scheduledMessage.deleteMany({where: {id: row.id}});
         if (!taken.count) continue;
         try {
-            if (!(await getChannelAccess(row.userId, row.channelId)).write) {
+            // A banned, closed or documents-blocked account has no actor: its messages go with it
+            if (!await getActor(row.userId) || !(await getChannelAccess(row.userId, row.channelId)).write) {
                 console.warn(`[scheduled] ${row.id} dropped: its author may no longer write there`);
                 continue;
             }

@@ -1,5 +1,5 @@
 import {prisma} from '../prisma.js';
-import {avatarOf, bannerOf, displayNameOf, DiscordProfileError, type DiscordUser} from './discordProfiles.js';
+import {DiscordProfileError, fullProfileOf, type DiscordMember, type DiscordUser} from './discordProfiles.js';
 
 /**
  * A member's own Discord profile, read with the access their Discord sign-in gave Solar (the
@@ -77,8 +77,15 @@ async function me(token: string, deps: OAuthDeps): Promise<DiscordUser | 'unauth
 /** Whether a linked account can be read with its own access (a token, or a way to renew it). */
 export const canReadWithSignIn = (account: DiscordAccount | null) => !!account && !!(account.accessToken || account.refreshToken);
 
-/** The member's display name, photo and banner, as their Discord account shows them. */
-export async function fetchProfileWithSignIn(account: DiscordAccount, deps: OAuthDeps = defaultOAuthDeps) {
+/**
+ * The member's display name, photo and banner, as their Discord account shows them; their profile
+ * on the association's server first (`server`, read with the bot) when they have one there.
+ */
+export async function fetchProfileWithSignIn(
+    account: DiscordAccount,
+    deps: OAuthDeps = defaultOAuthDeps,
+    server: {guildId: string | null; member: DiscordMember | null} = {guildId: null, member: null},
+) {
     let token = account.accessToken;
     // About to expire, or already: renewed first
     if (!token || (account.accessTokenExpiresAt && account.accessTokenExpiresAt.getTime() < deps.now() + 60_000)) {
@@ -92,14 +99,5 @@ export async function fetchProfileWithSignIn(account: DiscordAccount, deps: OAut
         user = await me(renewed, deps);
         if (user === 'unauthorized') throw new DiscordProfileError('not_found', RELINK);
     }
-    // Still images, small: a member's photo is sent with each of their messages
-    const still = (url: string, size: number) => url.replace(/\.(gif|png)\?size=\d+$/, `.webp?size=${size}`);
-    const avatar = avatarOf(user, null, null);
-    const banner = bannerOf(user, null, null);
-    return {
-        displayName: displayNameOf(user, null),
-        avatarUrl: still(avatar.url, 128),
-        avatarHash: avatar.hash,
-        banner: banner ? {...banner, url: still(banner.url, 600)} : null,
-    };
+    return fullProfileOf(user, server.guildId, server.member);
 }

@@ -171,7 +171,8 @@ export async function registerChannelsRoutes(app: FastifyInstance, deps: Channel
                 },
             });
 
-            await broadcast(null, 'channelRead', {userId, channelId});
+            // To the reader's own connections only: who reads which conversation is nobody else's business
+            await broadcast(null, 'channelRead', {userId, channelId}, {userId});
 
             return reply.send({success: true});
         } catch (e) {

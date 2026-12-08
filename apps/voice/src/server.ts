@@ -230,6 +230,20 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
         return true;
     }
 
+    /**
+     * A member who may no longer be in any call (account closed or banned): every connection of
+     * theirs leaves its room and is disconnected; the others' calls go on without them.
+     */
+    function disconnectUser(userId: string): number {
+        const sockets = [...io.sockets.sockets.values()].filter(s => s.data.userId === userId);
+        for (const socket of sockets) {
+            socket.emit('removed', {});
+            leave(socket);
+            socket.disconnect(true);
+        }
+        return sockets.length;
+    }
+
     /** The volunteer withdrew their request, or the call ended: whoever listens in leaves. */
     function endSupport(key: string): number {
         const room = rooms.get(key);
@@ -496,6 +510,25 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
                             return send(400, {error: 'invalid_room'});
                         }
                         send(200, {closed: closeRoom(keyOf(type, channelId))});
+                    } catch {
+                        send(400, {error: 'bad_json'});
+                    }
+                });
+                return;
+            }
+            // An account closed or banned: the member leaves every call at once
+            if (req.method === 'POST' && path === '/internal/users/disconnect') {
+                if (!internal()) return send(401, {error: 'unauthorized'});
+                let body = '';
+                req.on('data', (chunk) => {
+                    body += chunk;
+                    if (body.length > 4096) req.destroy();
+                });
+                req.on('end', () => {
+                    try {
+                        const {userId} = JSON.parse(body || '{}');
+                        if (!isId(userId)) return send(400, {error: 'invalid_user'});
+                        send(200, {disconnected: disconnectUser(userId)});
                     } catch {
                         send(400, {error: 'bad_json'});
                     }

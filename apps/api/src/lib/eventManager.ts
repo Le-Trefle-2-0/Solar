@@ -244,7 +244,9 @@ async function resolveSlot({eventId, part, roleSlotId}: SlotTarget, roles: strin
 
 async function findTarget(userId: string) {
     const user = await prisma.user.findUnique({where: {id: userId}, select: {id: true, role: true, banned: true}});
-    if (!user || user.banned) throw new Error("Utilisateur introuvable.");
+    // The id exactly as stored: MySQL also finds it from a case or trailing-space variant, which
+    // would not be recognised as the actor's own (and pass for someone else's)
+    if (!user || user.banned || user.id !== userId) throw new Error("Utilisateur introuvable.");
     return {...user, roles: splitRoles(user.role)};
 }
 
@@ -267,11 +269,11 @@ export class OverCapConfirmation extends Error {
 }
 
 /** The weekly cap (0: none) and how many other permanences `userId` is signed up for that week. */
-export async function weeklyLoad(userId: string, eventId: string, eventStart: Date): Promise<{cap: number; count: number}> {
-    const cap = parseWeeklyCap((await prisma.settings.findUnique({where: {key: WEEKLY_CAP_KEY}}))?.value);
+export async function weeklyLoad(userId: string, eventId: string, eventStart: Date, db: Pick<typeof prisma, 'settings' | 'event'> = prisma): Promise<{cap: number; count: number}> {
+    const cap = parseWeeklyCap((await db.settings.findUnique({where: {key: WEEKLY_CAP_KEY}}))?.value);
     if (!cap) return {cap, count: 0};
     const {from, to} = planningWeek(eventStart);
-    const events = await prisma.event.findMany({
+    const events = await db.event.findMany({
         where: {
             id: {not: eventId}, cancelledAt: null, start: {gte: from, lt: to},
             roleSlots: {some: {registrations: {some: {userId}}}},
@@ -304,19 +306,25 @@ export async function registerUserToEvent(
             : "Cette personne n'a pas le rôle demandé par ce créneau.");
     }
 
-    // Digital well-being: a limit on permanences per week (Configuration › Planning)
-    const load = await weeklyLoad(user.id, target.eventId, event.start);
-    const outcome = capOutcome({cap: load.cap, alreadyThatWeek: load.count, self, confirmed: !!target.confirmOverCap});
-    if (outcome === 'refused') {
-        throw new Error(`Vous êtes déjà inscrit·e à ${load.count} permanence${load.count > 1 ? 's' : ''} cette semaine, `
-            + `le maximum fixé par l'association (${load.cap}). Prenez soin de vous : l'équipe est là.`);
-    }
-    if (outcome === 'confirm') throw new OverCapConfirmation(load.cap, load.count);
+    // Digital well-being: a limit on permanences per week (Configuration › Planning). Checked in
+    // the registration's transaction, the person's row locked: registrations sent together are
+    // counted one after the other
+    const checkWeeklyCap = (load: {cap: number; count: number}) => {
+        const outcome = capOutcome({cap: load.cap, alreadyThatWeek: load.count, self, confirmed: !!target.confirmOverCap});
+        if (outcome === 'refused') {
+            throw new Error(`Vous êtes déjà inscrit·e à ${load.count} permanence${load.count > 1 ? 's' : ''} cette semaine, `
+                + `le maximum fixé par l'association (${load.cap}). Prenez soin de vous : l'équipe est là.`);
+        }
+        if (outcome === 'confirm') throw new OverCapConfirmation(load.cap, load.count);
+    };
+    checkWeeklyCap(await weeklyLoad(user.id, target.eventId, event.start));
 
     const afterDeadline = new Date() > registrationDeadline(event.start);
     const status = self && afterDeadline ? 'pending' : 'confirmed';
 
     return prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM \`user\` WHERE id = ${user.id} FOR UPDATE`;
+        checkWeeklyCap(await weeklyLoad(user.id, target.eventId, event.start, tx));
         await tx.$queryRaw`SELECT id FROM role_slot WHERE id = ${slot.id} FOR UPDATE`;
         const existing = await tx.eventRegistration.findFirst({where: {userId: user.id, roleSlotId: slot.id}});
         if (existing) throw new Error(self ? "Vous êtes déjà inscrit à ce créneau." : "Cette personne est déjà inscrite à ce créneau.");
@@ -341,7 +349,8 @@ export async function unregisterUserToEvent(target: SlotTarget & {targetUserId: 
     if (!event) throw new Error("Permanence introuvable.");
 
     const user = await prisma.user.findUnique({where: {id: target.targetUserId}, select: {id: true, role: true}});
-    if (!user) throw new Error("Utilisateur introuvable.");
+    // Exactly the stored id (see findTarget): a variant of one's own would pass for someone else's
+    if (!user || user.id !== target.targetUserId) throw new Error("Utilisateur introuvable.");
 
     let registration;
     if (target.roleSlotId) {

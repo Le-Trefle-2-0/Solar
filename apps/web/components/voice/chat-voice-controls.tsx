@@ -16,7 +16,7 @@ import {cn} from "@/lib/utils";
  * An open voice channel, like a Discord one, for every volunteer: a permanence's, or the
  * volunteers' chat's (`label` then names it in the voice panel).
  */
-export function PermanenceVoiceControls({channelId, label = "Vocal de la permanence"}: {channelId: string; label?: string}) {
+export function PermanenceVoiceControls({channelId, label = "Vocal de la permanence", size}: {channelId: string; label?: string; size?: "sm"}) {
     const {room, status, join, leave} = useVoice();
     const {rooms, available} = useVoiceStatus();
     const state = rooms[channelId];
@@ -26,18 +26,20 @@ export function PermanenceVoiceControls({channelId, label = "Vocal de la permane
     return (
         <div className="flex items-center gap-2">
             {people.length > 0 && (
-                <span className="hidden h-9 items-center rounded-md border bg-background px-3 text-sm text-muted-foreground md:inline-flex"
+                <span className={cn("hidden items-center rounded-md border bg-background text-muted-foreground md:inline-flex",
+                    size === "sm" ? "h-8 px-2 text-xs" : "h-9 px-3 text-sm")}
                       title={people.map(p => p.name).join(", ")}>
                     {people.length === 1 ? "1 personne" : `${people.length} personnes`} en vocal
                 </span>
             )}
             {inThisRoom ? (
-                <Button variant="outline" onClick={leave}>
+                <Button variant="outline" size={size} onClick={leave}>
                     <PhoneOff/> Quitter le vocal
                 </Button>
             ) : (
                 <Button
                     variant="outline"
+                    size={size}
                     disabled={!available || status === "connecting"}
                     title={available ? `Rejoindre le salon vocal (${label})` : "Service vocal indisponible"}
                     onClick={() => join({type: "permanence", channelId, label})}

@@ -4,6 +4,7 @@ import {authenticate} from '../../auth.js';
 import {getKnownRoles, getUserPermissions} from '../../lib/permissions.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {callReinforcement, type ReinforcementResult} from '../../lib/push.js';
+import type {ReinforcementKind} from '../../lib/pushReminders.js';
 import {canHandleTickets, JOIN_EARLY_MINUTES, pickCurrentPermanence, type PlanningEvent} from '../../lib/presence.js';
 import {canBeManager, managerRefusal, managersChanged, type ManagerAction} from '../../lib/activeManagers.js';
 import {splitRoles} from '../../lib/roleAssignment.js';
@@ -33,7 +34,7 @@ export interface PresenceDeps {
     openTicketsOf: (userIds: string[]) => Promise<OpenTicket[]>;
     notify: (event: string, data: unknown) => Promise<void>;
     /** Pushes the call to volunteers (lib/push.ts); replaced in tests */
-    callReinforcement?: (event: {id: string; title: string}) => Promise<ReinforcementResult>;
+    callReinforcement?: (event: {id: string; title: string}, kind: ReinforcementKind) => Promise<ReinforcementResult>;
     /** The reinforcement calls made during this permanence: how many, and the latest */
     reinforcementCalls?: (eventId: string) => Promise<{count: number; lastAt: Date | null}>;
     /** Active managers of the permanence (#334), first in role first. */
@@ -282,20 +283,25 @@ export async function registerPresenceRoutes(app: FastifyInstance, deps: Presenc
 
     // POST /v1/permanence/reinforcement: a manager short of volunteers calls for reinforcement.
     // Every volunteer who may take écoutes and is not there yet is notified on their phone, unless
-    // they turned the calls off or paused them. Once every ten minutes per permanence.
+    // they turned the calls off or paused them. Once every ten minutes per permanence and kind.
+    // {kind: 'voice'}: a voice reinforcement, only to those who may take voice écoutes and said
+    // they are available for one; 'classic' (the default) otherwise.
     app.post('/v1/permanence/reinforcement', async (req, reply) => {
         const me = await actor(req, reply);
         if (!me) return;
+        const requested = (req.body as {kind?: unknown} | undefined)?.kind ?? 'classic';
+        if (requested !== 'classic' && requested !== 'voice') return reply.status(400).send({error: 'invalid_kind'});
+        const kind: ReinforcementKind = requested;
         const permanence = await deps.currentPermanence(new Date());
         if (!permanence) return reply.status(409).send({error: 'no_permanence'});
         // The active managers' call (#334)
         if (!canBeManager(me.permissions) || !(await managersOf(permanence.id)).includes(me.userId)) return reply.status(403).send({error: 'forbidden'});
-        const result = await (deps.callReinforcement ?? callReinforcement)(permanence);
+        const result = await (deps.callReinforcement ?? ((e, k) => callReinforcement(e, Date.now(), k)))(permanence, kind);
         if ('retryAt' in result) return reply.status(429).send({error: 'too_soon', retryAt: result.retryAt.toISOString()});
-        await deps.notify('reinforcementCalled', {eventId: permanence.id, by: me.userId, sent: result.sent});
+        await deps.notify('reinforcementCalled', {eventId: permanence.id, by: me.userId, sent: result.sent, kind});
         // The other managers' screens update their count
         await deps.notify('presenceUpdate', {eventId: permanence.id});
-        return reply.send({success: true, sent: result.sent});
+        return reply.send({success: true, sent: result.sent, kind});
     });
 
     // Leaving: oneself, or someone else for managers (forgot to leave). Not in the middle of an écoute.

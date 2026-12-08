@@ -16,14 +16,20 @@ import {
 } from "better-auth/plugins";
 import {apiKey} from "@better-auth/api-key";
 import {userAdditionalFields} from "./security/userFields";
-import {APIError, getSessionFromCtx} from "better-auth/api";
+import {fieldsStoppedBy} from "./discordSyncFields";
+import {APIError} from "better-auth/api";
 import {allowResetEmail} from "./security/resetEmailLimit";
 import {escapeHtml} from "./security/escape";
 import {TRUSTED_PROXIES} from "./security/clientAddress";
 import {isValidPseudo} from "./pseudo";
+import {oauthTwoFactor} from "./security/oauthTwoFactor";
+import {passwordlessTwoFactor} from "./security/passwordlessTwoFactor";
+import {accountGuards} from "./security/accountGuards";
 
 /** A profile photo (data URL) of about 300 KB at most; the WebSocket service drops larger ones. */
 const MAX_AVATAR_LENGTH = 400_000;
+/** A profile photo is an image sent as a data URL (the settings page reads the file) */
+const AVATAR_DATA_URL = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 /** Same key as OWNER_SETTING_KEY in lib/userPermissions.ts and the API. */
 const OWNER_SETTING_KEY = "owner_user_id";
@@ -43,7 +49,10 @@ const pluginList: any[] = [
         defaultRole: 'none',
     }),
     organization(),
-    twoFactor(),
+    // Accounts that sign in with Discord only have no password to confirm it with: they give a
+    // recent sign-in to turn it on, a current code to turn it off (passwordlessTwoFactor)
+    twoFactor({allowPasswordless: true}),
+    passwordlessTwoFactor(),
     // The pseudo Solar shows (displayUsername) is free text, checked here too (lib/pseudo.ts)
     username({displayUsernameValidator: isValidPseudo}),
     apiKey({
@@ -72,9 +81,15 @@ const pluginList: any[] = [
     // the set-auth-token response header, only when explicitly enabled
     ...(process.env.AUTH_BEARER_TOKENS === "true" ? [bearer()] : []),
     passkey(),
+    // Discord, then the second factor for accounts that have one. Before expo(): the mobile app's
+    // return link must already be the code step when the Expo plugin adds the cookies to it
+    oauthTwoFactor(),
     // The mobile app (apps/mobile): signs in from its own scheme, keeps the session in the
     // device's keychain and sends it as a cookie header
     expo(),
+    // After expo(): what a session alone may not do (recent sign-in to add a way in or change the
+    // address), and the mobile Discord sign-in kept to the app that began it
+    accountGuards(),
 ];
 
 // The OpenAPI reference loads a third-party script: development only (#282)
@@ -240,30 +255,36 @@ export const auth = betterAuth({
             }
             // Profile fields: bounded, an avatar is a small image (#262)
             if (endpoint === "/update-user") {
-                const body = ((context as any)?.body ?? {}) as { name?: unknown; image?: unknown };
+                const body = ((context as any)?.body ?? {}) as { name?: unknown; image?: unknown; firstName?: unknown; lastName?: unknown };
                 if (body.name !== undefined && (typeof body.name !== "string" || body.name.length > 100)) {
                     throw new APIError("BAD_REQUEST", {message: "Nom trop long (100 caractères au plus)."});
+                }
+                // Copied into the membership register when the account is closed (191 characters
+                // there): longer, the closure failed every time and the account could not be removed
+                for (const field of [body.firstName, body.lastName]) {
+                    if (field !== undefined && field !== null && (typeof field !== "string" || field.length > 100)) {
+                        throw new APIError("BAD_REQUEST", {message: "Prénom ou nom trop long (100 caractères au plus)."});
+                    }
                 }
                 if (body.image !== undefined && body.image !== null
                     && (typeof body.image !== "string" || body.image.length > MAX_AVATAR_LENGTH)) {
                     throw new APIError("BAD_REQUEST", {message: "Image de profil trop lourde."});
                 }
-                // Synced with Discord: the pseudo, photo and banner follow Discord and are not changed here
-                const synced = body as Record<string, unknown>;
-                if (["image", "username", "displayUsername", "banner"].some(k => synced[k] !== undefined)) {
-                    const session = await getSessionFromCtx(context as any).catch(() => null);
-                    if (session) {
-                        const user = await prisma.user.findUnique({where: {id: session.user.id}, select: {discordSync: true}});
-                        if (user?.discordSync) {
-                            throw new APIError("FORBIDDEN", {message: "Votre pseudo, votre photo et votre bannière suivent Discord : arrêtez la synchronisation pour les modifier ici."});
-                        }
-                    }
+                // An image sent with the request, never an address: every member's browser would
+                // load it from elsewhere, telling that server who reads the chat, and when
+                if (typeof body.image === "string" && !AVATAR_DATA_URL.test(body.image)) {
+                    throw new APIError("BAD_REQUEST", {message: "Choisissez une image (JPEG, PNG, WebP ou GIF)."});
                 }
+                // Synced with Discord: a pseudo or photo set here stops that field's sync
+                // (databaseHooks.user.update below), so the next sync keeps it
             }
             if (path.includes("sign-up")) {
-                const userCount = await prisma.user.count();
-                if (userCount > 0) {
-                    // Accounts are created by invitation only (Bénévoles tab); this is for the first, the owner's
+                // Accounts are created by invitation only (Bénévoles tab). The first, the owner's, is
+                // made on the server with `npm run setup:admin`: open to the web, the first visitor of
+                // a new install (its name is public as soon as it has a certificate) became its owner.
+                // AUTH_FIRST_SIGN_UP=true opens it again for that first account only.
+                const firstAllowed = process.env.AUTH_FIRST_SIGN_UP === "true" && await prisma.user.count() === 0;
+                if (!firstAllowed) {
                     throw new APIError("FORBIDDEN", {message: "Les comptes sont créés sur invitation."});
                 }
             }
@@ -273,18 +294,8 @@ export const auth = betterAuth({
     databaseHooks: {
         session: {
             create: {
-                // Discord sign-in has no second factor: accounts that enabled it sign in with
-                // their password (then the code) or a passkey (#251)
-                before: async (session, ctx) => {
-                    const path = (ctx as any)?.path || "";
-                    if (!path.startsWith("/callback/") && !path.startsWith("/oauth2/callback/")) return;
-                    const user = await prisma.user.findUnique({where: {id: session.userId}, select: {twoFactorEnabled: true}});
-                    if (user?.twoFactorEnabled) {
-                        throw new APIError("FORBIDDEN", {
-                            message: "La double authentification est activée sur ce compte : connectez-vous avec votre mot de passe ou une clé de sécurité.",
-                        });
-                    }
-                },
+                // A Discord sign-in on an account with two-factor authentication: the code is then
+                // asked for, as after a password (oauthTwoFactor, #251)
                 // Every sign-in (website, desktop or mobile app, any method): the Bénévoles page
                 // shows it, to spot accounts that no longer come
                 after: async (session) => {
@@ -294,6 +305,22 @@ export const auth = betterAuth({
             },
         },
         user: {
+            update: {
+                // The member's own profile edit (update-user): a pseudo or photo set by hand while
+                // it follows Discord stops that field's sync, instead of being overwritten by the
+                // next one. Only once the update passed every check, right before it is written
+                before: async (data, ctx) => {
+                    const endpoint = ctx as { path?: string; context?: { session?: { user?: { id?: string } } } } | null;
+                    const id = endpoint?.path === "/update-user" ? endpoint.context?.session?.user?.id : undefined;
+                    if (!id || !["displayUsername", "username", "image"].some(k => data[k] !== undefined)) return;
+                    const current = await prisma.user.findUnique({
+                        where: {id},
+                        select: {discordSync: true, discordSyncName: true, discordSyncImage: true, displayUsername: true, username: true, image: true},
+                    });
+                    const stopped = fieldsStoppedBy(current, data);
+                    if (Object.keys(stopped).length) await prisma.user.update({where: {id}, data: stopped});
+                },
+            },
             create: {
                 // The very first account (created at setup, sign-up is closed afterwards) owns the app
                 after: async (user) => {
