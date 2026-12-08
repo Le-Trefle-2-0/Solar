@@ -139,26 +139,11 @@ export function SignIn() {
         />
         <Text style={styles.subtitle}>
           {step === 'credentials'
-            ? 'Connectez-vous avec Discord, le compte de l’association, ou avec votre e-mail.'
+            ? 'Connectez-vous avec votre compte Le Trèfle 2.0.'
             : step === 'totp'
               ? "Saisissez le code à 6 chiffres de votre application d'authentification."
               : "Saisissez l'un de vos codes de secours."}
         </Text>
-
-        {/* Discord first: the association's own account, recommended for every volunteer */}
-        {step === 'credentials' && (
-          <>
-            <Pressable
-              onPress={() => void signInWithDiscord()}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel="Se connecter avec Discord"
-              style={({ pressed }) => [styles.discord, (pressed || busy) && { opacity: 0.7 }]}>
-              {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.discordTitle}>Se connecter avec Discord</Text>}
-            </Pressable>
-            <Text style={styles.or}>ou avec votre e-mail</Text>
-          </>
-        )}
 
         {step === 'credentials' ? (
           <View style={styles.fields}>
@@ -218,6 +203,15 @@ export function SignIn() {
         {step === 'credentials' ? (
           <>
             <PrimaryButton title="Se connecter" onPress={() => void signIn()} loading={busy} disabled={!email.trim() || !password} />
+            <Text style={styles.or}>ou</Text>
+            <Pressable
+              onPress={() => void signInWithDiscord()}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel="Se connecter avec Discord"
+              style={({ pressed }) => [styles.discord, (pressed || busy) && { opacity: 0.7 }]}>
+              {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.discordTitle}>Se connecter avec Discord</Text>}
+            </Pressable>
           </>
         ) : (
           <>
