@@ -3,6 +3,7 @@ import {authenticate} from '../../auth.js';
 import {getActor, hasPermission} from '../../lib/permissions.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {isInternal} from '../../lib/internalAuth.js';
+import {looksLikeClientSecret, readClientSecret, saveClientSecret} from '../../lib/discordActivity.js';
 import {
     discordBotSettingsSchema,
     emptyDiscordBotSettings,
@@ -27,6 +28,7 @@ import {
     DiscordSetupError,
     identify,
     inviteUrl,
+    userInstallUrl,
     listBotMessages,
     listChannels,
     listGuilds,
@@ -115,11 +117,13 @@ export async function registerBotRoutes(app: FastifyInstance) {
                     guildId: stored.guildId,
                     guildName: stored.guildName,
                     inviteUrl: inviteUrl(stored.applicationId, stored.guildId),
+                    userInstallUrl: userInstallUrl(stored.applicationId),
                 }
                 : unreadable ? {source: 'unreadable'}
                     : process.env.DISCORD_TOKEN?.trim() ? {source: 'env'} : null,
             channels: await readDiscordBotSettings(),
             publishOpeningMessage: await isOpeningPublishRequested(),
+            activity: {hasSecret: !!await readClientSecret(stored?.applicationId)},
         });
     });
 
@@ -127,6 +131,17 @@ export async function registerBotRoutes(app: FastifyInstance) {
     app.post('/v1/bot/setup/account', async (req, reply) => {
         if (!await checkAdmin(req, reply)) return;
         await ensureBotAccount();
+        return reply.send({success: true});
+    });
+
+    // The application's OAuth secret, for the Discord Activity (never shown again once saved)
+    app.post('/v1/bot/setup/activity-secret', {bodyLimit: 4 * 1024}, async (req, reply) => {
+        if (!await checkAdmin(req, reply)) return;
+        const secret = String((req.body as {secret?: unknown} | undefined)?.secret ?? '').trim();
+        if (!looksLikeClientSecret(secret)) {
+            return reply.status(400).send({error: 'invalid_secret', message: 'Ce n\'est pas un secret client Discord : copiez-le depuis l\'onglet OAuth2 du portail développeurs'});
+        }
+        await saveClientSecret(secret);
         return reply.send({success: true});
     });
 

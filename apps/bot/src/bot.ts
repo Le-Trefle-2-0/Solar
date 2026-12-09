@@ -5,6 +5,7 @@ import {
     DiscordAPIError,
     Events,
     GatewayIntentBits,
+    InteractionContextType,
     type Message,
     MessageFlags,
     type MessageReaction,
@@ -14,13 +15,23 @@ import {
     Partials,
     PresenceUpdateStatus,
     RESTJSONErrorCodes,
+    Routes,
+    type ButtonInteraction,
+    type ChatInputCommandInteraction,
 } from 'discord.js';
+import {
+    commandsBody,
+    ECOUTE_COMMAND,
+    FERMER_COMMAND,
+    userInstallUrl,
+    withUserInstall,
+} from './install.js';
 import {io} from 'socket.io-client';
 import {applyChannels, envChannels, type BotConfig} from './config.js';
 import {createSolarApi} from './solar.js';
 import {TicketRelay, type DiscordPort, type RoomsPort} from './relay.js';
 import {PermanenceWatcher, type PermanenceView} from './permanence.js';
-import {CLOSE_TICKET, dm, OPEN_TICKET, openingAnnouncement, openingMessage, replies} from './texts.js';
+import {CLOSE_TICKET, dm, OPEN_ACTIVITY, OPEN_TICKET, openingAnnouncement, openingMessage, replies} from './texts.js';
 
 /**
  * Discord bot of Le Trèfle 2.0 (#291): people open and follow their écoute in private messages,
@@ -93,6 +104,20 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
                 if (reaction.me && !wanted.has(reaction.emoji.name ?? '')) await reaction.users.remove(client.user!.id);
             }
         },
+        async deleteDm(userId, messageId) {
+            const channel = await client.users.createDM(userId);
+            await channel.messages.delete(messageId).catch(e => {
+                if (!(e instanceof DiscordAPIError && e.code === RESTJSONErrorCodes.UnknownMessage)) throw e;
+            });
+        },
+        async clearDm(userId) {
+            const channel = await client.users.createDM(userId);
+            // The bot can only delete its own messages; the person's ones are theirs to delete
+            const recent = await channel.messages.fetch({limit: 100});
+            for (const message of recent.values()) {
+                if (message.author.id === client.user!.id) await message.delete().catch(() => undefined);
+            }
+        },
     };
 
     const relay = new TicketRelay(api, discord, rooms, cfg.links);
@@ -109,6 +134,16 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
 
     socket.on('message', (m: {channel?: {id?: string}; author?: {id?: string}}) => {
         if (m?.channel?.id) void relay.onSolarMessage(m.channel.id, m.author?.id);
+    });
+    // The person moved between the Activity and private messages
+    socket.on('discordActivityMode', (e: {channelId?: string; activity?: boolean}) => {
+        if (e?.channelId && typeof e.activity === 'boolean') {
+            relay.onModeChange(e.channelId, e.activity).catch(err => console.warn(`[bot] mode not applied: ${(err as Error).message}`));
+        }
+    });
+    // An écoute opened in the Activity: followed right away (the bot tells when answers wait)
+    socket.on('discordActivityOpened', () => {
+        relay.resync().catch(e => console.warn(`[bot] resync failed: ${(e as Error).message}`));
     });
     socket.on('ticketClosed', (e: {channelId?: string; closedBy?: string}) => {
         if (e?.channelId) void relay.onTicketClosed(e.channelId, e.closedBy);
@@ -248,46 +283,127 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
     }
 
     // ---- Discord events ----
+    /**
+     * /ecoute and /fermer everywhere, and the application installable on anyone's account: people
+     * who are not on the server open their écoute from the bot's private messages. Failing here
+     * only costs the commands, the buttons keep working.
+     */
+    async function setUpApplication() {
+        const application = client.application!;
+        try {
+            const existing = await client.rest.get(Routes.applicationCommands(application.id)) as {type?: number}[];
+            await client.rest.put(Routes.applicationCommands(application.id), {body: commandsBody(existing)});
+        } catch (e) {
+            console.warn(`[bot] slash commands not registered: ${(e as Error).message}`);
+        }
+        try {
+            const config = withUserInstall((await application.fetch()).integrationTypesConfig);
+            if (config) {
+                await client.rest.patch(Routes.currentApplication(), {body: {integration_types_config: config}});
+                console.log('[bot] the application can now be added to a Discord account');
+            }
+        } catch (e) {
+            console.warn(`[bot] installation on a Discord account not switched on (Discord's developer portal, Installation > User Install): ${(e as Error).message}`);
+        }
+        cfg.links.userInstallUrl = userInstallUrl(application.id);
+    }
+
     client.once(Events.ClientReady, (ready) => {
         console.log(`[bot] signed in to Discord as ${ready.user.tag}`);
-        void loadChannels().finally(() => {
+        // First: the opening message shows the link to add the bot to one's account
+        void setUpApplication().then(loadChannels).finally(() => {
             watching = true;
             watcher.start();
         });
     });
 
-    client.on(Events.InteractionCreate, async (interaction) => {
-        if (!interaction.isButton()) return;
-        if (interaction.customId !== OPEN_TICKET && interaction.customId !== CLOSE_TICKET) return;
+    /** The bot's private conversation with this person, to send them there from elsewhere. */
+    async function dmLink(userId: string): Promise<string | null> {
+        const channel = await client.users.createDM(userId).catch(() => null);
+        return channel ? `https://discord.com/channels/@me/${channel.id}` : null;
+    }
+
+    /** "Ouvrir une écoute" or /ecoute. */
+    async function openFrom(interaction: ButtonInteraction | ChatInputCommandInteraction) {
+        const outcome = await relay.open(interaction.user.id);
+        if (outcome.kind === 'opened' || outcome.kind === 'already_open') {
+            // Already in the bot's private messages: no need for a link to them
+            const link = interaction.channel?.type === ChannelType.DM ? null : await dmLink(interaction.user.id);
+            await interaction.editReply(outcome.kind === 'opened' ? replies.requestAccepted(link) : replies.alreadyOpen(link));
+            return;
+        }
+        const reply = outcome.kind === 'permanence_closed'
+            ? (outcome.paused ? replies.receptionPaused() : replies.permanenceClosed(outcome.nextOpening))
+            : replies.dmClosed(cfg.links);
+        await interaction.editReply({embeds: [reply]});
+    }
+
+    /** "Fermer l'écoute" or /fermer. */
+    async function closeFrom(interaction: ButtonInteraction | ChatInputCommandInteraction) {
+        if (!await relay.closeByUser(interaction.user.id)) {
+            await interaction.editReply({embeds: [replies.noTicket()]});
+            return;
+        }
+        await interaction.editReply({embeds: [replies.closed()]});
+        await discord.sendDm(interaction.user.id, dm.closedByUser()).catch(() => undefined);
+        // The button of a closed écoute no longer does anything
+        if (interaction.isButton()) await interaction.message.edit({components: []}).catch(() => undefined);
+    }
+
+    /**
+     * Opens the Activity (Solar's écoute page inside Discord) as the answer to the interaction.
+     * False when Discord refuses (Activities not switched on for the application, a client that
+     * cannot show them): the caller falls back to private messages.
+     */
+    async function launchActivity(interaction: ButtonInteraction | ChatInputCommandInteraction): Promise<boolean> {
         try {
-            await interaction.deferReply({flags: MessageFlags.Ephemeral});
-            if (interaction.customId === OPEN_TICKET) {
-                const outcome = await relay.open(interaction.user.id);
-                const reply = outcome.kind === 'opened' ? replies.requestAccepted()
-                    : outcome.kind === 'already_open' ? replies.alreadyOpen()
-                        : outcome.kind === 'permanence_closed'
-                            ? (outcome.paused ? replies.receptionPaused() : replies.permanenceClosed(outcome.nextOpening))
-                            : replies.dmClosed();
-                await interaction.editReply({embeds: [reply]});
-                return;
-            }
-            // "Fermer l'écoute" under the welcome message
-            if (!await relay.closeByUser(interaction.user.id)) {
-                await interaction.editReply({embeds: [replies.noTicket()]});
-                return;
-            }
-            await interaction.editReply({embeds: [replies.closed()]});
-            await discord.sendDm(interaction.user.id, dm.closedByUser()).catch(() => undefined);
-            // The button of a closed écoute no longer does anything
-            await interaction.message.edit({components: []}).catch(() => undefined);
+            await interaction.launchActivity();
+            return true;
         } catch (e) {
-            console.error(`[bot] button ${interaction.customId} failed: ${(e as Error).message}`);
+            console.warn(`[bot] Activity not launched, private messages instead: ${(e as Error).message}`);
+            return false;
+        }
+    }
+
+    client.on(Events.InteractionCreate, async (interaction) => {
+        // The écoute only happens in the Activity (Solar's page inside Discord), never in messages that
+        // Discord keeps. /ecoute, « Ouvrir l'écoute » and « Ouvrir une écoute » open it, in the bot's
+        // private messages only: launched on a server or in a conversation with others, Discord shows
+        // there that the person opened Le Trèfle. From the server, « Ouvrir une écoute » opens the
+        // écoute and sends the person to the bot's private messages, where « Ouvrir l'écoute » waits
+        const opensEcoute = (interaction.isButton() && (interaction.customId === OPEN_ACTIVITY || interaction.customId === OPEN_TICKET))
+            || (interaction.isChatInputCommand() && interaction.commandName === ECOUTE_COMMAND);
+        if (opensEcoute && interaction.context === InteractionContextType.BotDM) {
+            if (await launchActivity(interaction)) return;
+            // A Discord that cannot show the Activity: never the écoute in messages instead
+            await interaction.reply({embeds: [replies.activityUnavailable(cfg.links)], flags: MessageFlags.Ephemeral}).catch(() => undefined);
+            return;
+        }
+        if (interaction.isButton() && interaction.customId === OPEN_ACTIVITY) {
+            await interaction.reply({embeds: [replies.activityUnavailable(cfg.links)], flags: MessageFlags.Ephemeral}).catch(() => undefined);
+            return;
+        }
+        const action = interaction.isButton()
+            ? (interaction.customId === OPEN_TICKET ? openFrom : interaction.customId === CLOSE_TICKET ? closeFrom : null)
+            : interaction.isChatInputCommand()
+                ? (interaction.commandName === ECOUTE_COMMAND ? openFrom : interaction.commandName === FERMER_COMMAND ? closeFrom : null)
+                : null;
+        if (!action || !(interaction.isButton() || interaction.isChatInputCommand())) return;
+        const name = interaction.isButton() ? interaction.customId : `/${interaction.commandName}`;
+        try {
+            // Only the person sees the answer, wherever they asked (a server, another conversation)
+            await interaction.deferReply({flags: MessageFlags.Ephemeral});
+            await action(interaction);
+        } catch (e) {
+            console.error(`[bot] ${name} failed: ${(e as Error).message}`);
             await interaction.editReply({embeds: [replies.unavailable()]}).catch(() => undefined);
         }
     });
 
     /** People writing outside an écoute get the welcome message, at most every 10 minutes. */
     const welcomed = new Map<string, number>();
+    /** People writing in private messages during their écoute are sent to the Activity, at most every 10 minutes. */
+    const nudged = new Map<string, number>();
 
     /** Drops the entries older than `windowMs`: these maps would otherwise keep every user for good. */
     const prune = (map: Map<string, number>, windowMs: number) => {
@@ -327,6 +443,16 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
                 replyTo: message.reference?.messageId ?? null,
             });
             if (outcome === 'unsupported') await message.reply(dm.unsupported());
+            // Passed on to the volunteer all the same (nothing written is lost), but the écoute goes on
+            // in the Activity, where Discord keeps nothing: said at most every 10 minutes
+            if (outcome === 'relayed') {
+                const last = nudged.get(message.author.id) ?? 0;
+                if (Date.now() - last >= 10 * 60_000) {
+                    prune(nudged, 10 * 60_000);
+                    nudged.set(message.author.id, Date.now());
+                    await message.channel.send(dm.writeInActivity());
+                }
+            }
             if (outcome === 'no_ticket') {
                 const last = welcomed.get(message.author.id) ?? 0;
                 if (Date.now() - last < 10 * 60_000) return;

@@ -229,8 +229,9 @@ export function createWsServer(deps: WsDeps): {httpServer: HttpServer; io: Serve
                 const sig = str(guest.sig, 128);
                 if (uid && channelId && Number.isFinite(exp) && exp > Date.now() && sig
                     && safeEqual(sig, signGuest(deps.secrets.guest, channelId, uid, exp))
-                    // Widget switched off: still-valid visitor credentials no longer connect
-                    && (!deps.widgetEnabled || await deps.widgetEnabled())) {
+                    // Widget switched off: still-valid visitor credentials no longer connect. Not
+                    // the Discord Activity's (dact_), which is not the site's widget
+                    && (uid.startsWith('dact_') || !deps.widgetEnabled || await deps.widgetEnabled())) {
                     Object.assign(d, {kind: 'guest', allowedRoom: channelId, guestUid: uid});
                     return next();
                 }

@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import {registerBotBridgeRoutes, type BotBridgeDeps, type BotTicket} from './botBridge.js';
 
 const USER = '123456789012345678';
-const ticket: BotTicket = {ticketId: 42, channelId: 'chan42', discordUserId: USER, createdAt: new Date(0)};
+const ticket: BotTicket = {ticketId: 42, channelId: 'chan42', discordUserId: USER, createdAt: new Date(0), activity: false};
 
 function build(overrides: Partial<BotBridgeDeps> = {}, as: string | null = 'bot_abc', perms = ['tickets.open']) {
     const calls: string[] = [];
@@ -30,10 +30,12 @@ function build(overrides: Partial<BotBridgeDeps> = {}, as: string | null = 'bot_
         activeTickets: async () => [ticket],
         findOpenTicketByChannel: async (id) => id === ticket.channelId ? ticket : null,
         findOpenTicketByUser: async () => null,
-        createTicket: async () => {
-            calls.push('create');
+        createTicket: async (_user, activity) => {
+            // Followed in the Activity from the start: no volunteer message goes to Discord
+            calls.push(activity ? 'create' : 'create:private-messages');
             return ticket;
         },
+        setActivityMode: async (t, activity) => ({...t, activity}),
         countWaiting: async () => 2,
         saveUserMessage: async (_t, discordMessageId, _content, replyID) => {
             if (stored.has(discordMessageId)) return null;

@@ -32,7 +32,8 @@ export const AUDIENCE_RETENTION_MONTHS = 25;
  * The sections never counted: the volunteers' space, sign-in, settings, calls and the API. The
  * listening chat opens in a window over the public pages and is never counted either.
  */
-const EXCLUDED = ["/app", "/auth", "/settings", "/vocal", "/api", "/_next"];
+// /discord: the écoute inside Discord (its Activity) is never counted
+const EXCLUDED = ["/app", "/auth", "/settings", "/vocal", "/api", "/_next", "/discord"];
 
 export function isCountedPath(path: string): boolean {
     if (!path.startsWith("/")) return false;

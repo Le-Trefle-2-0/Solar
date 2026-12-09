@@ -55,7 +55,8 @@ const nextConfig: NextConfig = {
     },
     // Development only: a phone on the local network opens the site at the computer's address;
     // without this, Next.js withholds its scripts from it and pages never become interactive
-    allowedDevOrigins: ['192.168.1.37', '192.168.1.38'],
+    // and the écoute inside Discord, served by Discord's relay through a tunnel (README, « Écoute dans Discord »)
+    allowedDevOrigins: ['192.168.1.37', '192.168.1.38', '*.discordsays.com', '*.trycloudflare.com'],
     async rewrites() {
         // Help during development: if the client accidentally connects to the web origin
         // for Socket.IO, proxy the polling endpoint to the WS service on :5000.
@@ -65,12 +66,24 @@ const nextConfig: NextConfig = {
         const normalized = wsOrigin.startsWith('ws')
             ? wsOrigin.replace(/^ws/, 'http')
             : wsOrigin;
-        return [
-            {
-                source: '/socket.io/:path*',
-                destination: `${normalized}/socket.io/:path*`,
-            },
-        ];
+        return {
+            // The écoute inside Discord: Discord opens the root of its relay, with these parameters, and the
+            // relay maps it to the root of the site. Before the pages, since the home page answers at /
+            beforeFiles: [
+                {
+                    source: '/',
+                    has: [{type: 'query', key: 'frame_id'}, {type: 'query', key: 'instance_id'}],
+                    destination: '/discord/activity',
+                },
+            ],
+            afterFiles: [
+                {
+                    source: '/socket.io/:path*',
+                    destination: `${normalized}/socket.io/:path*`,
+                },
+            ],
+            fallback: [],
+        };
     },
     // No CORS headers on /api: only Solar's own pages call it, from the same origin. "*" opened
     // every route (auth, files) to scripts of any other site.

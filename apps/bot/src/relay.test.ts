@@ -58,9 +58,13 @@ type Outcome = 'sent' | 'unreachable';
 function fakeDiscord(result: () => Outcome | Promise<Outcome> = () => 'sent') {
     const sent: {userId: string; text: string; id: string; replyTo?: string}[] = [];
     const synced: {messageId: string; emojis: string[]}[] = [];
+    const deleted: string[] = [];
+    const cleared: string[] = [];
     return {
         sent,
         synced,
+        deleted,
+        cleared,
         port: {
             sendDm: async (userId: string, payload: MessageCreateOptions) => {
                 const r = await result();
@@ -72,6 +76,8 @@ function fakeDiscord(result: () => Outcome | Promise<Outcome> = () => 'sent') {
             },
             typing: async () => undefined,
             syncReactions: async (_userId: string, messageId: string, emojis: string[]) => void synced.push({messageId, emojis}),
+            deleteDm: async (_userId: string, messageId: string) => void deleted.push(messageId),
+            clearDm: async (userId: string) => void cleared.push(userId),
         },
     };
 }
@@ -218,6 +224,8 @@ test('closing: by the user (told once), by the volunteer (told), or while the bo
     assert.equal(await relay.closeByUser(USER), true);
     await relay.onTicketClosed('chan42', 'user');
     assert.deepEqual(discord.sent, []);
+    // The bot's messages of the écoute leave the private conversation
+    assert.deepEqual(discord.cleared, [USER]);
     assert.equal(rooms.followed.size, 0);
     assert.equal(await relay.closeByUser(USER), false);
 
@@ -262,4 +270,77 @@ test('volunteer messages: sent but not recorded (Solar unreachable) is recorded 
     await relay.resync();
     assert.equal(discord.sent.length, 1);
     assert.deepEqual(state.relayed, [9]);
+});
+
+test('Activity: a notice without the message, replaced by the next one; back to private messages, the unread ones are sent', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER, activity: true}];
+    const discord = fakeDiscord();
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+
+    state.pending = [{id: 1, content: 'Bonsoir, je suis là', timestamp: 1}];
+    await relay.onSolarMessage('chan42', 'volunteer');
+    assert.equal(discord.sent.length, 1);
+    assert.match(discord.sent[0].text, /t'a répondu/);
+    assert.doesNotMatch(discord.sent[0].text, /je suis là/);
+    // Left unread for the Activity
+    assert.deepEqual(state.relayed, []);
+
+    // Nothing new: no second notice
+    await relay.onSolarMessage('chan42', 'volunteer');
+    assert.equal(discord.sent.length, 1);
+
+    // A new answer: a new notice, the previous one deleted
+    state.pending.push({id: 2, content: 'Comment vas-tu ?', timestamp: 2});
+    await relay.onSolarMessage('chan42', 'volunteer');
+    assert.equal(discord.sent.length, 2);
+    assert.deepEqual(discord.deleted, ['d1']);
+
+    // Back to private messages: the notice goes, the messages come
+    await relay.onModeChange('chan42', false);
+    assert.deepEqual(discord.deleted, ['d1', 'd2']);
+    assert.deepEqual(discord.sent.slice(2).map(m => m.text), ['Bonsoir, je suis là', 'Comment vas-tu ?']);
+    assert.deepEqual(state.relayed, [1, 2]);
+});
+
+test('Activity: the mode Solar reports at a resync is applied', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER}];
+    const discord = fakeDiscord();
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+    state.active = [{...ref, discordUserId: USER, activity: true}];
+    state.pending = [{id: 1, content: 'Bonsoir', timestamp: 1}];
+    await relay.resync();
+    await new Promise(r => setTimeout(r, 0));
+    await relay.flush('chan42');
+    assert.equal(discord.sent.length, 1);
+    assert.match(discord.sent[0].text, /t'a répondu/);
+});
+
+test('Activity: the volunteer typing shows nothing in the private messages (the Activity shows it)', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER, activity: true}];
+    const discord = fakeDiscord();
+    let typed = 0;
+    discord.port.typing = async () => {
+        typed++;
+    };
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+    await relay.onVolunteerTyping('chan42', 'volunteer');
+    assert.equal(typed, 0);
+});
+
+test('Activity: a call is announced without its link (joined from the Activity)', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER, activity: true}];
+    const discord = fakeDiscord();
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+    await relay.onVoiceInvite('chan42', 'https://solar.test/vocal/chan42?t=secret', 99);
+    assert.equal(discord.sent.length, 1);
+    assert.match(discord.sent[0].text, /appel/);
+    assert.doesNotMatch(discord.sent[0].text, /secret/);
 });

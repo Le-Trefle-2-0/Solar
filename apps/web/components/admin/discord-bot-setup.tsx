@@ -33,7 +33,7 @@ import {
     RadioGroup,
     RadioGroupItem,
 } from "@/components/ui";
-import {Check, ExternalLink, Hash, KeyRound, Loader2, MoreHorizontal, RefreshCw} from "lucide-react";
+import {Check, Copy, ExternalLink, Hash, KeyRound, Loader2, MoreHorizontal, RefreshCw} from "lucide-react";
 import {formatDistanceToNow} from "date-fns";
 import {fr} from "date-fns/locale";
 import {toast} from "sonner";
@@ -56,11 +56,13 @@ type SetupState = {
     account: { exists: boolean; hasKey: boolean };
     connected: boolean;
     discord:
-        | { source: "solar"; applicationId: string; botName: string; botAvatar: string | null; guildId: string | null; guildName: string | null; inviteUrl: string }
+        | { source: "solar"; applicationId: string; botName: string; botAvatar: string | null; guildId: string | null; guildName: string | null; inviteUrl: string; userInstallUrl?: string }
         | { source: "env" | "unreadable" }
         | null;
     channels: ChannelIds;
     publishOpeningMessage: boolean;
+    /** The Discord Activity (the écoute inside Discord): its OAuth secret is saved. */
+    activity?: { hasSecret: boolean };
 };
 
 type Guild = { id: string; name: string; iconUrl: string | null };
@@ -172,7 +174,8 @@ export function DiscordBotSetup() {
                     <div className="space-y-1.5">
                         <CardTitle>Bot Discord</CardTitle>
                         <CardDescription>
-                            Permet aux personnes du serveur Discord d&apos;ouvrir une écoute en messages privés.
+                            Permet d&apos;ouvrir une écoute en messages privés, depuis le serveur Discord ou avec
+                            le bot ajouté à son propre compte.
                         </CardDescription>
                     </div>
                     {discord && (
@@ -227,6 +230,26 @@ export function DiscordBotSetup() {
                             <dd className="truncate">
                                 {bridge?.active ? nameOf(bridge.channelId, channels?.text) ?? "Relié" : "Non relié"}
                             </dd>
+                            {discord.userInstallUrl && (
+                                <>
+                                    <dt className="text-muted-foreground">Sur un compte</dt>
+                                    <dd className="flex min-w-0 items-center gap-1">
+                                        <a href={discord.userInstallUrl} target="_blank" rel="noreferrer"
+                                           className="truncate underline underline-offset-2">
+                                            Lien d&apos;installation
+                                        </a>
+                                        <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0"
+                                                aria-label="Copier le lien d'installation sur un compte"
+                                                onClick={() => {
+                                                    navigator.clipboard.writeText(discord.userInstallUrl!)
+                                                        .then(() => toast.success("Lien copié : toute personne qui l'ouvre peut ajouter le bot à son compte Discord et taper /ecoute dans ses messages privés"))
+                                                        .catch(() => toast.error("Le lien n'a pas pu être copié"));
+                                                }}>
+                                            <Copy className="h-3.5 w-3.5"/>
+                                        </Button>
+                                    </dd>
+                                </>
+                            )}
                         </dl>
                     </div>
                 ) : (
@@ -235,6 +258,7 @@ export function DiscordBotSetup() {
                         Discord, puis vous choisissez le serveur et les salons dans des listes.
                     </p>
                 )}
+                {discord && <ActivitySecret saved={!!state.activity?.hasSecret} onSaved={refresh}/>}
             </CardContent>
             <CardFooter className="flex flex-wrap gap-2">
                 {!discord ? (
@@ -278,6 +302,57 @@ export function DiscordBotSetup() {
                 />
             )}
         </Card>
+    );
+}
+
+/**
+ * The écoute inside Discord (Discord Activity): Solar needs the application's OAuth secret to
+ * check who the person is. Saved encrypted, never shown again.
+ */
+function ActivitySecret({saved, onSaved}: { saved: boolean; onSaved: () => Promise<unknown> }) {
+    const [editing, setEditing] = useState(false);
+    const [secret, setSecret] = useState("");
+    const [saving, setSaving] = useState(false);
+    const save = async () => {
+        setSaving(true);
+        try {
+            await apiFetch("/v1/bot/setup/activity-secret", {method: "POST", body: JSON.stringify({secret: secret.trim()})});
+            toast.success("Secret enregistré : l'écoute dans Discord peut s'ouvrir");
+            setSecret("");
+            setEditing(false);
+            await onSaved();
+        } catch (e) {
+            toast.error((e as {body?: {message?: string}})?.body?.message ?? errorText(e));
+        } finally {
+            setSaving(false);
+        }
+    };
+    return (
+        <div className="rounded-lg border p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                    <p className="font-medium">Écoute dans Discord (Activité)</p>
+                    <p className="text-muted-foreground">
+                        {saved
+                            ? "Prête : /ecoute ouvre l'écoute dans Discord, sans messages gardés par Discord."
+                            : "Collez le secret client de l'application du bot (portail développeurs, onglet OAuth2) pour l'activer. Inutile si le bot est l'application de « Se connecter avec Discord » : son secret du .env sert alors."}
+                    </p>
+                </div>
+                {saved && !editing && (
+                    <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Changer le secret</Button>
+                )}
+            </div>
+            {(!saved || editing) && (
+                <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+                    <Label htmlFor="activity-secret" className="sr-only">Secret client Discord</Label>
+                    <Input id="activity-secret" type="password" autoComplete="off" value={secret}
+                           onChange={(e) => setSecret(e.target.value)} placeholder="Secret client"/>
+                    <Button type="submit" disabled={saving || secret.trim().length < 20}>
+                        {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>} Enregistrer
+                    </Button>
+                </form>
+            )}
+        </div>
     );
 }
 

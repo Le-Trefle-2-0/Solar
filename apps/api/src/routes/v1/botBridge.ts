@@ -30,7 +30,9 @@ import {
 const OPEN = ['waiting', 'started'];
 const DISCORD_ID = /^\d{15,22}$/;
 
-export type BotTicket = {ticketId: number; channelId: string; discordUserId: string; createdAt: Date};
+/** `activity`: the person follows the écoute in the Discord Activity (Solar's page inside Discord):
+ * the bot then sends them a notice without the message, not the message itself. */
+export type BotTicket = {ticketId: number; channelId: string; discordUserId: string; createdAt: Date; activity: boolean};
 
 export interface BotBridgeDeps {
     authenticate: (req: FastifyRequest) => Promise<string | null | undefined>;
@@ -48,7 +50,9 @@ export interface BotBridgeDeps {
     activeTickets: () => Promise<BotTicket[]>;
     findOpenTicketByChannel: (channelId: string) => Promise<BotTicket | null>;
     findOpenTicketByUser: (discordUserId: string) => Promise<BotTicket | null>;
-    createTicket: (discordUserId: string) => Promise<BotTicket>;
+    createTicket: (discordUserId: string, activity?: boolean) => Promise<BotTicket>;
+    /** The écoute followed in the Discord Activity (true) or in private messages (false). */
+    setActivityMode: (ticket: BotTicket, activity: boolean) => Promise<BotTicket>;
     /** Other écoutes waiting for a volunteer. */
     countWaiting: (exceptTicketId: number) => Promise<number>;
     /** Stores the user's message once per Discord message; returns null if already stored. */
@@ -69,12 +73,15 @@ export interface BotBridgeDeps {
     notify: (room: string | null, event: string, data: unknown) => Promise<void>;
 }
 
-const toBotTicket = (t: {id: number; channelId: string | null; discordUserID: string; createdAt: Date}): BotTicket =>
-    ({ticketId: t.id, channelId: t.channelId!, discordUserId: t.discordUserID, createdAt: t.createdAt});
+const isActivity = (metadata: unknown) =>
+    !!metadata && typeof metadata === 'object' && (metadata as {discordActivity?: unknown}).discordActivity === true;
+
+const toBotTicket = (t: {id: number; channelId: string | null; discordUserID: string; createdAt: Date; metadata?: unknown}): BotTicket =>
+    ({ticketId: t.id, channelId: t.channelId!, discordUserId: t.discordUserID, createdAt: t.createdAt, activity: isActivity(t.metadata)});
 
 const openDiscordTicket = {source: 'discord', statusName: {in: OPEN}, channelId: {not: null}} as const;
 
-const defaultDeps: BotBridgeDeps = {
+export const defaultBotBridgeDeps: BotBridgeDeps = {
     authenticate,
     getPermissions: getUserPermissions,
     permanence: () => getPermanenceStatus(),
@@ -91,14 +98,14 @@ const defaultDeps: BotBridgeDeps = {
         const t = await prisma.ticket.findFirst({where: {...openDiscordTicket, discordUserID: discordUserId}});
         return t ? toBotTicket(t) : null;
     },
-    createTicket: async (discordUserId) => {
+    createTicket: async (discordUserId, activity = false) => {
         const status = await prisma.ticketStatus.findUnique({where: {name: 'waiting'}});
         if (!status) throw new Error('status_missing');
         return prisma.$transaction(async (tx) => {
             const now = new Date();
             const ticket = await tx.ticket.create({
                 data: {
-                    discordUserID: discordUserId, source: 'discord', metadata: {}, createdAt: now, updatedAt: now,
+                    discordUserID: discordUserId, source: 'discord', metadata: activity ? {discordActivity: true} : {}, createdAt: now, updatedAt: now,
                     statusName: status.name, statusLabel: status.label,
                 },
             });
@@ -109,6 +116,15 @@ const defaultDeps: BotBridgeDeps = {
             });
             return toBotTicket(updated);
         });
+    },
+    setActivityMode: async (ticket, activity) => {
+        const row = await prisma.ticket.findUnique({where: {id: ticket.ticketId}, select: {metadata: true}});
+        const metadata = row?.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? row.metadata : {};
+        const updated = await prisma.ticket.update({
+            where: {id: ticket.ticketId},
+            data: {metadata: {...metadata, discordActivity: activity}, updatedAt: new Date()},
+        });
+        return toBotTicket(updated);
     },
     countWaiting: (exceptTicketId) => prisma.ticket.count({where: {statusName: 'waiting', id: {not: exceptTicketId}}}),
     saveUserMessage: async (ticket, discordMessageId, content, replyID) => {
@@ -183,7 +199,7 @@ const defaultDeps: BotBridgeDeps = {
     },
 };
 
-export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBridgeDeps = defaultDeps) {
+export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBridgeDeps = defaultBotBridgeDeps) {
     /** Only the bot account, with its API key. */
     async function requireBot(req: FastifyRequest, reply: FastifyReply): Promise<string | null> {
         const userId = await deps.authenticate(req);
@@ -236,7 +252,7 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
     app.get('/v1/bot/tickets/active', async (req, reply) => {
         if (!await requireBot(req, reply)) return;
         const tickets = await deps.activeTickets();
-        return reply.send({tickets: tickets.map(t => ({...publicTicket(t), discordUserId: t.discordUserId}))});
+        return reply.send({tickets: tickets.map(t => ({...publicTicket(t), discordUserId: t.discordUserId, activity: t.activity}))});
     });
 
     // Opening an écoute from Discord (#296, #300): one per person, only during a permanence
@@ -254,7 +270,8 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
             return reply.status(403).send({error: 'permanence_closed', nextOpening: permanence.nextOpening, ...(notice ? {notice} : {})});
         }
 
-        const ticket = await deps.createTicket(discordUserId);
+        // Followed in the Activity from the start: no volunteer message ever goes to Discord
+        const ticket = await deps.createTicket(discordUserId, true);
         await deps.notify(null, 'updateRequest', {channelId: ticket.channelId});
         // A new écoute waits for a volunteer: the desktop app tells those who may assign it
         await deps.notify(null, 'ticketOpened', {ticketId: ticket.ticketId, channelId: ticket.channelId});

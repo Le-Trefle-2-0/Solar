@@ -20,7 +20,7 @@ export interface DiscordChannels {
 export interface BotConfig extends Omit<DiscordChannels, 'helpChannelId'> {
     discordToken: string;
     guildId: string;
-    links: {helpChannelId: string; siteUrl: string; inviteUrl: string};
+    links: {helpChannelId: string; siteUrl: string; inviteUrl: string; userInstallUrl?: string};
     apiBaseUrl: string;
     wsUrl: string;
     apiKey: string;

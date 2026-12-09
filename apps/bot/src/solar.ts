@@ -14,7 +14,8 @@ export type PermanenceStatus =
         cutOff?: {at: string; end: string}; notice?: string | null};
 
 export type TicketRef = {ticketId: number; channelId: string; reference: string};
-export type ActiveTicket = TicketRef & {discordUserId: string};
+/** `activity`: followed in the Discord Activity, where the person reads the messages themselves. */
+export type ActiveTicket = TicketRef & {discordUserId: string; activity?: boolean};
 /** `replyToDiscordId`: the Discord message the volunteer answered, if any. */
 export type PendingMessage = {id: number; content: string; timestamp: number; replyToDiscordId?: string | null};
 /** Volunteers' reactions on a message, and the Discord message it is. */

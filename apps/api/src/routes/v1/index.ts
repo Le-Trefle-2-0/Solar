@@ -20,6 +20,7 @@ import {registerVoiceRoutes} from './voice.js';
 import {registerInternalVoiceRoutes} from './internalVoice.js';
 import {registerDirectCallRoutes} from './directCall.js';
 import {registerBotBridgeRoutes} from './botBridge.js';
+import {registerDiscordActivityRoutes} from './discordActivity.js';
 import {registerTicketInfoRoutes} from './ticketInfo.js';
 import {registerPresenceRoutes} from './presence.js';
 import {registerEngagementRoutes} from './engagement.js';
@@ -63,6 +64,7 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerInternalVoiceRoutes(app);
     await registerDirectCallRoutes(app);
     await registerBotBridgeRoutes(app);
+    await registerDiscordActivityRoutes(app);
     await registerTicketInfoRoutes(app);
     await registerPresenceRoutes(app);
     await registerEngagementRoutes(app);

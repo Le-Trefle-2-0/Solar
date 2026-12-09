@@ -132,7 +132,7 @@ Toutes facultatives.
 | `WS_RELAX_JWT` | WebSocket | `true` : ne vérifie plus l'émetteur ni l'audience des JWT (dépannage seulement) |
 | `NEXT_PUBLIC_WS_HOST`, `NEXT_PUBLIC_WS_TRANSPORTS`, `NEXT_PUBLIC_WS_REJECT_UNAUTHORIZED` | web (au build) | Connexion du navigateur au serveur WebSocket ; `NEXT_PUBLIC_WS_URL` l'emporte sur `NEXT_PUBLIC_WS_HOST` |
 | `WS_HOST`/`WS_PORT`, `API_HOST`/`API_PORT`, `VOICE_HOST`/`VOICE_PORT`, `STORAGE_HOST`/`STORAGE_PORT` | chacun | Adresse d'écoute |
-| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | web | Connexion avec Discord |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | web, api | Connexion avec Discord ; l'écoute dans Discord si le bot est cette application |
 | `GROQ_API_KEY` | web | Résumé automatique des offres de recrutement |
 | `HELLOASSO_CLIENT_ID`, `HELLOASSO_CLIENT_SECRET`, `HELLOASSO_ORGANIZATION_SLUG` | web | Dons et paiements de la boutique (`/boutique`) |
 | `HELLOASSO_API_URL` | web | Facultatif : `https://api.helloasso-sandbox.com` pour essayer les paiements avec des cartes de test (production par défaut) |
@@ -212,6 +212,33 @@ messages à remettre sont lus dans Solar, ce qui lui permet de reprendre après 
 - **Écoute** : messages privés relayés dans les deux sens, sans identifier le bénévole, avec les réponses à un message
   et les réactions (emojis Unicode ; les réactions des bénévoles apparaissent comme celles du bot) ; indicateur de saisie ;
   fermeture par l'usager (bouton « Fermer l'écoute ») ou par le bénévole ; lien d'appel quand le bénévole passe en vocal.
+- **Sans le serveur** : le bot s'ajoute aussi au compte Discord de chacun (« Ajouter à mon compte » sur son profil,
+  ou le lien « Sur un compte » de la page d'administration, à partager). La commande `/ecoute` ouvre alors une écoute
+  depuis ses messages privés, et `/fermer` la ferme ; elles marchent aussi sur le serveur. Au démarrage, le bot
+  enregistre ces commandes et active lui-même l'installation sur un compte (portail développeurs, Installation >
+  User Install).
+- **Écoute dans Discord (Activité, prototype)** : l'écoute a lieu uniquement dans une page de Solar affichée dans
+  Discord (`apps/web/app/discord/activity`), jamais en messages privés : Discord ne garde aucun message de l'écoute.
+  Elle ne se lance que dans les messages privés du bot (`/ecoute`, « Ouvrir une écoute », « Ouvrir l'écoute ») ; la
+  commande « Lancer » des Activités y est limitée au démarrage du bot, et la page refuse de s'ouvrir sur un serveur,
+  où Discord montrerait aux membres qui l'a lancée. Depuis le serveur, « Ouvrir une écoute » ouvre l'écoute et
+  renvoie vers les messages privés du bot, où « Ouvrir l'écoute » l'affiche. Le bot ne prévient que par un message
+  sans contenu (« un bénévole t'a répondu », bouton pour rouvrir l'écoute), remplacé à chaque réponse. Ce que la
+  personne écrit encore au bot en privé pendant une écoute est transmis au bénévole, avec un rappel d'écrire dans
+  l'écoute ; sans écoute, le bot explique que les messages privés ne sont plus lus. Si Discord ne peut pas afficher
+  l'Activité, le bot renvoie vers l'application Discord ou le site, jamais vers les messages privés. À la fermeture,
+  le bot supprime ses propres messages de la conversation privée (ceux de la personne ne peuvent être supprimés que
+  par elle). Le trafic passe par le relais de Discord (`<id>.discordsays.com`), qui masque l'adresse IP de la
+  personne. **À activer en production seulement une fois l'Activité configurée** pour le bot de production : sans
+  elle, plus aucune écoute ne peut s'ouvrir depuis Discord.
+  Mise en place sur le portail développeurs : **Activities > Settings**, activer les Activités (et iOS / Android) ;
+  **Activities > URL Mappings** : `/` vers le site, `/api` vers l'API et `/ws` vers le service temps réel (sans
+  `https://` ; la page les appelle par `/.proxy/api` et `/.proxy/ws`). Discord ouvre la racine avec `frame_id` et
+  `instance_id` : le site y sert alors l'écoute (`next.config.ts`). En local, `cloudflared tunnel --url
+  http://localhost:3000` (puis 3001 et 3002) donne trois adresses publiques à y mettre ; puis, si le bot
+  n'est pas l'application de `DISCORD_CLIENT_ID` (dont le `DISCORD_CLIENT_SECRET` sert alors), coller le **secret
+  client** de l'application du bot (onglet OAuth2) dans Administration > Paramètres > Bot Discord. Aperçu des écrans hors de
+  Discord : `/discord/activity?preview=welcome` (ou `closed`, `waiting`, `chat`, `ended`, `error`).
 - **Non pris en charge pour l'instant** : images (#301), signalements et levée d'anonymat (#302).
 
 **Mise en place** : dans **Administration > Paramètres, section Bot Discord**, « Configurer le bot » guide pas à pas :
@@ -239,8 +266,9 @@ API_BASE_URL=http://localhost:3001
 WS_INTERNAL_URL=http://localhost:5000
 ```
 
-Sur le portail développeurs Discord, le bot n'a besoin d'aucun intent privilégié. L'invitation lui donne seulement :
-voir les salons, envoyer des messages et des liens intégrés, lire l'historique. Les appels vocaux se font dans Solar
+Sur le portail développeurs Discord, le bot n'a besoin d'aucun intent privilégié, sauf « Message Content » quand le
+chat bénévoles est relié à un salon. L'invitation lui donne seulement : voir les salons, envoyer des messages et des
+liens intégrés, lire l'historique, gérer les webhooks (chat bénévoles), et ses commandes. Les appels vocaux se font dans Solar
 (le bot envoie le lien en message privé) : le bot ne gère aucun salon vocal sur Discord.
 
 **Équipe de la page d'accueil** : dans Administration > Paramètres, section Équipe, une personne peut être importée
