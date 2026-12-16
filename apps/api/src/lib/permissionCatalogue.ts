@@ -13,7 +13,7 @@ export const ALL_PERMISSIONS = [
     'permanence.unregister_other_all', 'permanence.unregister_other_user',
     'permanence.register_other_all', 'permanence.register_other_user',
     'messages.manage', 'messages.delete', 'messages.purge_channel', 'newsletters.manage',
-    'roles.manage', 'settings.manage', 'recruitments.manage', 'shop.manage', 'finance.manage',
+    'roles.manage', 'settings.manage', 'recruitments.manage', 'recruitments.review', 'shop.manage', 'finance.manage',
     'system.debug', 'admin.sudo',
 ] as const;
 

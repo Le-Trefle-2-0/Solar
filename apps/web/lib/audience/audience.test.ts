@@ -18,7 +18,7 @@ const MAC_FIREFOX = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14.4; rv:125.0) Geck
 
 test("only the public site is counted, never the volunteers' space, sign-in, calls or the API", () => {
     for (const p of ["/", "/don", "/benevoles/abc", "/boutique/t-shirt", "/faq"]) assert.ok(isCountedPath(p), p);
-    for (const p of ["/app", "/app/admin", "/auth/sign-in", "/settings", "/vocal/x", "/api/pulse", "/_next/static/x", "/discord/activity"]) assert.ok(!isCountedPath(p), p);
+    for (const p of ["/app", "/app/admin", "/auth/sign-in", "/settings", "/vocal/x", "/api/pulse", "/_next/static/x", "/discord/activity", "/candidature/abc"]) assert.ok(!isCountedPath(p), p);
 });
 
 test("paths lose their query string, an order's number and token-like segments", () => {

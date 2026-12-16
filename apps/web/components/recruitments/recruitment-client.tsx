@@ -1,34 +1,47 @@
 "use client";
 
-import {useMemo, useRef, useState} from "react";
+import {useMemo, useState} from "react";
+import {usePointerReorder} from "@/hooks/use-pointer-reorder";
 import {useConfirm} from "@/components/ui/confirm-dialog";
 import type {Recruitment} from "../../../../generated/prisma";
 import {Button} from "@/components/ui/button";
 import * as Icons from "lucide-react";
-import {BellRing, Edit, GripVertical, Plus, Trash2, Users} from "lucide-react";
+import {BellRing, Edit, GripVertical, Inbox, Plus, Trash2, Users} from "lucide-react";
+import Link from "next/link";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
 import {RecruitmentDialog} from "./recruitment-dialog";
 import {deleteRecruitment, getWaitingCount, reorderRecruitments, toggleRecruitment} from "@/app/actions/recruitments";
-import {compareRecruitments, openingWarning, waitingLabel} from "@/lib/recruitments";
+import {applicationsLabel, compareRecruitments, type MessageTemplates, openingWarning, type RecruitmentStage, waitingLabel} from "@/lib/recruitments";
+import type {ReviewerCandidate} from "./reviewer-picker";
 import {toast} from "sonner";
 import {Badge} from "@/components/ui/badge";
 import {Switch} from "@/components/ui/switch";
 import {cn} from "@/lib/utils";
 
-/** A recruitment with how many people wait for it to open (#327). */
-export type RecruitmentRow = Recruitment & { waitingCount: number };
+/** A recruitment with how many people wait for it to open (#327), its steps and applications. */
+export type RecruitmentRow = Omit<Recruitment, "stages" | "messageTemplates"> & {
+    stages: RecruitmentStage[];
+    messageTemplates: MessageTemplates;
+    interviewers: {userId: string; required: boolean}[];
+    waitingCount: number;
+    applicationCount: number;
+};
 
 interface RecruitmentClientProps {
     initialData: RecruitmentRow[];
+    reviewerCandidates: ReviewerCandidate[];
+    categories: {id: string; name: string; memberIds: string[]}[];
+    /** Roles a retained person can be invited with */
+    roles: string[];
+    /** Applications kept in Solar (lib/recruitmentWorkflow.ts) */
+    solar: boolean;
 }
 
-export function RecruitmentClient({initialData}: RecruitmentClientProps) {
+export function RecruitmentClient({initialData, reviewerCandidates, categories, roles, solar}: RecruitmentClientProps) {
     const [confirm, confirmDialog] = useConfirm();
     const [recruitments, setRecruitments] = useState<RecruitmentRow[]>(initialData);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
     const [editingRecruitment, setEditingRecruitment] = useState<RecruitmentRow | null>(null);
-    const [dragged, setDragged] = useState<string | null>(null);
-    const moved = useRef(false);
 
     // Open ones first, then closed ones, each in the chosen order
     const sorted = useMemo(() => [...recruitments].sort(compareRecruitments), [recruitments]);
@@ -54,6 +67,13 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
         return placed;
     };
 
+    // Dragged by the handle (mouse, pen or finger): the card under it takes the dragged one's place
+    const reorder = usePointerReorder({
+        onOver: (from, to) => moveTo(from, to) ? from : null,
+        onEnd: moved => { if (moved) saveOrder(sorted); },
+    });
+    const dragged = reorder.dragged;
+
     /** Keyboard alternative to dragging (Alt + ↑ / ↓ on the handle): one place before or after. */
     const step = (id: string, delta: -1 | 1) => {
         const target = sorted[sorted.findIndex(r => r.id === id) + delta];
@@ -72,7 +92,15 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
     };
 
     const handleDelete = async (id: string) => {
-        if (!await confirm({title: "Supprimer ce recrutement ?", action: "Supprimer", destructive: true})) return;
+        const count = recruitments.find(r => r.id === id)?.applicationCount ?? 0;
+        if (!await confirm({
+            title: "Supprimer ce recrutement ?",
+            description: count > 0
+                ? `Ses ${applicationsLabel(count).toLowerCase()} sont effacées avec lui, notes comprises. Pour ne plus en recevoir, fermez-le plutôt.`
+                : undefined,
+            action: "Supprimer",
+            destructive: true,
+        })) return;
 
         try {
             const result = await deleteRecruitment(id);
@@ -125,7 +153,7 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-sm text-muted-foreground">
                     {recruitments.length > 1 && <>
-                        Glissez les recrutements pour choisir leur ordre sur la page Devenir bénévole (au clavier : Alt + ↑ / ↓).
+                        Glissez les recrutements par leur poignée pour choisir leur ordre sur la page Devenir bénévole (au clavier : Alt + ↑ / ↓).
                         Les recrutements fermés s&apos;affichent toujours après ceux qui sont ouverts.
                     </>}
                 </p>
@@ -138,29 +166,16 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
                 {sorted.map((recruitment) => {
                     const Icon = (Icons as any)[recruitment.icon || "Users"] || Icons.Users;
                     return (
-                        <Card key={recruitment.id} draggable
-                              onDragStart={e => {
-                                  setDragged(recruitment.id);
-                                  moved.current = false;
-                                  e.dataTransfer.effectAllowed = "move";
-                              }}
-                              onDragOver={e => {
-                                  if (dragged === null) return;
-                                  e.preventDefault();
-                                  if (dragged !== recruitment.id && moveTo(dragged, recruitment.id)) moved.current = true;
-                              }}
-                              onDragEnd={() => {
-                                  if (dragged !== null && moved.current) saveOrder(sorted);
-                                  setDragged(null);
-                              }}
+                        <Card key={recruitment.id} {...reorder.item(recruitment.id)}
                               className={cn("flex flex-col p-4 transition",
                                   dragged === recruitment.id && "border-dashed border-primary opacity-40")}>
                             <CardHeader className="p-0">
                                 <div className="flex items-center justify-between">
                                     <div className="flex min-w-0 items-center gap-2">
                                         <button type="button"
-                                                className="-ml-1 shrink-0 cursor-grab rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"
+                                                className="-ml-1 shrink-0 cursor-grab touch-none select-none rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"
                                                 aria-label={`Déplacer « ${recruitment.title} » (Alt + flèche haut ou bas)`}
+                                                {...reorder.handle(recruitment.id)}
                                                 onKeyDown={e => {
                                                     if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
                                                     e.preventDefault();
@@ -216,6 +231,13 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
                                 <div className="text-xs text-muted-foreground">
                                     Créé le {new Date(recruitment.createdAt).toLocaleDateString()}
                                 </div>
+                                {solar && (
+                                    <Link href={`/app/recruitments/candidatures?recrutement=${recruitment.id}`}
+                                          className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+                                        <Inbox aria-hidden className="h-4 w-4"/>
+                                        {applicationsLabel(recruitment.applicationCount)}
+                                    </Link>
+                                )}
                                 {!recruitment.enabled && (
                                     <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"
                                          title="Chacune recevra un e-mail de rappel à l'ouverture">
@@ -246,6 +268,10 @@ export function RecruitmentClient({initialData}: RecruitmentClientProps) {
                 recruitment={editingRecruitment}
                 onSave={handleSave}
                 confirm={confirm}
+                reviewerCandidates={reviewerCandidates}
+                categories={categories}
+                roles={roles}
+                solar={solar}
             />
         </div>
     );

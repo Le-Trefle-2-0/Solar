@@ -1,9 +1,11 @@
-import {auth} from "@/lib/auth";
 import {can, getAccess} from "@/lib/userPermissions";
-import {headers} from "next/headers";
 import {redirect} from "next/navigation";
-import {getRecruitments} from "@/lib/recruitmentQueries";
+import {getCategories, getMemberRoles, getRecruitments, getReviewerCandidates} from "@/lib/recruitmentQueries";
+import {CategoryManager} from "@/components/recruitments/category-manager";
 import {RecruitmentClient} from "@/components/recruitments/recruitment-client";
+import {RecruitmentTabs} from "@/components/recruitments/recruitment-tabs";
+import {WorkflowSwitch} from "@/components/recruitments/workflow-switch";
+import {usesSolarApplications} from "@/lib/recruitmentWorkflow";
 
 import {constructMetadata} from "@/lib/metadata";
 import {Page} from "@/components/ui";
@@ -14,25 +16,23 @@ export const metadata = constructMetadata({
 });
 
 export default async function RecruitmentsPage() {
-    const session = await auth.api.getSession({
-        headers: await headers(),
-    });
-
-    if (!session) {
-        redirect("/app");
-    }
-
     // Permission-based: role names grant nothing by themselves
     const access = await getAccess();
-    if (!access || !can(access.permissions, 'recruitments.manage')) {
-        redirect("/app");
+    if (!access) redirect("/app");
+    const solar = await usesSolarApplications();
+    if (!can(access.permissions, 'recruitments.manage')) {
+        // Recruiters handle applications, without configuring the recruitments
+        redirect(solar && can(access.permissions, 'recruitments.review') ? "/app/recruitments/candidatures" : "/app");
     }
 
-    const recruitments = await getRecruitments();
+    const [recruitments, reviewerCandidates, roles, categories] = await Promise.all([getRecruitments(), getReviewerCandidates(), getMemberRoles(), getCategories()]);
 
     return (
-        <Page title="Recrutements" description="Gérez les candidatures et les nouveaux membres">
-            <RecruitmentClient initialData={recruitments}/>
+        <Page title="Recrutements" description="Les annonces publiées sur le site, leurs formulaires, et qui traite leurs candidatures">
+            <WorkflowSwitch solar={solar}/>
+            {solar && <RecruitmentTabs active="campaigns" manages/>}
+            {solar && <CategoryManager categories={categories} candidates={reviewerCandidates}/>}
+            <RecruitmentClient initialData={recruitments} reviewerCandidates={reviewerCandidates} categories={categories} roles={roles} solar={solar}/>
         </Page>
     );
 }

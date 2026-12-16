@@ -11,7 +11,7 @@ import {io, type Socket} from "socket.io-client";
  */
 
 /** "direct": a call in a private conversation, between its two members */
-export type VoiceRoomType = "permanence" | "ticket" | "direct";
+export type VoiceRoomType = "permanence" | "ticket" | "direct" | "interview";
 export type VoiceStatus = "idle" | "connecting" | "connected" | "reconnecting" | "ended" | "error";
 
 export interface VoiceParticipant {
@@ -27,7 +27,12 @@ export interface VoiceParticipant {
 export interface VoiceSessionEvents {
     onStatus?: (status: VoiceStatus, error?: string) => void;
     onParticipants?: (participants: VoiceParticipant[]) => void;
+    /** The cameras on, by participant (one's own included, under its peerId) */
+    onVideos?: (videos: Record<string, MediaStream>) => void;
 }
+
+/** The rooms where a camera may be turned on (as the voice service allows) */
+export const VIDEO_ROOMS: readonly VoiceRoomType[] = ["interview"];
 
 export type VoiceAuth = {jwt: string} | {voiceToken: {channelId: string; exp: number; t: string}};
 
@@ -42,6 +47,7 @@ export const VOICE_ERRORS: Record<string, string> = {
     forbidden: "Vous n'avez pas accès à ce salon vocal.",
     api_unavailable: "Le service vocal est momentanément indisponible.",
     microphone: "L'accès au micro a été refusé. Autorisez-le dans votre navigateur pour parler.",
+    camera: "La caméra n'a pas pu s'ouvrir : autorisez-la dans votre navigateur, ou vérifiez qu'une autre application ne l'utilise pas.",
     connection: "Impossible de joindre le service vocal.",
 };
 
@@ -60,7 +66,10 @@ export class VoiceSession {
     private recvTransport: Transport | null = null;
     private producer: Producer | null = null;
     private stream: MediaStream | null = null;
-    private consumers = new Map<string, {consumer: Consumer; audio: HTMLAudioElement; peerId: string}>();
+    private consumers = new Map<string, {consumer: Consumer; audio: HTMLAudioElement | null; peerId: string}>();
+    /** The cameras of the others, and one's own */
+    private videos = new Map<string, MediaStream>();
+    private camera: {stream: MediaStream; producer: Producer} | null = null;
     /** Producers announced before the receiving transport existed, and those already consumed. */
     private pendingProducers: string[] = [];
     private consumedProducers = new Set<string>();
@@ -89,6 +98,59 @@ export class VoiceSession {
 
     private emitParticipants() {
         this.events.onParticipants?.([...this.participants.values()]);
+    }
+
+    private emitVideos() {
+        const all = Object.fromEntries(this.videos);
+        if (this.camera && this.selfId) all[this.selfId] = this.camera.stream;
+        this.events.onVideos?.(all);
+    }
+
+    /** Whether a camera may be turned on in this room */
+    get canVideo() {
+        return VIDEO_ROOMS.includes(this.room.type) && !this.listenOnly;
+    }
+
+    get cameraOn() {
+        return !!this.camera;
+    }
+
+    /** Turns the camera on (in a video room, once connected). Throws "camera" when it cannot open. */
+    async startCamera(): Promise<void> {
+        if (!this.canVideo || this.camera || !this.sendTransport || this.closed) return;
+        let stream: MediaStream;
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: {width: {ideal: 640}, height: {ideal: 480}, frameRate: {ideal: 24, max: 30}, facingMode: "user"},
+                audio: false,
+            });
+        } catch {
+            throw new Error("camera");
+        }
+        if (this.closed || !this.sendTransport) {
+            stream.getTracks().forEach(t => t.stop());
+            return;
+        }
+        const track = stream.getVideoTracks()[0];
+        const producer = await this.sendTransport.produce({track, encodings: [{maxBitrate: 700_000}]});
+        this.camera = {stream, producer};
+        // Turned off from the browser (its own controls, a device unplugged): off for the others too
+        track.addEventListener("ended", () => void this.stopCamera());
+        this.emitVideos();
+    }
+
+    async stopCamera(): Promise<void> {
+        const camera = this.camera;
+        if (!camera) return;
+        this.camera = null;
+        try {
+            camera.producer.close();
+        } catch {
+            // already closed
+        }
+        camera.stream.getTracks().forEach(t => t.stop());
+        this.emitVideos();
+        await this.request("closeVideo").catch(() => undefined);
     }
 
     private request<T>(event: string, payload?: unknown): Promise<Ack<T>> {
@@ -145,7 +207,7 @@ export class VoiceSession {
             const joined = await this.request<{
                 rtpCapabilities: any;
                 self: {peerId: string};
-                peers: {peerId: string; name: string; muted: boolean; producerId: string | null; support?: boolean}[];
+                peers: {peerId: string; name: string; muted: boolean; producerId: string | null; videoProducerId?: string | null; support?: boolean}[];
             }>("join", {room: this.room, ...(this.listenOnly ? {support: true} : {})});
             this.selfId = joined.self.peerId;
             this.participants.set(this.selfId, {
@@ -168,7 +230,10 @@ export class VoiceSession {
                 if (this.muted) await this.request("setMuted", {muted: true}).catch(() => undefined);
             }
 
-            for (const p of joined.peers) if (p.producerId) await this.consume(p.producerId);
+            for (const p of joined.peers) {
+                if (p.producerId) await this.consume(p.producerId);
+                if (p.videoProducerId) await this.consume(p.videoProducerId).catch(() => undefined);
+            }
             // Someone who started speaking while the transports were being set up: heard too
             for (const producerId of this.pendingProducers.splice(0)) await this.consume(producerId).catch(() => undefined);
             if (!this.closed) this.status("connected");
@@ -215,12 +280,19 @@ export class VoiceSession {
         // Announced twice (in the join answer and as an event): one consumer only
         if (this.consumedProducers.has(producerId)) return;
         this.consumedProducers.add(producerId);
-        const params = await this.request<{id: string; producerId: string; peerId: string; kind: "audio"; rtpParameters: any}>(
+        const params = await this.request<{id: string; producerId: string; peerId: string; kind: "audio" | "video"; rtpParameters: any}>(
             "consume", {transportId: this.recvTransport.id, producerId, rtpCapabilities: this.device.rtpCapabilities},
         );
         const consumer = await this.recvTransport.consume({
             id: params.id, producerId: params.producerId, kind: params.kind, rtpParameters: params.rtpParameters,
         });
+        if (params.kind === "video") {
+            this.consumers.set(consumer.id, {consumer, audio: null, peerId: params.peerId});
+            this.videos.set(params.peerId, new MediaStream([consumer.track]));
+            await this.request("resumeConsumer", {consumerId: consumer.id});
+            this.emitVideos();
+            return;
+        }
         const audio = new Audio();
         audio.autoplay = true;
         audio.srcObject = new MediaStream([consumer.track]);
@@ -248,6 +320,15 @@ export class VoiceSession {
             this.consume(producerId).catch(() => undefined);
         });
         s.on("consumerClosed", ({consumerId}: {consumerId: string}) => this.dropConsumer(consumerId));
+        // A camera turned off: its picture goes (its consumer closes too)
+        s.on("peerVideo", ({peerId, on}: {peerId: string; on: boolean}) => {
+            if (on || !this.videos.has(peerId)) return;
+            for (const [id, c] of this.consumers) {
+                if (c.peerId === peerId && !c.audio) this.dropConsumer(id);
+            }
+            this.videos.delete(peerId);
+            this.emitVideos();
+        });
         s.on("peerMuted", ({peerId, muted}: {peerId: string; muted: boolean}) => {
             const p = this.participants.get(peerId);
             if (p) p.muted = muted;
@@ -280,7 +361,11 @@ export class VoiceSession {
         const c = this.consumers.get(id);
         if (!c) return;
         c.consumer.close();
-        c.audio.srcObject = null;
+        if (c.audio) c.audio.srcObject = null;
+        else if (this.videos.has(c.peerId)) {
+            this.videos.delete(c.peerId);
+            this.emitVideos();
+        }
         this.consumers.delete(id);
     }
 
@@ -312,6 +397,12 @@ export class VoiceSession {
         for (const id of [...this.consumers.keys()]) this.dropConsumer(id);
         this.pendingProducers = [];
         this.consumedProducers.clear();
+        if (this.camera) {
+            this.camera.stream.getTracks().forEach(t => t.stop());
+            this.camera = null;
+        }
+        this.videos.clear();
+        this.events.onVideos?.({});
         try {
             this.producer?.close();
             this.sendTransport?.close();

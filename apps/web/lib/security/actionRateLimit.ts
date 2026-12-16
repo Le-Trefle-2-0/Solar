@@ -14,6 +14,8 @@ const HOUR = 60 * 60 * 1000;
 export const PUBLIC_ACTION_RULES = {
     contact: {max: 5, windowMs: HOUR},
     application: {max: 5, windowMs: HOUR},
+    // From an application's private link: answers, withdrawal, booking an interview
+    applicationReply: {max: 30, windowMs: HOUR},
     waitlist: {max: 10, windowMs: HOUR},
     newsletter: {max: 10, windowMs: HOUR},
     // Each one asks HelloAsso for a checkout (#280)

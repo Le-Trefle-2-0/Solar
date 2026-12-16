@@ -11,6 +11,7 @@ import {Switch} from "@/components/ui/switch";
 import * as Icons from "lucide-react";
 import {Crown, GripVertical, Lock, Plus, RotateCcw, Shield, Trash2} from "lucide-react";
 import {useFitToScreen} from "@/hooks/use-fit-to-screen";
+import {usePointerReorder} from "@/hooks/use-pointer-reorder";
 import {IconPicker} from "@/components/ui/icon-picker";
 import {ALL_PERMISSIONS, PERMISSION_METADATA} from "@/lib/permissions";
 import {toast} from "sonner";
@@ -110,7 +111,6 @@ export function RolesManager() {
     const [loading, setLoading] = useState(true);
     useFitToScreen(gridRef, {ready: !loading});
     const [editingRole, setEditingRole] = useState<Partial<Role> | null>(null);
-    const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
     const debounceTimeout = useRef<NodeJS.Timeout | null>(null);
 
     // Same rules as the API (roleAssignment.ts): roles strictly below your rank, permissions you hold.
@@ -181,26 +181,21 @@ export function RolesManager() {
         fetchRoles();
     };
 
-    const onDragStart = (e: React.DragEvent, index: number) => {
-        if (!canEditRoles || !canManage(roles[index])) {
-            e.preventDefault();
-            return;
-        }
-        setDraggedIndex(index);
-        e.dataTransfer.effectAllowed = "move";
-    };
-
-    const onDragOver = (e: React.DragEvent, index: number) => {
-        e.preventDefault();
-        // Never drop above or among roles you cannot manage
-        if (draggedIndex === null || draggedIndex === index || !canManage(roles[index])) return;
-
-        const newRoles = [...roles];
-        const [movedRole] = newRoles.splice(draggedIndex, 1);
-        newRoles.splice(index, 0, movedRole);
-        setDraggedIndex(index);
-        setRoles(newRoles);
-    };
+    // Dragged by the handle (mouse, pen or finger): the role under it takes the dragged one's place,
+    // never above or among roles you cannot manage
+    const reorder = usePointerReorder({
+        onOver: (fromId, toId) => {
+            const from = roles.findIndex(r => r.id === fromId);
+            const to = roles.findIndex(r => r.id === toId);
+            if (from < 0 || to < 0 || !canEditRoles || !canManage(roles[from]) || !canManage(roles[to])) return null;
+            const newRoles = [...roles];
+            const [movedRole] = newRoles.splice(from, 1);
+            newRoles.splice(to, 0, movedRole);
+            setRoles(newRoles);
+            return fromId;
+        },
+        onEnd: moved => { if (moved) updateRolesOrder(roles); },
+    });
 
     /** Keyboard alternative to dragging (Alt + ↑ / ↓ on the role): one place up (-1) or down (+1). */
     const moveRole = (index: number, step: -1 | 1) => {
@@ -210,13 +205,6 @@ export function RolesManager() {
         [newRoles[index], newRoles[target]] = [newRoles[target], newRoles[index]];
         setRoles(newRoles);
         updateRolesOrder(newRoles);
-    };
-
-    const onDragEnd = () => {
-        if (draggedIndex !== null) {
-            updateRolesOrder(roles);
-        }
-        setDraggedIndex(null);
     };
 
     const handleDelete = async (id: string) => {
@@ -366,11 +354,8 @@ export function RolesManager() {
                             return (
                                 <div
                                     key={role.id}
-                                    draggable={manageable}
-                                    onDragStart={(e) => onDragStart(e, index)}
-                                    onDragOver={(e) => onDragOver(e, index)}
-                                    onDragEnd={onDragEnd}
-                                    className={`flex items-center justify-between p-3 rounded-lg border transition-all cursor-pointer select-none ${editingRole?.id === role.id ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'hover:bg-muted'} ${draggedIndex === index ? 'opacity-40 border-primary border-dashed' : ''}`}
+                                    {...reorder.item(role.id)}
+                                    className={`flex items-center justify-between p-3 rounded-lg border transition-all cursor-pointer select-none ${editingRole?.id === role.id ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'hover:bg-muted'} ${reorder.dragged === role.id ? 'opacity-40 border-primary border-dashed' : ''}`}
                                     onClick={() => setEditingRole({...role})}
                                 >
                                     {/* The row's button: opens the role, with the keyboard too */}
@@ -388,7 +373,8 @@ export function RolesManager() {
                                             }}>
                                         <span
                                             aria-hidden
-                                            className={manageable ? "cursor-grab active:cursor-grabbing text-muted-foreground/50 hover:text-primary transition-colors" : "text-muted-foreground/40"}
+                                            {...(manageable ? reorder.handle(role.id) : {})}
+                                            className={manageable ? "cursor-grab touch-none select-none active:cursor-grabbing text-muted-foreground/50 hover:text-primary transition-colors" : "text-muted-foreground/40"}
                                             title={manageable ? "Déplacer" : "Rôle égal ou supérieur au vôtre"}>
                                             {manageable ? <GripVertical className="h-4 w-4"/> : <Lock className="h-4 w-4"/>}
                                         </span>

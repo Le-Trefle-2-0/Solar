@@ -133,7 +133,8 @@ Toutes facultatives.
 | `NEXT_PUBLIC_WS_HOST`, `NEXT_PUBLIC_WS_TRANSPORTS`, `NEXT_PUBLIC_WS_REJECT_UNAUTHORIZED` | web (au build) | Connexion du navigateur au serveur WebSocket ; `NEXT_PUBLIC_WS_URL` l'emporte sur `NEXT_PUBLIC_WS_HOST` |
 | `WS_HOST`/`WS_PORT`, `API_HOST`/`API_PORT`, `VOICE_HOST`/`VOICE_PORT`, `STORAGE_HOST`/`STORAGE_PORT` | chacun | Adresse d'écoute |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | web, api | Connexion avec Discord ; l'écoute dans Discord si le bot est cette application |
-| `GROQ_API_KEY` | web | Résumé automatique des offres de recrutement |
+| `GROQ_API_KEY` | web | Résumé automatique des offres de recrutement (modèle choisi dans Configuration › Site public) |
+| `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` | web | Entretiens sur Microsoft Teams : application Entra ID avec la permission d'application `Calendars.ReadWrite` (consentement administrateur) |
 | `HELLOASSO_CLIENT_ID`, `HELLOASSO_CLIENT_SECRET`, `HELLOASSO_ORGANIZATION_SLUG` | web | Dons et paiements de la boutique (`/boutique`) |
 | `HELLOASSO_API_URL` | web | Facultatif : `https://api.helloasso-sandbox.com` pour essayer les paiements avec des cartes de test (production par défaut) |
 | `NEXT_PUBLIC_KLIPY_KEY` | web (au build) | GIF dans le chat (clé « Web » du Partner Panel de KLIPY ; l'API de Tenor a fermé en juin 2026) |

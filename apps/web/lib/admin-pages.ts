@@ -13,7 +13,8 @@ export const ADMIN_GROUPS = [
 
 export const ADMIN_PAGES = [
     {id: "users", label: "Bénévoles", url: "/app/admin/users", also: ["/app/admin/user"], group: "gestion", permission: "management.manage_accounts"},
-    {id: "recruitments", label: "Recrutement", url: "/app/recruitments", group: "gestion", permission: "recruitments.manage"},
+    // Managers configure the recruitments; recruiters (recruitments.review) handle their applications there
+    {id: "recruitments", label: "Recrutement", url: "/app/recruitments", group: "gestion", permission: ["recruitments.manage", "recruitments.review"]},
     {id: "history", label: "Historique", url: "/app/admin/history", group: "gestion", permission: "management.ticket_history"},
     {id: "stats", label: "Statistiques", url: "/app/admin/stats", group: "gestion", permission: "management.view_stats"},
     {id: "audience", label: "Audience du site", url: "/app/admin/audience", group: "gestion", permission: "management.view_audience"},
@@ -23,7 +24,7 @@ export const ADMIN_PAGES = [
     {id: "newsletters", label: "Newsletter", url: "/app/newsletters", group: "boutique", permission: "newsletters.manage"},
     {id: "system", label: "Journaux et diagnostic", url: "/app/admin/system", group: "system", permission: "system.debug"},
     {id: "bugs", label: "Problèmes signalés", url: "/app/admin/bugs", group: "system", permission: "system.debug"},
-] as const satisfies readonly {id: string; label: string; url: string; also?: readonly string[]; group: typeof ADMIN_GROUPS[number]["id"]; permission: string}[];
+] as const satisfies readonly {id: string; label: string; url: string; also?: readonly string[]; group: typeof ADMIN_GROUPS[number]["id"]; permission: string | readonly string[]}[];
 
 export type AdminPageId = typeof ADMIN_PAGES[number]["id"];
 
@@ -32,7 +33,8 @@ export const ADMIN_PATH = "/app/admin";
 
 export function openAdminPages(permissions: readonly string[]) {
     const sudo = permissions.includes("admin.sudo");
-    return ADMIN_PAGES.filter(p => sudo || permissions.includes(p.permission));
+    // A page with several permissions opens with any one of them
+    return ADMIN_PAGES.filter(p => sudo || ([p.permission].flat() as string[]).some(x => permissions.includes(x)));
 }
 
 /** The first page of the area this member may open, or null without any */

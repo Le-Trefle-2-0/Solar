@@ -9,7 +9,15 @@ import {Button} from "@/components/ui/button";
 import {useForm, useWatch} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
 import {createRecruitment, getWaitingCount, updateRecruitment} from "@/app/actions/recruitments";
-import {openingWarning, RecruitmentField, recruitmentSchema, RecruitmentValues, waitingLabel} from "@/lib/recruitments";
+import {DEFAULT_STAGES, openingWarning, RecruitmentField, recruitmentSchema, RecruitmentValues, waitingLabel} from "@/lib/recruitments";
+import {StageEditor} from "./stage-editor";
+import {TemplateEditor} from "./template-editor";
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
+
+const NO_ROLE = "__none";
+import type {ReviewerCandidate} from "./reviewer-picker";
+import {InterviewerRule} from "./interviewer-rule";
+import {DURATIONS} from "@/lib/interviews";
 import type {ConfirmOptions} from "@/components/ui/confirm-dialog";
 import type {RecruitmentRow} from "./recruitment-client";
 import {toast} from "sonner";
@@ -38,6 +46,13 @@ const EMPTY: RecruitmentValues = {
     discordWebhook: "",
     enabled: true,
     fields: DEFAULT_FIELDS,
+    stages: DEFAULT_STAGES,
+    categoryId: null,
+    interviewDurationMin: 30,
+    interviewers: [],
+    interviewMinPeople: 1,
+    messageTemplates: {},
+    memberRole: null,
 };
 
 interface RecruitmentDialogProps {
@@ -47,6 +62,13 @@ interface RecruitmentDialogProps {
     onSave: (recruitment: RecruitmentRow) => void;
     /** Asks before opening a closed recruitment, which e-mails everyone waiting (#327). */
     confirm: (options: ConfirmOptions) => Promise<boolean>;
+    /** The pôles, whose responsables handle the applications */
+    categories: {id: string; name: string; memberIds: string[]}[];
+    /** Names of the members who can be responsables */
+    reviewerCandidates: ReviewerCandidate[];
+    roles: string[];
+    /** Applications kept and handled in Solar (lib/recruitmentWorkflow.ts); otherwise e-mailed as before */
+    solar: boolean;
 }
 
 /** One step of the editor: its number, title and what it is for, then its fields. */
@@ -71,7 +93,7 @@ function Step({n, title, hint, children}: {n: number; title: string; hint: strin
  * Publishing or editing a recruitment, in three steps (the announcement, the application form,
  * where applications go), with the publication and a live preview beside them on a wide screen.
  */
-export function RecruitmentDialog({open, onOpenChange, recruitment, onSave, confirm}: RecruitmentDialogProps) {
+export function RecruitmentDialog({open, onOpenChange, recruitment, onSave, confirm, reviewerCandidates, categories, roles, solar}: RecruitmentDialogProps) {
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const form = useForm<RecruitmentValues>({
@@ -89,6 +111,13 @@ export function RecruitmentDialog({open, onOpenChange, recruitment, onSave, conf
             discordWebhook: (recruitment as {discordWebhook?: string | null}).discordWebhook || "",
             enabled: recruitment.enabled,
             fields: (recruitment.fields as unknown as RecruitmentField[]) || DEFAULT_FIELDS,
+            stages: recruitment.stages,
+            categoryId: recruitment.categoryId,
+            interviewDurationMin: recruitment.interviewDurationMin,
+            interviewers: recruitment.interviewers,
+            interviewMinPeople: recruitment.interviewMinPeople,
+            messageTemplates: recruitment.messageTemplates,
+            memberRole: recruitment.memberRole,
         } : EMPTY);
     }, [recruitment, form, open]);
 
@@ -104,6 +133,10 @@ export function RecruitmentDialog({open, onOpenChange, recruitment, onSave, conf
                 })) return;
             }
             const result = recruitment ? await updateRecruitment(recruitment.id, values) : await createRecruitment(values);
+            if ("error" in result) {
+                toast.error(result.error);
+                return;
+            }
             toast.success(recruitment ? "Recrutement mis à jour" : "Recrutement publié");
             onSave(result as RecruitmentRow);
             onOpenChange(false);
@@ -207,14 +240,67 @@ export function RecruitmentDialog({open, onOpenChange, recruitment, onSave, conf
                                         />
                                     </Step>
 
-                                    <Step n={3} title="Réception des candidatures" hint="Chaque candidature est envoyée par e-mail, et sur Discord si vous le souhaitez.">
+                                    <Step n={3} title="Réception des candidatures"
+                                          hint={solar
+                                              ? "Les candidatures sont gardées dans Solar, où les responsables du pôle les traitent. L'e-mail et Discord préviennent seulement de leur arrivée."
+                                              : "Chaque candidature est envoyée par e-mail, avec toutes ses réponses, et sur Discord si un salon est indiqué."}>
+                                        {solar && (<>
+                                        <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+                                            <FormItem>
+                                                <FormLabel>Pôle</FormLabel>
+                                                <Select value={values.categoryId ?? NO_ROLE}
+                                                        onValueChange={v => form.setValue("categoryId", v === NO_ROLE ? null : v, {shouldDirty: true})}>
+                                                    <SelectTrigger aria-label="Pôle"><SelectValue/></SelectTrigger>
+                                                    <SelectContent>
+                                                        <SelectItem value={NO_ROLE}>Aucun pôle</SelectItem>
+                                                        {categories.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                                                    </SelectContent>
+                                                </Select>
+                                                <FormDescription>
+                                                    {(() => {
+                                                        const pole = categories.find(c => c.id === values.categoryId);
+                                                        if (!pole) return "Sans pôle, seuls ceux qui gèrent les recrutements (et les personnes choisies pour les entretiens) voient ses candidatures.";
+                                                        const names = pole.memberIds.map(id => reviewerCandidates.find(c => c.id === id)?.name).filter(Boolean);
+                                                        return names.length
+                                                            ? `Ses responsables (${names.join(", ")}) lisent les candidatures.`
+                                                            : "Ce pôle n'a pas encore de responsable : ajoutez-en dans « Pôles ».";
+                                                    })()}
+                                                </FormDescription>
+                                            </FormItem>
+                                            <FormItem>
+                                                <FormLabel>Entretien</FormLabel>
+                                                <Select value={String(values.interviewDurationMin ?? 30)}
+                                                        onValueChange={v => form.setValue("interviewDurationMin", Number(v), {shouldDirty: true})}>
+                                                    <SelectTrigger className="w-32" aria-label="Durée d'un entretien"><SelectValue/></SelectTrigger>
+                                                    <SelectContent>{DURATIONS.map(d => <SelectItem key={d} value={String(d)}>{d} min</SelectItem>)}</SelectContent>
+                                                </Select>
+                                            </FormItem>
+                                        </div>
+                                        <FormItem>
+                                            <FormLabel>Qui fait passer les entretiens</FormLabel>
+                                            <InterviewerRule candidates={reviewerCandidates}
+                                                             poleMemberIds={categories.find(c => c.id === values.categoryId)?.memberIds ?? []}
+                                                             interviewers={values.interviewers ?? []} min={values.interviewMinPeople ?? 1}
+                                                             onChange={next => {
+                                                                 form.setValue("interviewers", next.interviewers, {shouldDirty: true});
+                                                                 form.setValue("interviewMinPeople", next.min, {shouldDirty: true});
+                                                             }}/>
+                                            <FormDescription>
+                                                Chacun donne ses disponibilités (Entretiens) : la personne choisit un moment où assez d&apos;entre eux sont libres ensemble.
+                                            </FormDescription>
+                                        </FormItem>
+                                        </>)}
                                         <FormField control={form.control} name="contactEmail" render={({field}) => (
                                             <FormItem>
                                                 <FormLabel>Adresse e-mail</FormLabel>
                                                 <FormControl>
                                                     <Input placeholder="contact@letrefle.org" type="email" {...field} value={field.value || ""}/>
                                                 </FormControl>
-                                                <FormDescription>Laissée vide : contact@letrefle.org.</FormDescription>
+                                                <FormDescription>
+                                                    {solar
+                                                        ? "Reçoit un e-mail à chaque candidature, avec le nom et un lien vers Solar (pas les réponses)."
+                                                        : "Reçoit chaque candidature, avec toutes ses réponses ; y répondre écrit à la personne."} Laissée vide : contact@letrefle.org.
+                                                </FormDescription>
                                                 <FormMessage/>
                                             </FormItem>
                                         )}/>
@@ -225,12 +311,44 @@ export function RecruitmentDialog({open, onOpenChange, recruitment, onSave, conf
                                                     <Input placeholder="https://discord.com/api/webhooks/…" {...field} value={field.value || ""}/>
                                                 </FormControl>
                                                 <FormDescription>
-                                                    L&apos;adresse du webhook du salon (Discord : Modifier le salon › Intégrations › Webhooks) : une copie de chaque candidature y est postée.
+                                                    L&apos;adresse du webhook du salon (Discord : Modifier le salon › Intégrations › Webhooks) : {solar
+                                                        ? "chaque candidature y est annoncée, avec un lien vers Solar, sans le nom ni les réponses."
+                                                        : "chaque candidature y est publiée, avec ses réponses."}
                                                 </FormDescription>
                                                 <FormMessage/>
                                             </FormItem>
                                         )}/>
                                     </Step>
+
+                                    {solar && (<>
+                                    <Step n={4} title="Les étapes d'une candidature"
+                                          hint="Le chemin d'une candidature, de sa réception à la décision. Pour chaque étape, choisissez ce qu'elle signifie.">
+                                        <FormField control={form.control} name="stages" render={({field}) => (
+                                            <FormItem>
+                                                <StageEditor stages={field.value} onChange={v => form.setValue("stages", v, {shouldDirty: true, shouldValidate: true})}/>
+                                                <FormMessage/>
+                                            </FormItem>
+                                        )}/>
+                                    </Step>
+
+                                    <Step n={5} title="Messages types"
+                                          hint="Pour chaque étape, un message prêt quand une candidature y passe : le recruteur le relit, le modifie, puis l'envoie (ou non).">
+                                        <TemplateEditor stages={values.stages || []} templates={values.messageTemplates || {}}
+                                                        onChange={v => form.setValue("messageTemplates", v, {shouldDirty: true})}/>
+                                    </Step>
+
+                                    <Step n={6} title="Arrivée dans Solar"
+                                          hint="Une personne retenue est invitée d'un bouton sur sa candidature : son compte est créé avec ce rôle, et elle reçoit l'invitation par e-mail.">
+                                        <Select value={values.memberRole ?? NO_ROLE}
+                                                onValueChange={v => form.setValue("memberRole", v === NO_ROLE ? null : v, {shouldDirty: true})}>
+                                            <SelectTrigger className="w-full sm:w-72" aria-label="Rôle à l'arrivée"><SelectValue/></SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value={NO_ROLE}>Aucun rôle (à donner ensuite)</SelectItem>
+                                                {roles.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}
+                                            </SelectContent>
+                                        </Select>
+                                    </Step>
+                                    </>)}
                                 </div>
 
                                 {/* Beside the steps on a wide screen, after them otherwise */}
