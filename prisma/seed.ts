@@ -1,8 +1,10 @@
+import 'dotenv/config';
 import {PrismaClient} from '../generated/prisma'
+import {PrismaMariaDb} from '@prisma/adapter-mariadb';
 import {DEFAULT_ROLES} from '../apps/api/src/lib/defaultRoles'
 import {ensureBaseData} from '../apps/api/src/lib/baseData'
 
-const prisma = new PrismaClient()
+const prisma = new PrismaClient({adapter: new PrismaMariaDb(process.env.DATABASE_URL!)})
 
 async function main() {
     // Ticket statuses and the public channel (the API also ensures them at startup, #233)

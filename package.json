@@ -56,9 +56,6 @@
     "newrelic:leak-check": "node scripts/newrelic/leak-check/run.mjs",
     "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\" \"scripts/newrelic/*.test.mjs\""
   },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
-  },
   "overrides": {
     "@sveltejs/kit": "^2.70.4",
     "engine.io-client": {
@@ -70,14 +67,16 @@
     }
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-mariadb": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "newrelic": "^14.14.0"
   },
   "devDependencies": {
     "@faker-js/faker": "^10.6.0",
     "@types/node": "^26.6.11",
     "better-auth": "^1.7.29",
-    "prisma": "^6.19.3",
+    "dotenv": "^18.0.10",
+    "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   }

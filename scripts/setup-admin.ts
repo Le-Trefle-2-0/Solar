@@ -1,4 +1,6 @@
+import "dotenv/config";
 import {PrismaClient} from "../generated/prisma";
+import {PrismaMariaDb} from "@prisma/adapter-mariadb";
 import {generateRandomString, hashPassword} from "better-auth/crypto";
 import * as readline from "readline";
 import {DEFAULT_ROLES} from "../apps/api/src/lib/defaultRoles";
@@ -6,7 +8,7 @@ import {DEFAULT_ROLES} from "../apps/api/src/lib/defaultRoles";
 /** Same key as OWNER_SETTING_KEY in apps/api/src/lib/permissions.ts. */
 const OWNER_SETTING_KEY = "owner_user_id";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({adapter: new PrismaMariaDb(process.env.DATABASE_URL!)});
 
 const rl = readline.createInterface({
     input: process.stdin,
