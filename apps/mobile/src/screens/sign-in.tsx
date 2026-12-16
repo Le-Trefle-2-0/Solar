@@ -1,11 +1,13 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
+import { useRouter } from 'expo-router';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 
 import { PrimaryButton, TextButton } from '@/components/button';
 import { colors } from '@/constants/colors';
 import { authClient } from '@/lib/auth';
 import { useSession } from '@/lib/session';
+import { useHeldForDocuments } from '@/screens/registration/prompt';
 
 type Step = 'credentials' | 'totp' | 'backup';
 
@@ -39,6 +41,9 @@ async function twoFactorChallenge(): Promise<string | null> {
 export function SignIn() {
   const { accessError, signOut } = useSession();
   const scheme = useColorScheme();
+  const router = useRouter();
+  // Held back for the administrative file: it can be completed from here
+  const forDocuments = useHeldForDocuments(!!accessError);
   const [step, setStep] = useState<Step>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -119,6 +124,7 @@ export function SignIn() {
       <View style={[styles.screen, styles.centered]}>
         <Text style={styles.title}>Accès indisponible</Text>
         <Text style={styles.subtitle}>{accessError}</Text>
+        {forDocuments && <PrimaryButton title="Compléter mon dossier" onPress={() => router.push('/dossier')} />}
         <TextButton title="Se déconnecter" onPress={() => void signOut()} destructive />
       </View>
     );

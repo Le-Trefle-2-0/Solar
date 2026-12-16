@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["DocumentScannerModule"]
+  },
+  "android": {
+    "modules": ["org.letrefle.solar.documentscanner.DocumentScannerModule"]
+  }
+}

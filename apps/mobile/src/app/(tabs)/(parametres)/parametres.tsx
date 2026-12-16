@@ -1,14 +1,15 @@
 import { Host, List, ListItem, Switch, Text } from '@expo/ui';
 import * as Application from 'expo-application';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Updates from 'expo-updates';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert } from 'react-native';
 
 import { colors } from '@/constants/colors';
 import { useAppLock } from '@/lib/app-lock';
 import { SERVER_URL } from '@/lib/config';
 import { useSession } from '@/lib/session';
+import { fetchAdminOverview, type AdminOverview } from '@/screens/admin';
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
@@ -67,6 +68,12 @@ export default function ParametresScreen() {
   const router = useRouter();
   const { me, roles, signOut } = useSession();
   const lock = useAppLock();
+  // The administration row only for members whose role opens some of it (read again on coming back)
+  const [admin, setAdmin] = useState<AdminOverview | null>(null);
+  useFocusEffect(useCallback(() => {
+    fetchAdminOverview().then(setAdmin, () => setAdmin(null));
+  }, []));
+  const hasAdmin = !!admin && (admin.pages.length > 0 || admin.documentsToReview !== null);
 
   const confirmSignOut = () =>
     Alert.alert('Se déconnecter ?', 'Vous devrez vous reconnecter pour utiliser Solar sur cet appareil.', [
@@ -80,6 +87,17 @@ export default function ParametresScreen() {
         <Row label="Nom" value={me?.name ?? '—'} />
         <Row label="Adresse e-mail" value={me?.email ?? '—'} />
         <Row label={roles.length > 1 ? 'Rôles' : 'Rôle'} value={roles.join(', ') || '—'} />
+        <ListItem onPress={() => router.push('/dossier')} supportingText="Identité, pièce d’identité, casier judiciaire, documents signés">
+          <Text>Dossier administratif</Text>
+        </ListItem>
+        {hasAdmin && (
+          <ListItem
+            onPress={() => router.push('/administration')}
+            supportingText={admin?.documentsToReview ? `${admin.documentsToReview} dossier${admin.documentsToReview > 1 ? 's' : ''} à vérifier` : 'Bénévoles, recrutement, statistiques…'}
+            trailing={admin?.documentsToReview ? <Text>{String(admin.documentsToReview)}</Text> : undefined}>
+            <Text>Administration</Text>
+          </ListItem>
+        )}
         <ListItem onPress={() => router.push('/notifications')} supportingText="Messages, écoutes, rappels de permanence">
           <Text>Notifications</Text>
         </ListItem>

@@ -16,6 +16,7 @@ import { PermanenceLiveActivity } from '@/lib/permanence-live-activity';
 import { SessionProvider, useSession } from '@/lib/session';
 import { SoundCues } from '@/lib/sound-cues';
 import { SocketProvider } from '@/lib/socket';
+import { RegistrationPrompt } from '@/screens/registration/prompt';
 import { CallProvider } from '@/lib/voice/call';
 
 // The splash screen stays until we know whether someone is signed in
@@ -64,10 +65,16 @@ function RootStack() {
             title: 'Attribuer',
           }}
         />
+        {/* One of the website's administration pages, signed in (Paramètres › Administration) */}
+        <Stack.Screen name="site" options={{ headerShown: true, headerBackButtonDisplayMode: 'minimal' }} />
       </Stack.Protected>
       <Stack.Protected guard={status !== 'signedIn'}>
         <Stack.Screen name="sign-in" />
       </Stack.Protected>
+      {/* The administrative file, and the documents it shows: also while the API refuses the
+          account for its documents (the sign-in screen opens it), so outside both guards */}
+      <Stack.Screen name="dossier" options={{ headerShown: true, presentation: 'modal', title: 'Dossier administratif' }} />
+      <Stack.Screen name="document" options={{ headerShown: true, presentation: 'modal', title: 'Document' }} />
     </Stack>
   );
 
@@ -79,6 +86,7 @@ function RootStack() {
           <CallProvider>
             <AppLockProvider>
               <PushNotifications />
+              <RegistrationPrompt />
               <SoundCues />
               <PermanenceLiveActivity />
               <EcouteLiveActivity />
