@@ -239,4 +239,113 @@ rm "$STUB_DIR/fail-build"
 [ "$(grep -c "Échec du build" "$WORK/out")" = 1 ] || ko "failure reported $(grep -c "Échec du build" "$WORK/out") times"
 ok "failure reported once"
 
+# 11. Built by GitHub (deploy-build): a stand-in for GitHub's API, the build an archive of its own
+GH="$STUB_DIR/github"
+mkdir -p "$GH"
+cat >> "$SOLAR_HOME/deploy.conf" <<EOF
+GITHUB_REPO="Owner/Solar"
+GITHUB_API="https://api.test"
+EOF
+echo 'NEXT_PUBLIC_APP_URL="https://solar.test"' >> "$SOLAR_HOME/shared/.env"
+cat > "$BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+# GitHub: only with the run's token (a header file), from the files of $STUB_DIR/github
+case "$*" in
+  *api.test*)
+    header=""; out=""; url=""
+    while [ $# -gt 0 ]; do
+      case "$1" in -H) [[ "$2" == @* ]] && header="${2#@}"; shift 2 ;; -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac
+    done
+    grep -qx "Authorization: Bearer $(cat "$STUB_DIR/github/token")" "$header" 2>/dev/null || exit 22
+    echo "$url" >> "$STUB_DIR/github/requests"
+    case "$url" in
+      */actions/runs/42) cat "$STUB_DIR/github/run.json" ;;
+      */actions/runs/42/artifacts*) cat "$STUB_DIR/github/artifacts.json" ;;
+      */actions/artifacts/7/zip) cp "$STUB_DIR/github/build.zip" "$out" ;;
+      *) exit 22 ;;
+    esac
+    exit 0 ;;
+esac
+[[ "$*" == *"%{http_code}"* ]] && echo 200
+exit 0
+EOF
+chmod +x "$BIN/curl"
+token="ghs_$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+echo "$token" > "$GH/token"
+
+# GitHub's run <42> of deploy.yml with the build of <commit>; then whatever a test changes
+make_build() {
+    local commit="$1" public="${2:-NEXT_PUBLIC_APP_URL=\"https://solar.test\"}" link="${3:-../BUILD_ID}"
+    local b="$GH/build"
+    rm -rf "$b" && mkdir -p "$b/apps/web/.next/node_modules" "$b/apps/api/dist"
+    echo "$commit" > "$b/.solar-build-commit"
+    printf '%s\n' "$public" > "$b/.solar-public-env"
+    echo "built-by-github" > "$b/apps/web/.next/BUILD_ID"
+    echo "api" > "$b/apps/api/dist/index.js"
+    ln -s "$link" "$b/apps/web/.next/node_modules/pkg"
+    tar -czf "$GH/solar-build.tar.gz" -C "$b" .
+    (cd "$GH" && rm -f build.zip && python3 -m zipfile -c build.zip solar-build.tar.gz)
+    local digest
+    digest=$(sha256sum "$GH/build.zip" | cut -d' ' -f1)
+    cat > "$GH/run.json" <<JSON
+{"path": ".github/workflows/deploy.yml", "event": "push",
+ "repository": {"full_name": "Owner/Solar"}, "head_repository": {"full_name": "Owner/Solar"}}
+JSON
+    cat > "$GH/artifacts.json" <<JSON
+{"artifacts": [{"name": "solar-build-$commit", "expired": false, "digest": "sha256:$digest",
+  "archive_download_url": "https://api.test/repos/Owner/Solar/actions/artifacts/7/zip"}]}
+JSON
+}
+ssh_build() { echo "${2-$token}" | SSH_ORIGINAL_COMMAND="deploy-build $1 42" deploy ssh; }
+
+commit_five=$(new_commit five)
+make_build "$commit_five"
+: > "$STUB_LOG"
+ssh_build "$commit_five" > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy-build"; }
+[ "$(commit_of)" = "$commit_five" ] || ko "GitHub's build not in service"
+[ "$(cat "$SOLAR_HOME/current/apps/web/.next/BUILD_ID")" = "built-by-github" ] || ko "GitHub's build not in place"
+grep -q "npm ci" "$STUB_LOG" && grep -q "npx prisma migrate deploy" "$STUB_LOG" || ko "dependencies or migrations missing"
+! grep -q "npm run build:all" "$STUB_LOG" || ko "compiled on the server all the same"
+[ ! -e "$SOLAR_HOME/current/.solar-download" ] || ko "download left in the release"
+! grep -q "$token" "$WORK/out" || ko "token shown in the output"
+! grep -rqs --exclude-dir="$(basename "$WORK")" "$token" "${TMPDIR:-/tmp}" || ko "token left in a file"
+ok "deploy-build: GitHub's build in service, nothing compiled on the server"
+
+# 11b. Whatever goes wrong with the build: the version in service stays, never stopped, no folder left
+refused() {
+    local what="$1"
+    : > "$STUB_LOG"
+    if ssh_build "$commit_six" "${2:-$token}" > "$WORK/out" 2>&1; then ko "$what: deployed"; fi
+    [ "$(commit_of)" = "$commit_five" ] || ko "$what: current changed"
+    ! grep -q "pm2 stop" "$STUB_LOG" || ko "$what: services stopped"
+    [ "$(ls "$SOLAR_HOME/releases" | grep -c "${commit_six:0:7}")" = 0 ] || ko "$what: release left behind"
+    grep -q "${3:-ERREUR}" "$WORK/out" || { cat "$WORK/out"; ko "$what: not explained"; }
+}
+commit_six=$(new_commit six)
+make_build "$commit_six"; echo "tampered" >> "$GH/build.zip"
+refused "digest" "" "empreinte"
+make_build "$commit_six"; sed -i 's#deploy.yml#build-check.yml#' "$GH/run.json"
+refused "another workflow" "" "autre workflow"
+make_build "$commit_six"; sed -i 's#"head_repository": {"full_name": "Owner/Solar"}#"head_repository": {"full_name": "Fork/Solar"}#' "$GH/run.json"
+refused "a fork's run" "" "autre dépôt"
+make_build "$commit_five"; sed -i "s#solar-build-$commit_five#solar-build-$commit_six#" "$GH/artifacts.json"
+refused "another commit's build" "" "pas celui de $commit_six"
+make_build "$commit_six" 'NEXT_PUBLIC_APP_URL="http://localhost:3000"'
+refused "other NEXT_PUBLIC_*" "" "NEXT_PUBLIC_APP_URL"
+make_build "$commit_six" 'NEXT_PUBLIC_APP_URL="https://solar.test"' "/home/runner/work/Solar/node_modules/pkg"
+refused "absolute link" "" "liens cassés"
+make_build "$commit_six"
+refused "no token" "nothing" "jeton"
+refused "wrong token" "ghs_wrongwrongwrongwrongwrong" "introuvable"
+ok "deploy-build refused (digest, workflow, fork, commit, NEXT_PUBLIC_*, links, token): nothing changes"
+
+# 11c. The command itself
+for bad in "deploy-build $commit_six" "deploy-build ${commit_six:0:7} 42" "deploy-build $commit_six 42 x" \
+           "deploy-build $commit_six abc" "deploy $commit_six 42" "deploy-build stable 42"; do
+    if echo "$token" | SSH_ORIGINAL_COMMAND="$bad" deploy ssh > /dev/null 2>&1; then ko "allowed: $bad"; fi
+done
+ssh_build "$commit_six" > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy-build after refusals"; }
+[ "$(commit_of)" = "$commit_six" ] || ko "six not in service"
+ok "deploy-build: only a full commit and a run number"
+
 echo "$PASS tests passed"

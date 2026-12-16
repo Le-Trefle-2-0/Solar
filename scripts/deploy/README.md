@@ -9,7 +9,8 @@ Trois fichiers :
   service ;
 - [`ecosystem.config.cjs`](ecosystem.config.cjs), les services pour pm2.
 
-Le workflow [`deploy.yml`](../../.github/workflows/deploy.yml) appelle `solar-deploy` à chaque fusion dans `stable`.
+Le workflow [`deploy.yml`](../../.github/workflows/deploy.yml) compile Solar sur GitHub à chaque fusion dans `stable`,
+puis appelle `solar-deploy` : le serveur ne compile plus, il installe.
 
 ## Comment se passe un déploiement
 
@@ -21,9 +22,9 @@ Le workflow [`deploy.yml`](../../.github/workflows/deploy.yml) appelle `solar-de
   repo/                               copie du dépôt, mise à jour à chaque déploiement
 ```
 
-1. La nouvelle version est installée et construite **à côté** de celle en service, qui continue de tourner :
-   `npm ci`, `npm run build:all`. Si une étape échoue, son dossier est supprimé et rien ne change pour les
-   utilisateurs.
+1. La nouvelle version est installée **à côté** de celle en service, qui continue de tourner : `npm ci`, puis le
+   build fait par GitHub (voir plus bas), ou `npm run build:all` sur le serveur s'il compile lui-même. Si une étape
+   échoue, son dossier est supprimé et rien ne change pour les utilisateurs.
 2. Les services s'arrêtent : Traefik affiche la **page de maintenance**.
 3. Les migrations de la base. Si elles échouent, la version précédente repart.
 4. Le lien `current` bascule et pm2 démarre les services. Le site revient dès que l'API (`/health`) et le site
@@ -35,14 +36,51 @@ Seules les étapes 2 à 4 coupent le site : en général moins d'une minute, mig
 Une version déjà construite et encore gardée (après un retour en arrière) revient en service sans être
 reconstruite.
 
+## Le build fait par GitHub
+
+Compiler le site (Next.js) demande 2 à 4 Go de mémoire pendant quelques minutes : c'est le moment le plus lourd pour
+le serveur, à côté des services en marche. GitHub le fait à sa place (job « Build » de `deploy.yml`, gratuit et sans
+quota pour un dépôt public) :
+
+1. GitHub compile tous les services avec les valeurs publiques du site, puis en fait une archive (le code compilé des
+   services et `apps/web/.next`), gardée 7 jours comme artefact du run.
+2. Il demande au serveur `deploy-build <commit> <run>`, avec le jeton du run (valable le temps du run, en lecture
+   seule) sur l'entrée, jamais dans la commande.
+3. Le serveur télécharge lui-même l'archive chez GitHub, et la refuse si :
+   - le run n'est pas un run de `deploy.yml` de ce dépôt (un fork, un autre workflow) ;
+   - l'archive n'est pas exactement celle que GitHub a enregistrée (son empreinte SHA-256) ;
+   - elle n'est pas celle de ce commit ;
+   - un lien de `.next` ne mène nulle part sur le serveur ;
+   - elle a été compilée avec d'autres `NEXT_PUBLIC_*` que ceux de `shared/.env`.
+
+   Refusée, rien ne change : la version en service continue, le workflow passe au rouge.
+
+Les valeurs publiques du site sont lues au moment de compiler. GitHub les prend dans une **variable** du dépôt
+(*Settings* → *Secrets and variables* → *Actions* → onglet *Variables*), `PRODUCTION_PUBLIC_ENV` : toutes les lignes
+`NEXT_PUBLIC_…=` du `shared/.env` du serveur, copiées telles quelles. Pour les afficher, sur le serveur :
+
+```bash
+grep '^NEXT_PUBLIC_' ~/solar/shared/.env
+```
+
+Ce ne sont pas des secrets (le navigateur les reçoit), mais aucune autre ligne du `.env` ne doit y aller. Après un
+changement d'une valeur `NEXT_PUBLIC_*`, changez-la aux deux endroits, puis `FORCE=1 solar-deploy deploy` sur le
+serveur (la version en service est recompilée sur place), ou attendez la prochaine fusion.
+
+Si le build de GitHub échoue ou n'est pas disponible : *Actions* → *Deploy* → *Run workflow* → `deploy-on-server`,
+et le serveur compile lui-même, comme avant. Le premier déploiement après l'arrivée de ce workflow compile aussi sur
+le serveur : le `solar-deploy` installé ne connaît pas encore `deploy-build`, et se met à jour à cette occasion.
+
 Les migrations ne vont que dans un sens : un retour en arrière remet le code, pas la base. Tant qu'une migration ne
 fait qu'ajouter (tables, colonnes), l'ancienne version fonctionne avec la base plus récente.
 
 ## La clé de GitHub
 
 `install.sh` crée une clé que le serveur n'accepte que pour lancer `solar-deploy` (`command=` et `restrict` dans
-`~/.ssh/authorized_keys`), et `solar-deploy` n'accepte que `deploy <commit>`, `rollback` et `status`. Même volée,
-elle ne permet ni d'ouvrir un terminal, ni de lire un fichier, ni de déployer autre chose que le dépôt.
+`~/.ssh/authorized_keys`), et `solar-deploy` n'accepte que `deploy <commit>`, `deploy-build <commit> <run>`,
+`rollback` et `status`. Même volée, elle ne permet ni d'ouvrir un terminal, ni de lire un fichier, ni de déployer
+autre chose que le dépôt : avec `deploy-build`, le serveur ne reçoit aucun fichier, il télécharge ce que le workflow
+`deploy.yml` du dépôt a compilé, et seulement cela.
 
 Secrets du dépôt GitHub (*Settings* → *Secrets and variables* → *Actions*), affichés à la fin de `install.sh` :
 
@@ -52,6 +90,9 @@ Secrets du dépôt GitHub (*Settings* → *Secrets and variables* → *Actions*)
 | `DEPLOY_USER` | le compte qui fait tourner Solar |
 | `DEPLOY_SSH_KEY` | la clé privée créée par `install.sh` (`/root/solar-github-deploy-key`, à supprimer ensuite) |
 | `DEPLOY_KNOWN_HOSTS` | `<IP> ssh-ed25519 AAAA…` : la clé du serveur, pour que GitHub vérifie à qui il parle |
+
+Et une variable (onglet *Variables*) : `PRODUCTION_PUBLIC_ENV`, les lignes `NEXT_PUBLIC_…=` de `shared/.env` (voir
+« Le build fait par GitHub »).
 
 ## Un nouveau serveur
 
@@ -89,13 +130,14 @@ sudo bash /tmp/install.sh --user azureuser --no-traefik --no-mysql --env-file /h
 
 ## Au quotidien
 
-Rien : chaque fusion dans `stable` est déployée. Sinon, *Actions* → *Deploy* → *Run workflow* (déployer un commit
-ou une branche, revenir en arrière, voir l'état), ou sur le serveur, avec le compte de Solar :
+Rien : chaque fusion dans `stable` est compilée par GitHub et déployée. Sinon, *Actions* → *Deploy* → *Run workflow*
+(déployer un commit ou une branche, compilé par GitHub ou sur le serveur, revenir en arrière, voir l'état), ou sur le
+serveur, avec le compte de Solar :
 
 ```bash
 solar-deploy status              # la version en service, celles gardées, pm2
-solar-deploy deploy              # la dernière version de stable
-solar-deploy deploy a1b2c3d      # un commit précis (ou une branche)
+solar-deploy deploy              # la dernière version de stable, compilée sur le serveur
+solar-deploy deploy a1b2c3d      # un commit précis (ou une branche), compilé sur le serveur
 solar-deploy rollback            # la version précédente
 FORCE=1 solar-deploy deploy      # reconstruire la même version (après un changement de NEXT_PUBLIC_* dans le .env)
 pm2 logs --lines 100             # les journaux des services

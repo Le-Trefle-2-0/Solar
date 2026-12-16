@@ -9,20 +9,24 @@
 #     deploy.conf                REPO_URL, BRANCH, KEEP, ports (written by install.sh)
 #
 # 1. The new version is installed and built next to the one in service, which keeps running: a
-#    failed install or build changes nothing.
+#    failed install or build changes nothing. Built by GitHub (deploy-build), the server only installs
+#    the dependencies and puts the build in place: see fetch_build.
 # 2. The services stop: the proxy (Traefik) shows its maintenance page.
 # 3. The migrations run. If they fail, the previous version starts again.
 # 4. The link switches and pm2 starts the services. The site is back once the API and the site
 #    answer; if they do not within HEALTH_TIMEOUT seconds, the previous version comes back, and if
 #    it does not answer either, the maintenance page stays.
 #
-#   solar-deploy deploy [commit|branch]   the branch's latest commit by default
+#   solar-deploy deploy [commit|branch]   the branch's latest commit by default, built here
+#   solar-deploy deploy-build <commit> <run>
+#                                         built by GitHub's Deploy workflow (run <run>); its token,
+#                                         to download the build, on the first line of the input
 #   solar-deploy rollback                 back to the previous release
 #   solar-deploy status                   the release in service, the others, pm2
 #   solar-deploy reload-env               after editing shared/.env (not NEXT_PUBLIC_*: those need
 #                                         FORCE=1 solar-deploy deploy, the site reads them at build)
 #   solar-deploy ssh                      for GitHub's deploy key (authorized_keys command=…):
-#                                         runs only one of the commands above
+#                                         runs only deploy, deploy-build, rollback or status
 #
 # Migrations only go forward: a rollback brings the code back, not the database.
 
@@ -45,6 +49,10 @@ NPM="${NPM:-npm}"
 NPX="${NPX:-npx}"
 PM2="${PM2:-pm2}"
 CURL="${CURL:-curl}"
+UNZIP="${UNZIP:-python3 -m zipfile -e}"
+# Where builds come from: GitHub's API, and the repository named by REPO_URL
+GITHUB_API="${GITHUB_API:-https://api.github.com}"
+GITHUB_REPO="${GITHUB_REPO:-$(printf '%s' "$REPO_URL" | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')}"
 
 REPO="$SOLAR_HOME/repo"
 RELEASES="$SOLAR_HOME/releases"
@@ -161,8 +169,93 @@ previous_release() {
     echo "$found"
 }
 
+# A GitHub API call with the run's token (a file, so that it never shows in the process list)
+github() {
+    "$CURL" -fsSL --max-time 300 -H "@$AUTH" -H "Accept: application/vnd.github+json" "$@"
+}
+
+# A step of fetch_build refused: said, then failed (the deploy's ERR trap removes the new folder)
+refuse() { log "ERREUR : $*" >&2; return 1; }
+
+# The build of a commit made by GitHub's Deploy workflow, run <run>, put in place in <dir>. Taken
+# only from a run of that workflow in this repository (never a fork's), whatever asks: the deploy key
+# can make the server install what this repository's workflow built, never send it files. The
+# archive must be the one GitHub recorded (its digest), and built for this server's NEXT_PUBLIC_*
+# values: the site reads them when it is built.
+fetch_build() {
+    local commit="$1" run="$2" dir="$3"
+    local tmp="$dir/.solar-download"
+    mkdir -p "$tmp"
+
+    log "Run $run de $GITHUB_REPO"
+    github "$GITHUB_API/repos/$GITHUB_REPO/actions/runs/$run" > "$tmp/run.json" \
+        || refuse "run $run introuvable sur GitHub"
+    github "$GITHUB_API/repos/$GITHUB_REPO/actions/runs/$run/artifacts?per_page=100" > "$tmp/artifacts.json" \
+        || refuse "artefacts du run $run illisibles"
+    local found
+    found=$(node -e '
+        const fs = require("node:fs");
+        const [dir, repo, commit] = process.argv.slice(1);
+        const run = JSON.parse(fs.readFileSync(dir + "/run.json", "utf8"));
+        const list = JSON.parse(fs.readFileSync(dir + "/artifacts.json", "utf8")).artifacts || [];
+        const no = (why) => { console.error(why); process.exit(1); };
+        if (run.repository?.full_name !== repo || run.head_repository?.full_name !== repo) no("run d’un autre dépôt");
+        if (!/^\.github\/workflows\/deploy\.yml(@.*)?$/.test(run.path || "")) no("run d’un autre workflow que deploy.yml");
+        if (!["push", "workflow_dispatch"].includes(run.event)) no("run déclenché par " + run.event);
+        const artifact = list.find((a) => a.name === "solar-build-" + commit && !a.expired);
+        if (!artifact) no("pas de build de " + commit + " dans ce run");
+        if (!/^sha256:[0-9a-f]{64}$/.test(artifact.digest || "")) no("build sans empreinte");
+        console.log(artifact.digest.slice(7) + " " + artifact.archive_download_url);
+    ' "$tmp" "$GITHUB_REPO" "$commit") || refuse "build refusé"
+    local digest="${found%% *}" url="${found#* }"
+    [[ "$url" == "$GITHUB_API/repos/$GITHUB_REPO/actions/artifacts/"* ]] || refuse "adresse de téléchargement inattendue : $url"
+
+    log "Téléchargement du build"
+    github -o "$tmp/build.zip" "$url" || refuse "téléchargement du build"
+    [ "$(sha256sum "$tmp/build.zip" | cut -d' ' -f1)" = "$digest" ] \
+        || refuse "le build téléchargé n'est pas celui que GitHub a enregistré (empreinte)"
+    $UNZIP "$tmp/build.zip" "$tmp/unzipped" || refuse "archive du build illisible"
+    [ -f "$tmp/unzipped/solar-build.tar.gz" ] || refuse "archive du build incomplète"
+    tar -xzf "$tmp/unzipped/solar-build.tar.gz" -C "$dir" --no-same-owner
+    rm -rf "$tmp"
+
+    [ "$(cat "$dir/.solar-build-commit" 2>/dev/null)" = "$commit" ] || refuse "le build n'est pas celui de $commit"
+    # A link leading nowhere here (to GitHub's machine): the site would not start
+    local broken
+    broken=$(find "$dir/apps/web/.next" "$dir"/apps/*/dist -type l ! -exec test -e {} \; -print 2>/dev/null | head -5)
+    [ -z "$broken" ] || refuse "liens cassés dans le build : $broken"
+    check_public_env "$dir/.solar-public-env" "$SHARED/.env" \
+        || refuse "le site a été compilé avec d'autres NEXT_PUBLIC_* que ceux de shared/.env : mettez à jour la variable PRODUCTION_PUBLIC_ENV de GitHub (ou FORCE=1 solar-deploy deploy pour compiler sur le serveur)"
+    log "Build de GitHub en place"
+}
+
+# The NEXT_PUBLIC_* values of two env files, the same (those set by the site's next.config aside)
+check_public_env() {
+    node -e '
+        const fs = require("node:fs");
+        const own = new Set(["NEXT_PUBLIC_APP_VERSION", "NEXT_PUBLIC_COMMIT", "NEXT_PUBLIC_BUILD_TIME"]);
+        const read = (file) => {
+            const out = {};
+            for (const raw of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+                const m = raw.match(/^\s*(?:export\s+)?(NEXT_PUBLIC_[A-Z0-9_]+)\s*=\s*(.*)$/);
+                if (!m || own.has(m[1])) continue;
+                let v = m[2].trim();
+                const q = v[0];
+                if ((q === "\"" || q === "\u0027") && v.lastIndexOf(q) > 0) v = v.slice(1, v.lastIndexOf(q));
+                else v = v.replace(/\s+#.*$/, "").trim();
+                out[m[1]] = v;
+            }
+            return out;
+        };
+        const [built, here] = process.argv.slice(1).map(read);
+        const keys = [...new Set([...Object.keys(built), ...Object.keys(here)])].sort();
+        const differ = keys.filter((k) => built[k] !== here[k]);
+        if (differ.length) { console.error("Différents : " + differ.join(", ")); process.exit(1); }
+    ' "$1" "$2"
+}
+
 cmd_deploy() {
-    local ref="${1:-$BRANCH}"
+    local ref="${1:-$BRANCH}" run="${2:-}"
     exec 9> "$LOCK"
     flock -w 1800 9 || fail "un autre déploiement est en cours"
 
@@ -170,6 +263,8 @@ cmd_deploy() {
     fetch
     local commit
     commit=$(git -C "$REPO" rev-parse --verify --quiet "$ref^{commit}") || fail "« $ref » introuvable dans le dépôt"
+    # A build made by GitHub is for one commit, named in full
+    [ -z "$run" ] || [ "$commit" = "$ref" ] || fail "deploy-build attend un commit complet"
     local current
     current=$(current_release)
     if [ -n "$current" ] && [ "$(release_commit "$current")" = "$commit" ] && [ "${FORCE:-0}" != 1 ]; then
@@ -211,8 +306,13 @@ cmd_deploy() {
     section "Dépendances"
     (cd "$dir" && SOLAR_COMMIT="$commit" "$NPM" ci --no-audit --no-fund)
 
-    section "Build"
-    (cd "$dir" && SOLAR_COMMIT="$commit" "$NPM" run build:all)
+    if [ -n "$run" ]; then
+        section "Build (fait par GitHub)"
+        fetch_build "$commit" "$run" "$dir"
+    else
+        section "Build"
+        (cd "$dir" && SOLAR_COMMIT="$commit" "$NPM" run build:all)
+    fi
     trap - ERR
     touch "$dir/.solar-built"
 
@@ -310,26 +410,45 @@ cmd_status() {
     "$PM2" list 2>/dev/null || true
 }
 
+# A build made by GitHub: the run's token (short-lived, given for this deploy only) on the first
+# line of the input, kept in a file readable by this account alone, removed at the end
+cmd_deploy_build() {
+    local commit="$1" run="$2" token=""
+    [[ "$commit" =~ ^[0-9a-f]{40}$ && "$run" =~ ^[0-9]{1,20}$ ]] || fail "deploy-build <commit complet> <run>"
+    IFS= read -r -t 30 token || true
+    [[ "$token" =~ ^[A-Za-z0-9_.-]{20,400}$ ]] || fail "jeton de GitHub absent de l'entrée"
+    AUTH=$(mktemp)
+    chmod 600 "$AUTH"
+    printf 'Authorization: Bearer %s\n' "$token" > "$AUTH"
+    unset token
+    trap 'rm -f "$AUTH"' EXIT
+    cmd_deploy "$commit" "$run"
+}
+
 # The deploy key may only run these, with a commit or branch name made of safe characters
 cmd_ssh() {
-    local request="${SSH_ORIGINAL_COMMAND:-}"
-    read -r action ref extra <<< "$request"
+    local request="${SSH_ORIGINAL_COMMAND:-}" action ref run extra
+    read -r action ref run extra <<< "$request"
     [ -z "${extra:-}" ] || fail "commande refusée"
     case "$action" in
         deploy)
-            [[ "${ref:-}" =~ ^[A-Za-z0-9._/-]{1,100}$ ]] || fail "commande refusée"
+            [ -z "${run:-}" ] && [[ "${ref:-}" =~ ^[A-Za-z0-9._/-]{1,100}$ ]] || fail "commande refusée"
             cmd_deploy "$ref" ;;
+        deploy-build)
+            [[ "${ref:-}" =~ ^[0-9a-f]{40}$ && "${run:-}" =~ ^[0-9]{1,20}$ ]] || fail "commande refusée"
+            cmd_deploy_build "$ref" "$run" ;;
         rollback) [ -z "${ref:-}" ] || fail "commande refusée"; cmd_rollback ;;
         status) [ -z "${ref:-}" ] || fail "commande refusée"; cmd_status ;;
-        *) fail "commande refusée : deploy <commit>, rollback ou status" ;;
+        *) fail "commande refusée : deploy <commit>, deploy-build <commit> <run>, rollback ou status" ;;
     esac
 }
 
 case "${1:-}" in
     deploy) shift; cmd_deploy "$@" ;;
+    deploy-build) shift; cmd_deploy_build "${1:-}" "${2:-}" ;;
     rollback) cmd_rollback ;;
     status) cmd_status ;;
     reload-env) cmd_reload_env ;;
     ssh) cmd_ssh ;;
-    *) echo "Usage : solar-deploy deploy [commit|branche] | rollback | status | reload-env"; exit 1 ;;
+    *) echo "Usage : solar-deploy deploy [commit|branche] | deploy-build <commit> <run> | rollback | status | reload-env"; exit 1 ;;
 esac
