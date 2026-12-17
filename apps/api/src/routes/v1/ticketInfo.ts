@@ -2,9 +2,9 @@ import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
 import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
-import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
+import {getOwnerId, getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {canAccessTicket} from '../../lib/channelAccess.js';
-import {activeManagerIds} from '../../lib/activeManagers.js';
+import {activeManagerIds, withOwner} from '../../lib/activeManagers.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {anonymityNumber, requesterHash, revealableDiscordId} from '../../lib/requester.js';
@@ -36,11 +36,14 @@ export interface TicketInfoDeps extends Pick<AvailableUsersDeps, 'findUsers' | '
     notify: (room: string, event: string, data: unknown) => Promise<void>;
     /** Active managers of the permanence (lib/activeManagers.ts) */
     managerIds?: () => Promise<string[]>;
+    /** The owner, who may open every live écoute (lib/activeManagers.ts, ecouteOverseerIds) */
+    ownerId?: () => Promise<string | null>;
 }
 
 const defaultDeps: TicketInfoDeps = {
     authenticate,
     getPermissions: getUserPermissions,
+    ownerId: getOwnerId,
     findUsers: availableUsersDefaultDeps.findUsers,
     findAssignments: availableUsersDefaultDeps.findAssignments,
     findTicket: (channelId) => prisma.ticket.findUnique({
@@ -81,7 +84,9 @@ export async function registerTicketInfoRoutes(app: FastifyInstance, deps: Ticke
         const permissions = await deps.getPermissions(userId);
         // Same answer for "missing" and "not yours"
         const managers = await (deps.managerIds ?? activeManagerIds)();
-        if (!ticket || !ticket.channelId || !canAccessTicket(permissions, ticket.assignedUserId, userId, managers)) {
+        // The owner opens every live écoute; the side bar stays with the active managers
+        const overseers = withOwner(managers, await (deps.ownerId?.() ?? null));
+        if (!ticket || !ticket.channelId || !canAccessTicket(permissions, ticket.assignedUserId, userId, overseers)) {
             reply.status(403).send('forbidden');
             return null;
         }

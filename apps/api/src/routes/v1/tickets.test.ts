@@ -16,7 +16,7 @@ let ticketStatus = 'closed';
 /** A manager's role: assigning, reading and writing in every écoute, when active (#334). */
 const MANAGER = ['tickets.attribute', 'tickets.read_all', 'tickets.send_message_all', 'tickets.send_message', 'tickets.close'];
 
-async function build(perms: string[], authedAs: string | null, assignedUserId: string | null = null, managerIds: string[] = []) {
+async function build(perms: string[], authedAs: string | null, assignedUserId: string | null = null, managerIds: string[] = [], ownerId: string | null = null) {
     const app = Fastify();
     await app.register(cookie);
     await registerTicketsRoutes(app, {
@@ -32,6 +32,7 @@ async function build(perms: string[], authedAs: string | null, assignedUserId: s
             return {id};
         },
         managerIds: async () => managerIds,
+        ownerId: async () => ownerId,
     });
     return app;
 }
@@ -75,6 +76,17 @@ test('findBy (#333): the active manager, never a role alone', async () => {
     }
     // A manager registered as a listener, while another runs the permanence
     assert.equal(await find(await build(MANAGER, 'user1', 'vol', ['ref']), 'c'), 403);
+});
+
+test('findBy: the owner opens every live écoute, even with no permanence running', async () => {
+    assert.equal(await find(await build(MANAGER, 'owner', 'vol', [], 'owner'), 'c'), 200);
+    assert.equal(await find(await build(MANAGER, 'owner', 'vol', ['ref'], 'owner'), 'c'), 200);
+    // Not another admin
+    assert.equal(await find(await build(['admin.sudo', ...MANAGER], 'adm', 'vol', ['ref'], 'owner'), 'c'), 403);
+});
+
+test('assign: still for the active managers only, not the owner', async () => {
+    assert.equal(await post(await build(MANAGER, 'owner', null, ['ref'], 'owner'), '/v1/tickets/assign', {ticketID: 1, assignmentID: 'x'}), 403);
 });
 
 test('findBy: 200 for the assigned user who may still listen, 403 without tickets.send_message (#249)', async () => {

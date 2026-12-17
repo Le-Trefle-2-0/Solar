@@ -6,7 +6,8 @@ import {broadcast} from '../../lib/broadcast.js';
 import {verifyWidgetSession} from '../../lib/widgetSession.js';
 import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {canAccessTicket, OBSERVABLE_TICKET_STATUSES} from '../../lib/channelAccess.js';
-import {activeManagerIds, canBeManager, watchingTraineeIds} from '../../lib/activeManagers.js';
+import {activeManagerIds, canBeManager, watchingTraineeIds, withOwner} from '../../lib/activeManagers.js';
+import {getOwnerId} from '../../lib/permissions.js';
 import {publicTicket} from '../../lib/publicTicket.js';
 import {limitPerMinute} from '../../lib/rateLimit.js';
 import {archiveNote, canArchiveWithoutTransmission, closeTicket, broadcastStatusUpdate} from '../../lib/ticketClosing.js';
@@ -29,6 +30,8 @@ export interface TicketsRouteDeps {
     findEndedTicket?: (channelId: string) => Promise<{id: number; assignedUserId: string | null; createdAt: Date; updatedAt: Date; discordUserID: string; metadata?: unknown; [key: string]: unknown} | null>;
     /** Whose ended écoutes a member sees in the history (lib/ticketHistoryAccess.ts) */
     historyViewer?: (userId: string) => Promise<HistoryViewer>;
+    /** The owner, who may open every live écoute (lib/activeManagers.ts, ecouteOverseerIds) */
+    ownerId?: () => Promise<string | null>;
 }
 
 const findEndedTicket = (channelId: string) => prisma.ticket.findFirst({
@@ -44,24 +47,27 @@ const defaultDeps: TicketsRouteDeps = {
     // updatedAt is left alone: the history reads it as the end of the écoute, and editing the
     // categories or the visitor's feedback later made its duration grow
     updateTicket: (id, data) => prisma.ticket.update({where: {id}, data}),
+    ownerId: getOwnerId,
 };
 
 
 export async function registerTicketsRoutes(app: FastifyInstance, deps: TicketsRouteDeps = defaultDeps) {
     const managerIds = deps.managerIds ?? (() => activeManagerIds());
     const viewerOf = deps.historyViewer ?? historyViewer;
-    /** Acting on an écoute (#333): its volunteer or an active manager. */
+    /** The active managers and the owner: every live écoute is open to them. */
+    const overseerIds = async () => withOwner(await managerIds(), await (deps.ownerId?.() ?? null));
+    /** Acting on an écoute (#333): its volunteer, an active manager or the owner. */
     const mayAct = async (perms: string[], assignedUserId: string | null | undefined, userId: string) =>
-        canAccessTicket(perms, assignedUserId, userId, await managerIds());
+        canAccessTicket(perms, assignedUserId, userId, await overseerIds());
 
     // GET /v1/tickets – the écoutes this member may see (#333): every open one for the active
-    // managers; otherwise their own, and, read-only, those a trainee observes
+    // managers and the owner; otherwise their own, and, read-only, those a trainee observes
     app.get('/v1/tickets', async (req, reply) => {
         const userId = await authenticate(req);
         if (!userId) return reply.status(401).send('unauthorized');
 
         const perms = await getUserPermissions(userId);
-        if (!canAccessTicket(perms, null, userId, await managerIds())) {
+        if (!canAccessTicket(perms, null, userId, await overseerIds())) {
             const watching = hasPermission(perms, 'tickets.spectate') && (await watchingTraineeIds()).includes(userId);
             const [tickets, observed] = await Promise.all([
                 hasPermission(perms, 'tickets.send_message') ? prisma.ticket.findMany({

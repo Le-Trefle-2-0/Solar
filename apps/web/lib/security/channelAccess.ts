@@ -36,7 +36,7 @@ export interface ChannelAccess {
     isPermanence?: boolean;
     /** A direct conversation ("dm-…"): its two members, and no one else whatever their permissions. */
     participantIds?: string[];
-    /** An écoute: the active managers of the permanence (#334), see ticketPeople.ts. */
+    /** An écoute: the active managers of the permanence (#334) and the owner, see ticketPeople.ts. */
     managerIds?: string[];
     /** An écoute: the trainees observing it, read-only, while it is open (#335). */
     spectatorIds?: string[];

@@ -1,5 +1,6 @@
 import {prisma} from '../prisma.js';
 import {hasPermission} from './roleAssignment.js';
+import {getOwnerId} from './permissions.js';
 import {JOIN_EARLY_MINUTES, pickCurrentPermanence, type PlanningEvent} from './presence.js';
 
 /**
@@ -85,6 +86,25 @@ export async function activeManagers(now = new Date()): Promise<{eventId: string
 }
 
 export const activeManagerIds = async (now = new Date()) => (await activeManagers(now)).ids;
+
+/** The owner joins the people who oversee the écoutes (see ecouteOverseerIds). */
+export const withOwner = (ids: string[], ownerId: string | null): string[] =>
+    ownerId && !ids.includes(ownerId) ? [...ids, ownerId] : ids;
+
+let ownerCache: {at: number; id: string | null} | null = null;
+const OWNER_CACHE_MS = 10_000;
+
+/**
+ * Who may open every live écoute: the active managers, and the owner, at any time (reading the
+ * conversation and acting on the écoute as an active manager does). Assigning écoutes, the side bar
+ * and the manager's notifications stay with the active managers (activeManagerIds).
+ */
+export async function ecouteOverseerIds(now = new Date()): Promise<string[]> {
+    if (!ownerCache || now.getTime() - ownerCache.at >= OWNER_CACHE_MS || now.getTime() < ownerCache.at) {
+        ownerCache = {at: now.getTime(), id: await getOwnerId()};
+    }
+    return withOwner(await activeManagerIds(now), ownerCache.id);
+}
 
 /** An active manager now, with a role that still lets them assign écoutes. */
 export async function isActiveManager(userId: string, permissions: string[]): Promise<boolean> {

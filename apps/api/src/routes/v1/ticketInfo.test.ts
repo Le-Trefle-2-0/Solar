@@ -12,7 +12,7 @@ const openTicket = {
     id: 42, channelId: 'chan42', source: 'discord', statusName: 'started', discordUserID: DISCORD_USER, assignedUserId: 'vol',
 };
 
-function build(opts: {as?: string; perms?: string[]; ticket?: typeof openTicket; managers?: string[]} = {}) {
+function build(opts: {as?: string; perms?: string[]; ticket?: typeof openTicket; managers?: string[]; owner?: string} = {}) {
     const notes: {content: string; userId: string}[] = [];
     const notified: {room: string; event: string; data: any}[] = [];
     const hashes: string[] = [];
@@ -34,6 +34,7 @@ function build(opts: {as?: string; perms?: string[]; ticket?: typeof openTicket;
         notify: async (room, event, data) => void notified.push({room, event, data}),
         // The active managers of the permanence (#334)
         managerIds: async () => opts.managers ?? ['ref', 'resp'],
+        ownerId: async () => opts.owner ?? null,
     };
     const app = Fastify();
     registerTicketInfoRoutes(app, deps);
@@ -102,4 +103,14 @@ test('reveal: impossible once closed (the id is hashed) or for a website écoute
         assert.equal(res.statusCode, 409);
         assert.equal(b.notes.length, 0);
     }
+});
+
+test('info: the owner opens every live écoute, without the active managers\' side bar', async () => {
+    const perms = ['admin.sudo', 'tickets.attribute', 'tickets.send_message'];
+    const {app} = build({as: 'owner', owner: 'owner', perms});
+    const res = await app.inject('/v1/tickets/chan42/info');
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().viewer.manager, false);
+    // Another administrator does not
+    assert.equal((await build({as: 'adm', owner: 'owner', perms}).app.inject('/v1/tickets/chan42/info')).statusCode, 403);
 });

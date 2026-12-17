@@ -7,7 +7,7 @@ import {isSessionActive} from '../../lib/sessions.js';
 import {canReadChannel, canWriteChannel, describeChannel, findTicketAccess, isPermanenceChannel, PUBLIC_CHANNEL_ID, type TicketAccessRow} from '../../lib/channelAccess.js';
 import {isTicketWritable} from '../../lib/ticketWrites.js';
 import {isWidgetEnabled} from '../../lib/widgetSwitch.js';
-import {activeManagerIds, watchingTraineeIds} from '../../lib/activeManagers.js';
+import {ecouteOverseerIds, watchingTraineeIds} from '../../lib/activeManagers.js';
 import {isBotAccount} from '../../lib/accountStanding.js';
 
 /**
@@ -27,7 +27,7 @@ export interface InternalWsDeps {
     findAssignedChannelIds: (userId: string) => Promise<string[]>;
     /** Channels of the open écoutes the user observes (watch mode, or older approvals). */
     findSpectatedChannelIds: (userId: string) => Promise<string[]>;
-    /** Active managers of the permanence (lib/activeManagers.ts). */
+    /** Active managers of the permanence, and the owner (lib/activeManagers.ts, ecouteOverseerIds). */
     managerIds?: () => Promise<string[]>;
     /** Channels of the permanences running now or starting within a day. */
     findCurrentPermanenceChannelIds: () => Promise<string[]>;
@@ -84,7 +84,7 @@ const defaultDeps: InternalWsDeps = {
         });
         return requests.map(r => r.ticket?.channelId).filter((id): id is string => !!id);
     },
-    managerIds: () => activeManagerIds(),
+    managerIds: () => ecouteOverseerIds(),
     findCurrentPermanenceChannelIds: async () => {
         const now = Date.now();
         const events = await prisma.event.findMany({
@@ -105,7 +105,7 @@ export async function registerInternalRoutes(app: FastifyInstance, deps: Interna
     };
 
     // Who a volunteer socket is: identity built from the database (never from the client),
-    // whether it follows every écoute (an active manager, #333; the bot), and the channels it may
+    // whether it follows every écoute (an active manager, #333; the owner; the bot), and the channels it may
     // follow from the start. Taking or handing over the role re-checks every socket.
     app.post('/v1/internal/ws/session', async (req, reply) => {
         if (!deps.isInternal(req)) return reply.status(401).send({error: 'unauthorized'});
@@ -117,7 +117,7 @@ export async function registerInternalRoutes(app: FastifyInstance, deps: Interna
         if (!user || !actor || user.banned || !open) return reply.status(404).send({error: 'not_found'});
 
         const readAll = (isBotAccount(userId) && hasPermission(actor.permissions, 'tickets.read_all'))
-            || (hasPermission(actor.permissions, 'tickets.attribute') && (await (deps.managerIds ?? activeManagerIds)()).includes(userId));
+            || (hasPermission(actor.permissions, 'tickets.attribute') && (await (deps.managerIds ?? ecouteOverseerIds)()).includes(userId));
         // Open channels (shared channel, current permanences) for everyone, plus assigned tickets
         const channels = [
             PUBLIC_CHANNEL_ID,
