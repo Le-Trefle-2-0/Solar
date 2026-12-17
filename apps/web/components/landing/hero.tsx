@@ -10,9 +10,16 @@ export function Hero() {
         document.getElementById('about')?.scrollIntoView({behavior: 'smooth'});
     };
 
+    // The arrow leads to what follows the Hero: « Le constat »
+    const scrollToNext = () => {
+        document.getElementById('constat')?.scrollIntoView({behavior: 'smooth'});
+    };
+
     return (
         <section
-            className="relative flex flex-col items-center py-6 sm:py-12 lg:py-0 overflow-hidden bg-gradient-to-b from-primary/10 to-background dark:from-primary/5 w-full min-h-[calc(100svh-4rem)]">
+            className="relative flex flex-col items-center py-6 sm:py-12 lg:py-0 overflow-x-clip w-full min-h-[calc(100svh-4rem)]">
+            {/* The green of the top of the page: it eases out under « Le constat » rather than stopping at the fold */}
+            <div aria-hidden className="home-top-glow pointer-events-none absolute inset-x-0 top-0 -z-10 h-[150%]"/>
             <div
                 className="px-4 md:px-8 w-full max-w-7xl mx-auto relative z-10 flex flex-col min-h-[calc(100svh-4rem)] justify-between py-12 lg:py-20">
                 <div className="flex-1 flex items-center">
@@ -74,7 +81,7 @@ export function Hero() {
 
 
                 <button type="button" className="flex flex-col items-center motion-safe:animate-bounce cursor-pointer w-full rounded-md"
-                         onClick={scrollToAbout}>
+                         onClick={scrollToNext}>
                         <span
                             className="text-xs sm:text-sm font-medium mb-2 opacity-70">Descendez pour en savoir plus</span>
                         <ChevronDown className="h-4 w-4 sm:h-5 sm:w-5 opacity-70" aria-hidden/>

@@ -2,6 +2,7 @@ import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
 import {PublicHeader} from "@/components/landing/header";
 import {Hero} from "@/components/landing/hero";
+import {PressSection} from "@/components/landing/press";
 import {AboutSection} from "@/components/landing/about";
 import {Partners} from "@/components/landing/partners";
 import {DiscordSection} from "@/components/landing/discord";
@@ -66,8 +67,14 @@ export default async function Home() {
     return (
         <div className="flex min-h-screen flex-col">
             <PublicHeader session={session}/>
-            <main className="flex-1">
+            {/* One background for the whole page: the sections paint none, only soft patches of colour (Bubble) over
+                a fine grain that keeps the gradients from showing steps */}
+            <main className="relative isolate flex-1 overflow-x-clip">
+                <div aria-hidden className="home-grain pointer-events-none absolute inset-0 -z-[5]"/>
                 <Hero/>
+                <ScrollReveal animation="fade-in">
+                    <PressSection/>
+                </ScrollReveal>
                 <ScrollReveal>
                     <AboutSection/>
                 </ScrollReveal>

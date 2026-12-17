@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import {Bubble} from "./bubble";
 
 export function Partners() {
     const partners = [
@@ -17,11 +18,8 @@ export function Partners() {
 
     return (
         <section id="partners"
-                 className="relative py-12 bg-gradient-to-b from-background to-muted/30 w-full overflow-hidden">
-            <div
-                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 -z-10 opacity-5 dark:opacity-10 blur-[100px]">
-                <div className="w-[800px] h-[300px] bg-primary rounded-full"/>
-            </div>
+                 className="relative py-12 w-full overflow-x-clip">
+            <Bubble color="green" className="top-1/2 left-1/2 h-[280px] w-[640px] -translate-x-1/2 -translate-y-1/2"/>
             <div className="w-full relative z-10">
                 <h3 className="text-center text-xs font-semibold text-muted-foreground uppercase tracking-[0.2em] mb-10 opacity-70 font-barlow">
                     Avec le soutien de

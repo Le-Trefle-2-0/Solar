@@ -5,6 +5,7 @@ import * as LucideIcons from "lucide-react";
 import {Quote, Users} from "lucide-react";
 import {cn} from "@/lib/utils";
 import {ScrollReveal} from "./scroll-reveal";
+import {Bubble} from "./bubble";
 import Image from "next/image";
 import React, {useEffect, useRef, useState} from "react";
 import {
@@ -57,7 +58,10 @@ export function OrganizationTree({categories}: { categories: Category[] }) {
     };
 
     return (
-        <section className="relative py-20 md:py-32 w-full overflow-hidden bg-background font-barlow">
+        <section className="relative py-20 md:py-32 w-full overflow-x-clip font-barlow">
+            {/* Kept high: the footer, below, paints its own background and would cut them */}
+            <Bubble color="green" className="top-0 right-[4%] size-[400px]"/>
+            <Bubble color="green" className="top-[55%] left-[2%] size-[420px]"/>
             <style jsx global>{`
                 :root {
                     --blue: #9BD2D2;

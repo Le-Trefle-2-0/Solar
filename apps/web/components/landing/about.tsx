@@ -1,9 +1,11 @@
 import {ScrollReveal} from "./scroll-reveal";
 import Image from "next/image";
+import {Bubble} from "./bubble";
 
 export function AboutSection() {
     return (
-        <section id="about" className="py-20 bg-background overflow-hidden">
+        <section id="about" className="relative py-20 overflow-x-clip">
+            <Bubble color="green" className="top-[22%] left-[2%] size-[440px]"/>
             <div className="px-4 md:px-8 max-w-7xl mx-auto">
                 <div className="grid lg:grid-cols-2 gap-12 items-center">
                     <ScrollReveal animation="slide-right"
