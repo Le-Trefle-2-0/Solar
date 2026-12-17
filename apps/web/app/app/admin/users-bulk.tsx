@@ -1,7 +1,7 @@
 "use client";
 
 import {useState, type ReactNode} from "react";
-import {ListFilter, MailWarning, Trash, X} from "lucide-react";
+import {FileWarning, ListFilter, MailWarning, Trash, X} from "lucide-react";
 import {toast} from "sonner";
 import {Button} from "@/components/ui/button";
 import {useConfirm} from "@/components/ui/confirm-dialog";
@@ -33,9 +33,30 @@ export type VolunteerFilter = {
     /** Shown when holding any of these roles (NO_ROLE: those without any); empty: everyone */
     roles: string[];
     activity: "all" | "inactive" | "neverSignedIn" | "neverListened";
-    /** "missing": those with something still to sign (privacy notice, documents) */
-    signatures?: "all" | "missing";
+    /** "missing": those with something still to sign (privacy notice, documents); "done": nothing left */
+    signatures?: "all" | "missing" | "done";
+    /** Shown when their documents are in one of these states; empty: everyone */
+    documents?: DocumentsState[];
+    /** Those whose administrative file is not complete: documents not validated, or something to sign */
+    incomplete?: boolean;
 };
+
+/** Where a member's documents stand (the Documents column) */
+export const DOCUMENT_STATES = [
+    {value: "validated", label: "Validé"},
+    {value: "submitted", label: "Envoyé, à vérifier"},
+    {value: "rejected", label: "Refusé"},
+    {value: "missing", label: "Manquant"},
+] as const;
+export type DocumentsState = typeof DOCUMENT_STATES[number]["value"];
+
+/** Anything else than these is shown, and counted, as missing */
+export const documentsStateOf = (user: Pick<DisplayAccount, "documentsStatus">): DocumentsState =>
+    DOCUMENT_STATES.some(s => s.value === user.documentsStatus) ? user.documentsStatus as DocumentsState : "missing";
+
+/** The administrative file is complete: documents validated and nothing left to sign */
+export const fileComplete = (user: DisplayAccount) =>
+    documentsStateOf(user) === "validated" && !user.pendingSignatures?.length;
 
 const rolesOf = (role: string | null | undefined) =>
     (role || "").split(",").map(r => r.trim()).filter(r => r && r !== DEFAULT_ROLE);
@@ -47,6 +68,9 @@ export function matchesFilters(user: DisplayAccount, filter: VolunteerFilter, no
         if (!wanted) return false;
     }
     if (filter.signatures === "missing" && !user.pendingSignatures?.length) return false;
+    if (filter.signatures === "done" && user.pendingSignatures?.length) return false;
+    if (filter.documents?.length && !filter.documents.includes(documentsStateOf(user))) return false;
+    if (filter.incomplete && fileComplete(user)) return false;
     const lastSeen = Math.max(user.lastTicketTimestamp || 0, user.lastLoginAt || 0);
     switch (filter.activity) {
         case "inactive":
@@ -134,10 +158,112 @@ export function RoleColumnFilter({roles, value, onChange, icon, open, onOpenChan
     );
 }
 
-/** The other filters, above the table: activity and signatures (roles are in their column). */
-export function VolunteerFilters({value, onChange}: {
+/** A column head that filters, as Rôles: the column's name, with what is filtered on */
+function FilterHead({label, active, count, title, open, onOpenChange, children}: {
+    label: string;
+    active: boolean;
+    count?: number;
+    title: string;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    children: ReactNode;
+}) {
+    return (
+        <DropdownMenu open={open} onOpenChange={onOpenChange}>
+            <DropdownMenuTrigger asChild>
+                <Button variant={active ? "secondary" : "ghost"} size="sm" className="h-8 gap-1 px-2" aria-label={title}>
+                    {label}
+                    <ListFilter className={active ? "text-primary" : "text-muted-foreground"}/>
+                    {active && count !== undefined && <span className="rounded bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{count}</span>}
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center">{children}</DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+/** The Documents column's filter: the states to show (every one ticked: everyone) */
+export function DocumentsColumnFilter({value, onChange, counts, open, onOpenChange}: {
     value: VolunteerFilter;
     onChange: (f: VolunteerFilter) => void;
+    /** How many accounts are in each state, among those the other filters leave */
+    counts: Record<DocumentsState, number>;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}) {
+    const all = DOCUMENT_STATES.map(s => s.value);
+    const ticked = new Set<DocumentsState>(value.documents?.length ? value.documents : all);
+    const set = (next: Set<DocumentsState>) => onChange({...value, documents: all.every(s => next.has(s)) ? [] : all.filter(s => next.has(s))});
+    const active = !!value.documents?.length;
+    return (
+        <FilterHead label="Documents" active={active} count={value.documents?.length} open={open} onOpenChange={onOpenChange}
+                    title={active ? `Documents : ${value.documents!.map(v => DOCUMENT_STATES.find(s => s.value === v)!.label.toLowerCase()).join(", ")}` : "Filtrer par documents"}>
+            <DropdownMenuLabel>Afficher les documents</DropdownMenuLabel>
+            <DropdownMenuCheckboxItem checked={!active} onSelect={e => e.preventDefault()}
+                                      onCheckedChange={() => set(active ? new Set(all) : new Set())}>
+                (Tout sélectionner)
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator/>
+            {DOCUMENT_STATES.map(s => (
+                <DropdownMenuCheckboxItem key={s.value} checked={ticked.has(s.value)} onSelect={e => e.preventDefault()}
+                                          onCheckedChange={on => {
+                                              const next = new Set(ticked);
+                                              if (on) next.add(s.value);
+                                              else next.delete(s.value);
+                                              set(next);
+                                          }}>
+                    <span className="flex w-full items-center justify-between gap-4">
+                        {s.label}
+                        <span className="text-xs tabular-nums text-muted-foreground">{counts[s.value]}</span>
+                    </span>
+                </DropdownMenuCheckboxItem>
+            ))}
+            {active && (
+                <>
+                    <DropdownMenuSeparator/>
+                    <DropdownMenuItem onSelect={() => onChange({...value, documents: []})}><X/> Effacer le filtre</DropdownMenuItem>
+                </>
+            )}
+        </FilterHead>
+    );
+}
+
+/** The Signatures column's filter: up to date, or something left to sign */
+export function SignaturesColumnFilter({value, onChange, counts, open, onOpenChange}: {
+    value: VolunteerFilter;
+    onChange: (f: VolunteerFilter) => void;
+    counts: {done: number; missing: number};
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}) {
+    const current = value.signatures ?? "all";
+    const active = current !== "all";
+    const pick = (signatures: "all" | "missing" | "done") => onChange({...value, signatures});
+    return (
+        <FilterHead label="Signatures" active={active} open={open} onOpenChange={onOpenChange}
+                    title={active ? `Signatures : ${current === "missing" ? "à signer" : "à jour"}` : "Filtrer par signatures"}>
+            <DropdownMenuLabel>Afficher les comptes</DropdownMenuLabel>
+            {([["all", "Tous", counts.done + counts.missing], ["missing", "Avec des documents à signer", counts.missing], ["done", "À jour", counts.done]] as const).map(([v, label, n]) => (
+                <DropdownMenuCheckboxItem key={v} checked={current === v} onCheckedChange={() => pick(v)}>
+                    <span className="flex w-full items-center justify-between gap-4">
+                        {label}
+                        <span className="text-xs tabular-nums text-muted-foreground">{n}</span>
+                    </span>
+                </DropdownMenuCheckboxItem>
+            ))}
+        </FilterHead>
+    );
+}
+
+/**
+ * The other filters, above the table: activity, and the administrative file as a whole (documents
+ * and signatures have their own filter in their column, as roles).
+ */
+export function VolunteerFilters({value, onChange, incompleteCount}: {
+    value: VolunteerFilter;
+    onChange: (f: VolunteerFilter) => void;
+    /** Accounts whose file is not complete, among those the other filters leave */
+    incompleteCount: number;
 }) {
     return (
         <>
@@ -152,26 +278,30 @@ export function VolunteerFilters({value, onChange}: {
                     <SelectItem value="neverListened">Aucune écoute prise</SelectItem>
                 </SelectContent>
             </Select>
-            <Select value={value.signatures ?? "all"} onValueChange={v => onChange({...value, signatures: v as "all" | "missing"})}>
-                <SelectTrigger className="w-[200px]" aria-label="Signatures">
+            <Select value={value.incomplete ? "incomplete" : "all"} onValueChange={v => onChange({...value, incomplete: v === "incomplete"})}>
+                <SelectTrigger className="w-[260px]" aria-label="Dossier administratif">
                     <SelectValue/>
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem value="all">Toutes signatures</SelectItem>
-                    <SelectItem value="missing">Signatures manquantes</SelectItem>
+                    <SelectItem value="all">Tous les dossiers</SelectItem>
+                    <SelectItem value="incomplete">
+                        <FileWarning className="text-amber-600"/> Dossier incomplet ({incompleteCount})
+                    </SelectItem>
                 </SelectContent>
             </Select>
         </>
     );
 }
 
-type RemindResult = {error?: string; sent?: number; failed?: number; skipped?: number; at?: number; ids?: string[]};
+type RemindResult = {error?: string; sent?: number; failed?: number; skipped?: number; nothingToDo?: number; at?: number; ids?: string[]};
 type RemoveResult = {error?: string; deleted?: string[]; refused?: {id: string; error: string}[]};
 
-export function BulkActions({selected, onClear, remind, remove, onReminded, onRemoved}: {
+export function BulkActions({selected, onClear, remind, remindFile, remove, onReminded, onRemoved}: {
     selected: DisplayAccount[];
     onClear: () => void;
     remind: (ids: string[]) => Promise<RemindResult>;
+    /** What each still has to do for their administrative file, by e-mail */
+    remindFile: (ids: string[]) => Promise<RemindResult>;
     remove: (ids: string[]) => Promise<RemoveResult>;
     onReminded: (ids: string[], at: number) => void;
     onRemoved: (ids: string[]) => void;
@@ -182,22 +312,34 @@ export function BulkActions({selected, onClear, remind, remove, onReminded, onRe
     const ids = selected.map(u => u.id);
     const count = `${selected.length} bénévole${selected.length > 1 ? "s" : ""}`;
 
-    const sendReminder = async () => {
-        if (!await confirm({
+    // Those with something to do on their side: documents to send (not waiting for a check) or to sign
+    const fileTodo = selected.filter(u => !["validated", "submitted"].includes(documentsStateOf(u)) || u.pendingSignatures?.length).length;
+
+    const sendReminder = async (kind: "inactivity" | "file") => {
+        if (!await confirm(kind === "file" ? {
+            title: `Rappeler son dossier à ${fileTodo > 1 ? `${fileTodo} bénévoles` : fileTodo ? "1 bénévole" : "personne"} ?`,
+            description: (fileTodo
+                ? "Un e-mail dit à chacun ce qu'il lui reste à faire : les informations et documents à envoyer (avec le motif d'un refus), les documents à signer, et qu'il suffit de se connecter à Solar."
+                : "Aucune des personnes choisies n'a quelque chose à faire de son côté.")
+                + (selected.length > fileTodo ? ` ${selected.length - fileTodo} ne ${selected.length - fileTodo > 1 ? "seront" : "sera"} pas écrit${selected.length - fileTodo > 1 ? "s" : ""} : dossier complet, ou envoyé et en attente de vérification.` : ""),
+            action: "Envoyer",
+        } : {
             title: `Relancer ${count} ?`,
             description: selected.length > 1
                 ? "Un e-mail leur dit que vous ne les avez pas vus depuis un moment, les invite à se reconnecter s'ils veulent continuer, et prévient que leur accès pourra être fermé sinon."
                 : "Un e-mail lui dit que vous ne l'avez pas vu depuis un moment, l'invite à se reconnecter s'il veut continuer, et prévient que son accès pourra être fermé sinon.",
             action: "Envoyer",
         })) return;
+        if (kind === "file" && !fileTodo) return;
         setBusy(true);
         try {
-            const res = await remind(ids);
+            const res = await (kind === "file" ? remindFile : remind)(ids);
             if (res.error) throw new Error(res.error);
             onReminded(res.ids ?? [], res.at ?? Date.now());
             const sent = res.sent ?? 0;
             const notes = [
                 res.failed ? `${res.failed} n'${res.failed > 1 ? "ont" : "a"} pas pu partir.` : "",
+                res.nothingToDo ? `${res.nothingToDo} sans rien à faire de leur côté, non écrit${res.nothingToDo > 1 ? "s" : ""}.` : "",
                 res.skipped ? `${res.skipped} compte${res.skipped > 1 ? "s" : ""} suspendu${res.skipped > 1 ? "s" : ""} ou supprimé${res.skipped > 1 ? "s" : ""}, non relancé${res.skipped > 1 ? "s" : ""}.` : "",
             ].filter(Boolean).join(" ");
             (sent ? toast.success : toast.error)(
@@ -239,8 +381,13 @@ export function BulkActions({selected, onClear, remind, remove, onReminded, onRe
             {dialog}
             <span className="text-sm font-medium">{count} sélectionné{selected.length > 1 ? "s" : ""}</span>
             <div className="ml-auto flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" disabled={busy} onClick={() => void sendReminder()}>
-                    <MailWarning/> Envoyer un rappel
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => void sendReminder("file")}
+                        title="Dire à chacun ce qu'il lui reste à envoyer ou à signer">
+                    <FileWarning/> Rappeler le dossier
+                </Button>
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => void sendReminder("inactivity")}
+                        title="Relancer ceux qui ne viennent plus">
+                    <MailWarning/> Relancer les inactifs
                 </Button>
                 <Button variant="outline" size="sm" disabled={busy} className="text-destructive" onClick={() => void removeAccounts()}>
                     <Trash/> Supprimer

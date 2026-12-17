@@ -17,6 +17,7 @@ import {escapeHtml} from "@/lib/security/escape";
 import {purgeDocuments} from "@/lib/security/documentRetention";
 import {listMissing, membershipFields, missingMembershipItems, normalizePhoneNumber} from "@/lib/membership";
 import {addYears} from "date-fns";
+import {pendingAgreements} from "@/lib/agreements";
 
 const inviteSchema = z.object({
     name: z.string().min(1),
@@ -571,6 +572,97 @@ export async function sendInactivityReminderAction(userIds: string[]) {
     return {
         success: true, sent: sent.length, failed: users.length - sent.length,
         // Banned or deleted in the meantime: not reminded
+        skipped: parsed.data.length - users.length,
+        at: now.getTime(), ids: sent,
+    };
+}
+
+/**
+ * What a member still has to do for their administrative file, as sentences for an e-mail: the
+ * information and documents to send (with the reason of a refusal), and what is left to sign. Empty
+ * when nothing is up to them (complete, or sent and waiting for an administrator's check).
+ */
+async function fileToDo(user: {
+    id: string; documentsStatus: string | null; idCardRejectReason: string | null; casierRejectReason: string | null;
+} & Parameters<typeof missingMembershipItems>[0]): Promise<string[]> {
+    const todo: string[] = [];
+    if (user.documentsStatus !== "validated" && user.documentsStatus !== "submitted") {
+        const missing = missingMembershipItems(user);
+        if (missing.length) todo.push(`Compléter votre dossier d'adhésion : ${listMissing(missing)}.`);
+        if (user.idCardRejectReason) todo.push(`Renvoyer votre pièce d'identité (refusée : ${user.idCardRejectReason}).`);
+        if (user.casierRejectReason) todo.push(`Renvoyer votre extrait de casier judiciaire (refusé : ${user.casierRejectReason}).`);
+        if (!todo.length) todo.push("Envoyer votre dossier d'adhésion.");
+    }
+    const agreements = await pendingAgreements(user.id);
+    const toSign = [
+        ...(agreements.privacyVersion ? ["la notice de confidentialité des bénévoles"] : []),
+        ...agreements.documents.map(d => (d.version > 1 ? `${d.title} (version ${d.version})` : d.title)),
+    ];
+    if (toSign.length) todo.push(`Signer ${toSign.length > 1 ? "les documents suivants" : "ce document"} : ${toSign.join(", ")}.`);
+    return todo;
+}
+
+/**
+ * "Votre dossier de bénévole n'est pas complet": an e-mail to the volunteers chosen on the
+ * Bénévoles page (usually after « Dossier incomplet »), telling each what is still to do and where
+ * (signing in to Solar opens the file and the documents to sign). Those with nothing to do on their
+ * side are not written to; the date is kept, as for the other reminder.
+ */
+export async function sendFileReminderAction(userIds: string[]) {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "management.manage_accounts")) return {error: "Unauthorized"};
+    const parsed = idsSchema.safeParse(userIds);
+    if (!parsed.success) return {error: "Invalid data"};
+
+    const users = await prisma.user.findMany({
+        where: {id: {in: parsed.data}, OR: [{banned: false}, {banned: null}], NOT: {email: {endsWith: DELETED_EMAIL_DOMAIN}}},
+        select: {
+            id: true, name: true, email: true, documentsStatus: true,
+            firstName: true, lastName: true, birthDate: true, phoneNumber: true,
+            addressNumber: true, addressStreet: true, addressPostalCode: true, addressCity: true,
+            idCardStatus: true, idCardFileId: true, idCardRejectReason: true,
+            casierStatus: true, casierFileId: true, casierRejectReason: true,
+        },
+    });
+    const resend = getResendClient();
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const sent: string[] = [];
+    let nothingToDo = 0;
+    let failed = 0;
+    for (const user of users) {
+        const todo = await fileToDo(user);
+        if (!todo.length) {
+            nothingToDo++;
+            continue;
+        }
+        const {html} = renderEmailTemplate({
+            title: "Votre dossier de bénévole",
+            content: `
+                <p>Bonjour ${escapeHtml(user.name)},</p>
+                <p>Votre dossier de bénévole au Trèfle 2.0 n'est pas encore complet. Il vous reste à :</p>
+                <ul>${todo.map(t => `<li>${escapeHtml(t)}</li>`).join("")}</ul>
+                <p>Connectez-vous à Solar, l'espace des bénévoles : tout s'ouvre dès la connexion. <a href="${appUrl}/app">${appUrl.replace(/^https?:\/\//, "")}</a></p>
+                <p>Ces éléments sont nécessaires pour vous accompagner sur les écoutes. Une question, une difficulté ? Répondez à la personne qui coordonne votre équipe.</p>
+                <p>Merci,<br/>L'équipe du Trèfle 2.0</p>
+            `,
+        });
+        const {error} = await resend.emails.send({
+            from: "Le Trèfle 2.0 <noreply@solar.letrefle.org>",
+            to: user.email,
+            subject: "Le Trèfle 2.0 - Votre dossier de bénévole à compléter",
+            html,
+        });
+        if (error) {
+            console.error("[file reminder] not sent:", error);
+            failed++;
+            continue;
+        }
+        sent.push(user.id);
+    }
+    const now = new Date();
+    if (sent.length) await prisma.user.updateMany({where: {id: {in: sent}}, data: {lastReminderAt: now}});
+    return {
+        success: true, sent: sent.length, failed, nothingToDo,
         skipped: parsed.data.length - users.length,
         at: now.getTime(), ids: sent,
     };
