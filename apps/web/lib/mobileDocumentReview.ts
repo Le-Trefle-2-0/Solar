@@ -5,6 +5,15 @@ import {can, getAccess} from "@/lib/userPermissions";
  * A volunteer's administrative file as the mobile app reviews it (app/api/mobile/admin/documents):
  * their identity and each document with its file.
  */
+/**
+ * The files waiting for review: sent, from accounts that still exist (a removed account is kept,
+ * emptied, for the history of écoutes, and is not to be reviewed)
+ */
+export const WAITING_FOR_REVIEW = {
+    documentsStatus: "submitted",
+    NOT: {email: {endsWith: "@compte-supprime.invalid"}},
+};
+
 export const REVIEW_SELECT = {
     id: true, name: true, email: true, image: true, role: true,
     firstName: true, lastName: true, birthDate: true, phoneNumber: true,

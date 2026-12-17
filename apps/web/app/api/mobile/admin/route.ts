@@ -3,6 +3,7 @@ import {can, getAccess} from "@/lib/userPermissions";
 import {ADMIN_GROUPS, openAdminPages} from "@/lib/admin-pages";
 import {openSettingsSections, SETTINGS_PATH} from "@/lib/settings-sections";
 import {json, mobileSession} from "@/lib/mobileRoute";
+import {WAITING_FOR_REVIEW} from "@/lib/mobileDocumentReview";
 
 /**
  * The administration the member may reach from the mobile app: the same pages as the website's
@@ -20,6 +21,6 @@ export async function GET(req: Request) {
             ...openAdminPages(access.permissions).map(p => ({id: p.id, label: p.label, path: p.url, group: p.group})),
             ...openSettingsSections(access.permissions).map(s => ({id: `settings-${s.id}`, label: s.label, path: `${SETTINGS_PATH}/${s.id}`, group: "settings"})),
         ],
-        documentsToReview: reviewsDocuments ? await prisma.user.count({where: {documentsStatus: "submitted"}}) : null,
+        documentsToReview: reviewsDocuments ? await prisma.user.count({where: WAITING_FOR_REVIEW}) : null,
     });
 }
