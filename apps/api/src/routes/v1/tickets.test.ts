@@ -168,20 +168,27 @@ test('assign (#334): the active managers only, not a manager who is a listener t
     assert.equal(await post(await activeManager(), url, payload), 400);
 });
 
-test('history (#333): an ended écoute with its transmission for the history, never its conversation', async () => {
+const historyApp = async (viewer: {isOwner?: boolean; managed?: {from: Date; to: Date}[]}) => {
     const app = Fastify();
     await registerTicketsRoutes(app, {
         authenticate: async () => 'archivist',
         getPermissions: async () => ['management.ticket_history'],
         findTicketByChannelId: async () => null,
-        findTicketById: async () => ({assignedUserId: 'vol', channelId: 'c', statusName: 'commented'}),
+        findTicketById: async () => ({assignedUserId: 'vol', channelId: 'c', statusName: 'commented', createdAt: new Date(0), updatedAt: new Date(600_000)}),
         updateTicket: async () => ({}),
         managerIds: async () => [],
         findEndedTicket: async (channelId) => channelId === 'c' ? {
             id: 1, createdAt: new Date(0), updatedAt: new Date(600_000), discordUserID: 'hash', metadata: {x: 1},
-            problematic: 'p', observations: 'o', statusName: 'commented',
+            assignedUserId: 'vol', problematic: 'p', observations: 'o', statusName: 'commented',
         } : null,
+        historyViewer: async (userId) => ({userId, isOwner: !!viewer.isOwner, managed: viewer.managed ?? []}),
     });
+    return app;
+};
+
+test('history (#333): an ended écoute with its transmission for the history, never its conversation', async () => {
+    // Active manager of the permanence while it ran
+    const app = await historyApp({managed: [{from: new Date(0), to: new Date(60_000)}]});
     const res = await app.inject('/v1/tickets/history/c');
     assert.equal(res.statusCode, 200);
     const {ticket} = res.json();
@@ -196,4 +203,14 @@ test('history (#333): an ended écoute with its transmission for the history, ne
 
     const volunteer = await build(['tickets.send_message'], 'user1', 'user1');
     assert.equal((await volunteer.inject('/v1/tickets/history/c')).statusCode, 403);
+});
+
+test('history: the permission opens the page, not the écoutes the member took no part in; the owner sees them all', async () => {
+    const outsider = await historyApp({managed: [{from: new Date(700_000), to: new Date(900_000)}]});
+    assert.equal((await outsider.inject('/v1/tickets/history/c')).statusCode, 404);
+    assert.equal(await post(outsider, '/v1/tickets/update-categories', {ticketID: 1, categories: ['x']}), 403);
+
+    const owner = await historyApp({isOwner: true});
+    assert.equal((await owner.inject('/v1/tickets/history/c')).statusCode, 200);
+    assert.equal(await post(owner, '/v1/tickets/update-categories', {ticketID: 1, categories: ['x']}), 200);
 });

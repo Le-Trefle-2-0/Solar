@@ -104,7 +104,7 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
     'management.ticket_history': {
         id: 'management.ticket_history',
         label: 'Historique des écoutes',
-        description: 'Accès aux archives et transcriptions des anciennes écoutes',
+        description: 'Ouvre l\'historique des écoutes : seulement celles qu\'on a menées ou encadrées (responsable de permanence), sauf pour le propriétaire',
         category: 'Gestion'
     },
     'management.view_transmission': {
