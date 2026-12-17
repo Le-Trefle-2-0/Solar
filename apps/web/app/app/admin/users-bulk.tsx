@@ -1,7 +1,7 @@
 "use client";
 
-import {useState} from "react";
-import {ChevronDown, MailWarning, Trash, X} from "lucide-react";
+import {useState, type ReactNode} from "react";
+import {ListFilter, MailWarning, Trash, X} from "lucide-react";
 import {toast} from "sonner";
 import {Button} from "@/components/ui/button";
 import {useConfirm} from "@/components/ui/confirm-dialog";
@@ -9,6 +9,7 @@ import {
     DropdownMenu,
     DropdownMenuCheckboxItem,
     DropdownMenuContent,
+    DropdownMenuItem,
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
@@ -59,39 +60,81 @@ export function matchesFilters(user: DisplayAccount, filter: VolunteerFilter, no
     }
 }
 
-export function VolunteerFilters({roles, value, onChange}: {
+/**
+ * The Rôles column's filter, as in a spreadsheet: every role ticked shows everyone; untick some
+ * and only the accounts holding at least one ticked role stay (« Sans rôle »: those with none).
+ */
+export function RoleColumnFilter({roles, value, onChange, icon}: {
     roles: {name: string}[];
     value: VolunteerFilter;
     onChange: (f: VolunteerFilter) => void;
+    icon?: (role: string) => ReactNode;
 }) {
-    const toggle = (role: string, on: boolean) =>
-        onChange({...value, roles: on ? [...value.roles, role] : value.roles.filter(r => r !== role)});
-    const roleLabel = value.roles.length === 0 ? "Tous les rôles"
-        : value.roles.length === 1 ? (value.roles[0] === NO_ROLE ? "Sans rôle" : value.roles[0])
-            : `${value.roles.length} rôles`;
+    const all = [...roles.map(r => r.name), NO_ROLE];
+    // An empty list means no filter: everything ticked
+    const ticked = new Set(value.roles.length ? value.roles : all);
+    const set = (next: Set<string>) => onChange({...value, roles: all.every(r => next.has(r)) ? [] : all.filter(r => next.has(r))});
+    const toggle = (role: string, on: boolean) => {
+        const next = new Set(ticked);
+        if (on) next.add(role);
+        else next.delete(role);
+        set(next);
+    };
+    const active = value.roles.length > 0;
+    const allTicked = !active;
 
     return (
-        <>
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline">{roleLabel} <ChevronDown/></Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                    <DropdownMenuLabel>Rôles (au moins un)</DropdownMenuLabel>
-                    {roles.map(r => (
-                        <DropdownMenuCheckboxItem key={r.name} checked={value.roles.includes(r.name)}
-                                                  onSelect={e => e.preventDefault()}
-                                                  onCheckedChange={on => toggle(r.name, !!on)}>
-                            {r.name}
-                        </DropdownMenuCheckboxItem>
-                    ))}
-                    <DropdownMenuSeparator/>
-                    <DropdownMenuCheckboxItem checked={value.roles.includes(NO_ROLE)} onSelect={e => e.preventDefault()}
-                                              onCheckedChange={on => toggle(NO_ROLE, !!on)}>
-                        Sans rôle
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button variant={active ? "secondary" : "ghost"} size="sm" className="h-8 gap-1 px-2"
+                        aria-label={active ? `Rôles : filtre sur ${value.roles.length} rôle${value.roles.length > 1 ? "s" : ""}` : "Filtrer par rôle"}>
+                    Rôles
+                    <ListFilter className={active ? "text-primary" : "text-muted-foreground"}/>
+                    {active && <span className="rounded bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{value.roles.length}</span>}
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center" className="max-h-[60vh] overflow-y-auto">
+                <DropdownMenuLabel>Afficher les comptes ayant</DropdownMenuLabel>
+                <DropdownMenuCheckboxItem checked={allTicked}
+                                          onSelect={e => e.preventDefault()}
+                                          onCheckedChange={() => set(allTicked ? new Set() : new Set(all))}>
+                    (Tout sélectionner)
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator/>
+                {roles.map(r => (
+                    <DropdownMenuCheckboxItem key={r.name} checked={ticked.has(r.name)}
+                                              onSelect={e => e.preventDefault()}
+                                              onCheckedChange={on => toggle(r.name, !!on)}>
+                        <span className="flex min-w-0 items-center gap-2">
+                            {icon?.(r.name)}
+                            <span className="truncate">{r.name}</span>
+                        </span>
                     </DropdownMenuCheckboxItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
+                ))}
+                <DropdownMenuCheckboxItem checked={ticked.has(NO_ROLE)} onSelect={e => e.preventDefault()}
+                                          onCheckedChange={on => toggle(NO_ROLE, !!on)}>
+                    (Sans rôle)
+                </DropdownMenuCheckboxItem>
+                {active && (
+                    <>
+                        <DropdownMenuSeparator/>
+                        <DropdownMenuItem onSelect={() => onChange({...value, roles: []})}>
+                            <X/> Effacer le filtre
+                        </DropdownMenuItem>
+                    </>
+                )}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+/** The other filters, above the table: activity and signatures (roles are in their column). */
+export function VolunteerFilters({value, onChange}: {
+    value: VolunteerFilter;
+    onChange: (f: VolunteerFilter) => void;
+}) {
+    return (
+        <>
             <Select value={value.activity} onValueChange={v => onChange({...value, activity: v as VolunteerFilter["activity"]})}>
                 <SelectTrigger className="w-[230px]" aria-label="Activité">
                     <SelectValue/>

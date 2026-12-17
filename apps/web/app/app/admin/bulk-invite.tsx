@@ -31,6 +31,9 @@ const FIELDS: {key: keyof Mapping; label: string}[] = [
     {key: "lastName", label: "Nom de famille"},
 ];
 
+/** Who is asked for the administrative file: everyone, no one, or each row as a column says */
+type DocumentsMode = "all" | "none" | "column";
+
 const cellText = (v: unknown) => (v === null || v === undefined ? "" : v instanceof Date ? v.toLocaleDateString("fr-FR") : String(v)).trim();
 
 async function readFile(file: File): Promise<Sheet[]> {
@@ -57,9 +60,11 @@ export function BulkInviteDialog({roles, onInvited}: {
     const [sheets, setSheets] = useState<Sheet[] | null>(null);
     const [sheetIndex, setSheetIndex] = useState(0);
     const [hasHeader, setHasHeader] = useState(true);
-    const [mapping, setMapping] = useState<Mapping>({email: null, name: null, firstName: null, lastName: null});
+    const [mapping, setMapping] = useState<Mapping>({email: null, name: null, firstName: null, lastName: null, documents: null});
     const [chosenRoles, setChosenRoles] = useState<string[]>([]);
-    const [requestMembership, setRequestMembership] = useState(true);
+    const [documentsMode, setDocumentsMode] = useState<DocumentsMode>("all");
+    // For the rows whose cell is empty, when the column decides
+    const [documentsWhenEmpty, setDocumentsWhenEmpty] = useState(true);
     const [existing, setExisting] = useState<Set<string>>(new Set());
     const [progress, setProgress] = useState<{done: number; total: number; failed: string[]} | null>(null);
 
@@ -68,16 +73,19 @@ export function BulkInviteDialog({roles, onInvited}: {
         const width = Math.max(0, ...(sheet?.rows.slice(0, 50).map(r => r.length) ?? [0]));
         return Array.from({length: width}, (_, i) => (hasHeader && sheet?.rows[0]?.[i]) || `Colonne ${i + 1}`);
     }, [sheet, hasHeader]);
+    const byColumn = documentsMode === "column" && mapping.documents !== null;
     const result = useMemo(
-        () => (sheet ? invitees(sheet.rows, mapping, hasHeader, existing) : {valid: [], rejected: []}),
-        [sheet, mapping, hasHeader, existing],
+        () => (sheet ? invitees(sheet.rows, {...mapping, documents: byColumn ? mapping.documents : null}, hasHeader, existing) : {valid: [], rejected: []}),
+        [sheet, mapping, byColumn, hasHeader, existing],
     );
+    const asksDocuments = (documents: boolean | null) =>
+        documentsMode === "all" ? true : documentsMode === "none" ? false : (documents ?? documentsWhenEmpty);
 
     /** Everything about the file is forgotten. */
     const reset = () => {
         setSheets(null);
         setSheetIndex(0);
-        setMapping({email: null, name: null, firstName: null, lastName: null});
+        setMapping({email: null, name: null, firstName: null, lastName: null, documents: null});
         setExisting(new Set());
         setProgress(null);
     };
@@ -85,7 +93,10 @@ export function BulkInviteDialog({roles, onInvited}: {
     const chooseSheet = async (all: Sheet[], index: number) => {
         setSheetIndex(index);
         const rows = all[index]?.rows ?? [];
-        setMapping(guessMapping(rows[0] ?? []));
+        const guessed = guessMapping(rows[0] ?? []);
+        setMapping(guessed);
+        // A column that looks like it says who gives their documents is used, as it can be seen and changed
+        setDocumentsMode(guessed.documents !== null ? "column" : "all");
         // Addresses that already have an account are shown, and left out
         const emails = rows.flatMap(r => r).filter(c => c.includes("@")).slice(0, 2000);
         const res = await existingEmailsAction(emails);
@@ -114,7 +125,7 @@ export function BulkInviteDialog({roles, onInvited}: {
         setProgress({done: 0, total: list.length, failed});
         // One at a time, as "Inviter un utilisateur" does: each sends its two e-mails
         for (const [i, person] of list.entries()) {
-            const res = await inviteUserAction({name: person.name, email: person.email, roles: chosenRoles, requestMembership});
+            const res = await inviteUserAction({name: person.name, email: person.email, roles: chosenRoles, requestMembership: asksDocuments(person.documents)});
             if (res.error || !res.user) failed.push(`${person.email} : ${res.error ?? "échec"}`);
             else created.push({id: res.user.id, name: res.user.name, email: res.user.email, role: res.user.role as string, lastTicketTimestamp: 0});
             setProgress({done: i + 1, total: list.length, failed: [...failed]});
@@ -129,7 +140,8 @@ export function BulkInviteDialog({roles, onInvited}: {
     };
 
     const running = !!progress && progress.done < progress.total;
-    const mapped = mapping.email !== null && (mapping.name !== null || mapping.firstName !== null || mapping.lastName !== null);
+    const mapped = mapping.email !== null && (mapping.name !== null || mapping.firstName !== null || mapping.lastName !== null)
+        && (documentsMode !== "column" || mapping.documents !== null);
 
     return (
         <Dialog open={open} onOpenChange={o => {
@@ -203,10 +215,41 @@ export function BulkInviteDialog({roles, onInvited}: {
                                     </label>
                                 ))}
                             </div>
-                            <label className="flex items-center gap-2 text-sm">
-                                <Checkbox checked={requestMembership} onCheckedChange={v => setRequestMembership(!!v)}/>
-                                Demander les documents d&apos;adhésion à la première connexion
-                            </label>
+                        </div>
+
+                        <div className="space-y-2">
+                            <Label>Dossier administratif (documents d&apos;adhésion) à la première connexion</Label>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <Select value={documentsMode} onValueChange={v => setDocumentsMode(v as DocumentsMode)}>
+                                    <SelectTrigger className="w-[260px]" aria-label="Dossier administratif"><SelectValue/></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">Demandé à tous les invités</SelectItem>
+                                        <SelectItem value="none">Demandé à personne</SelectItem>
+                                        <SelectItem value="column">Selon une colonne oui / non</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                {documentsMode === "column" && (
+                                    <>
+                                        <Select value={mapping.documents === null ? NONE : String(mapping.documents)}
+                                                onValueChange={v => setMapping(m => ({...m, documents: v === NONE ? null : Number(v)}))}>
+                                            <SelectTrigger className="w-[200px]" aria-label="Colonne du dossier administratif"><SelectValue placeholder="Colonne"/></SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value={NONE}>Choisir la colonne</SelectItem>
+                                                {columns.map((c, i) => <SelectItem key={i} value={String(i)}>{c}</SelectItem>)}
+                                            </SelectContent>
+                                        </Select>
+                                        <label className="flex items-center gap-2 text-sm">
+                                            <Checkbox checked={documentsWhenEmpty} onCheckedChange={v => setDocumentsWhenEmpty(!!v)}/>
+                                            Demandé aussi quand la case est vide
+                                        </label>
+                                    </>
+                                )}
+                            </div>
+                            {documentsMode === "column" && (
+                                <p className="text-xs text-muted-foreground">
+                                    Oui : VRAI, TRUE, oui, x, 1 ou une case cochée. Non : FAUX, FALSE, non, 0. Une autre valeur écarte la ligne.
+                                </p>
+                            )}
                         </div>
 
                         {mapped && (
@@ -218,15 +261,16 @@ export function BulkInviteDialog({roles, onInvited}: {
                                 <div className="max-h-56 overflow-y-auto rounded-md border">
                                     <Table>
                                         <TableHeader>
-                                            <TableRow><TableHead className="w-16">Ligne</TableHead><TableHead>Nom</TableHead><TableHead>E-mail</TableHead></TableRow>
+                                            <TableRow><TableHead className="w-16">Ligne</TableHead><TableHead>Nom</TableHead><TableHead>E-mail</TableHead><TableHead>Dossier</TableHead></TableRow>
                                         </TableHeader>
                                         <TableBody>
                                             {result.valid.slice(0, 100).map(p => (
-                                                <TableRow key={p.line}><TableCell>{p.line}</TableCell><TableCell>{p.name}</TableCell><TableCell>{p.email}</TableCell></TableRow>
+                                                <TableRow key={p.line}><TableCell>{p.line}</TableCell><TableCell>{p.name}</TableCell><TableCell>{p.email}</TableCell>
+                                                    <TableCell>{asksDocuments(p.documents) ? "Demandé" : "Non demandé"}</TableCell></TableRow>
                                             ))}
                                             {result.rejected.map(r => (
                                                 <TableRow key={`x${r.line}`} className="text-muted-foreground">
-                                                    <TableCell>{r.line}</TableCell><TableCell colSpan={2}>Écartée : {r.reason}</TableCell>
+                                                    <TableCell>{r.line}</TableCell><TableCell colSpan={3}>Écartée : {r.reason}</TableCell>
                                                 </TableRow>
                                             ))}
                                         </TableBody>

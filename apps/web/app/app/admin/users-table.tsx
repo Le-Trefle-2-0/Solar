@@ -31,7 +31,8 @@ import {
     ShieldCheck,
     Trash,
     UserPen,
-    UserPlus
+    UserPlus,
+    X
 } from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Checkbox} from "@/components/ui/checkbox";
@@ -91,7 +92,7 @@ import {
     sendInactivityReminderAction,
     validateDocumentsAction
 } from "@/app/actions/users";
-import {BulkActions, matchesFilters, VolunteerFilters, type VolunteerFilter} from "./users-bulk";
+import {BulkActions, matchesFilters, RoleColumnFilter, VolunteerFilters, type VolunteerFilter} from "./users-bulk";
 import {BulkInviteDialog} from "./bulk-invite";
 import {MemberDocumentsDialog} from "./member-documents";
 import {MembershipRegisterDialog} from "./membership-register";
@@ -543,7 +544,12 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
         },
         {
             accessorKey: "role",
-            header: () => <div className="text-center">Rôles</div>,
+            // Filtered from its head, as in a spreadsheet
+            header: () => (
+                <div className="flex justify-center">
+                    <RoleColumnFilter roles={availableRoles} value={filter} onChange={setFilter} icon={getRoleIcon}/>
+                </div>
+            ),
             cell: ({row}) => {
                 const roles = visibleRoles(String(row.getValue("role") || ""));
                 return (
@@ -747,7 +753,13 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                         }
                         className="max-w-sm"
                     />
-                    <VolunteerFilters roles={availableRoles} value={filter} onChange={setFilter}/>
+                    <VolunteerFilters value={filter} onChange={setFilter}/>
+                    {/* The roles' filter lives in its column: still shown here when that column is hidden */}
+                    {filter.roles.length > 0 && columnVisibility.role === false && (
+                        <Button variant="secondary" onClick={() => setFilter(f => ({...f, roles: []}))}>
+                            Filtre sur les rôles <X/>
+                        </Button>
+                    )}
                 </div>
                 <div className="flex flex-wrap items-end gap-3">
                     <DropdownMenu>
