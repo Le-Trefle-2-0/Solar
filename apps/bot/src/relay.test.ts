@@ -24,6 +24,7 @@ function fakeSolar(overrides: Partial<SolarApi> = {}) {
         userReactions: [] as string[],
         reactionState: null as ReactionState | null,
         closed: [] as {channelId: string; withdraw: boolean}[],
+        changes: [] as string[],
         open: {kind: 'opened', ticket: ref, waitingAhead: 0} as OpenResult,
     };
     const api: SolarApi = {
@@ -50,6 +51,7 @@ function fakeSolar(overrides: Partial<SolarApi> = {}) {
         userReaction: async (channelId, messageId, emoji, added) => void state.userReactions.push(`${channelId}:${messageId}:${added ? '+' : '-'}${emoji}`),
         reactionState: async () => state.reactionState,
         markUndelivered: async (id) => void state.undelivered.push(id),
+        userMessageChanged: async (channelId, id, change) => void state.changes.push(`${channelId}:${id}:${change === 'deleted' ? 'deleted' : change.content}`),
         close: async (channelId, withdraw = false) => {
             state.closed.push({channelId, withdraw});
             return true;
@@ -66,7 +68,9 @@ function fakeDiscord(result: () => Outcome | Promise<Outcome> = () => 'sent') {
     const synced: {messageId: string; emojis: string[]}[] = [];
     const deleted: string[] = [];
     const cleared: string[] = [];
+    const edited: {messageId: string; text: string}[] = [];
     return {
+        edited,
         sent,
         synced,
         deleted,
@@ -82,6 +86,8 @@ function fakeDiscord(result: () => Outcome | Promise<Outcome> = () => 'sent') {
             },
             typing: async () => undefined,
             syncReactions: async (_userId: string, messageId: string, emojis: string[]) => void synced.push({messageId, emojis}),
+            editDm: async (_userId: string, messageId: string, payload: MessageCreateOptions) =>
+                void edited.push({messageId, text: (payload.embeds?.[0] as {data?: {description?: string}} | undefined)?.data?.description ?? ''}),
             deleteDm: async (_userId: string, messageId: string) => void deleted.push(messageId),
             clearDm: async (userId: string) => void cleared.push(userId),
         },
@@ -359,4 +365,26 @@ test('Activity: a call is announced without its link (joined from the Activity)'
     assert.equal(discord.sent.length, 1);
     assert.match(discord.sent[0].text, /appel/);
     assert.doesNotMatch(discord.sent[0].text, /secret/);
+});
+
+test('edits and deletions (#76): the person\'s go to Solar, the volunteers\' ones change the private message', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER}];
+    const discord = fakeDiscord();
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+
+    await relay.onUserMessageChange(USER, '523456789012345678', {content: ' Pardon, je voulais dire demain '});
+    await relay.onUserMessageChange(USER, '523456789012345678', 'deleted');
+    await relay.onUserMessageChange(USER, '523456789012345678', {content: '   '});
+    await relay.onUserMessageChange('999999999999999999', '523456789012345678', 'deleted');
+    assert.deepEqual(state.changes, ['chan42:523456789012345678:Pardon, je voulais dire demain', 'chan42:523456789012345678:deleted']);
+
+    await relay.onSolarMessageChange('chan42', {discordMessageId: '623456789012345678', content: 'Bonsoir, corrigé', timestamp: 1});
+    await relay.onSolarMessageChange('chan42', {discordMessageId: '623456789012345678', deleted: true});
+    // Not delivered on Discord, or another écoute: nothing
+    await relay.onSolarMessageChange('chan42', {content: 'Sans message Discord'});
+    await relay.onSolarMessageChange('other', {discordMessageId: '723456789012345678', deleted: true});
+    assert.deepEqual(discord.edited, [{messageId: '623456789012345678', text: 'Bonsoir, corrigé'}]);
+    assert.deepEqual(discord.deleted, ['623456789012345678']);
 });

@@ -19,6 +19,7 @@ import {
     Routes,
     type ButtonInteraction,
     type ChatInputCommandInteraction,
+    type DMChannel,
 } from 'discord.js';
 import {
     commandsBody,
@@ -105,6 +106,12 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
                 if (reaction.me && !wanted.has(reaction.emoji.name ?? '')) await reaction.users.remove(client.user!.id);
             }
         },
+        async editDm(userId, messageId, payload) {
+            const channel = await client.users.createDM(userId);
+            await channel.messages.edit(messageId, {content: payload.content ?? null, embeds: payload.embeds ?? []}).catch(e => {
+                if (!(e instanceof DiscordAPIError && e.code === RESTJSONErrorCodes.UnknownMessage)) throw e;
+            });
+        },
         async deleteDm(userId, messageId) {
             const channel = await client.users.createDM(userId);
             await channel.messages.delete(messageId).catch(e => {
@@ -153,6 +160,13 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
         if (e?.id) void relay.onVolunteerTyping(e.id, e.user?.id);
     });
     // Volunteers' reactions: the bot's reactions on Discord follow them
+    // A volunteer edited or deleted a message the person already received (#76)
+    socket.on('messageEdit', (e: {discordMessageId?: string; timestamp?: number; content?: string} & {channelId?: string}) => {
+        if (e?.channelId) void relay.onSolarMessageChange(e.channelId, e);
+    });
+    socket.on('messageDelete', (e: {discordMessageId?: string} & {channelId?: string}) => {
+        if (e?.channelId) void relay.onSolarMessageChange(e.channelId, {...e, deleted: true});
+    });
     socket.on('reactionAdd', (e: {messageID?: number}) => void relay.onSolarReaction(e?.messageID));
     socket.on('reactionRemove', (e: {messageID?: number}) => void relay.onSolarReaction(e?.messageID));
     socket.on('voiceInvite',(e: {channelId?: string; url?: string; expiresAt?: number}) => {
@@ -524,6 +538,42 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
             console.warn(`[bot] reaction not relayed: ${(e as Error).message}`);
         }
     }
+
+    /** The person edited or deleted one of their private messages: Solar follows (#76). */
+    client.on(Events.MessageUpdate, async (_old, message) => {
+        // The volunteers' chat bridged with Discord: written there, edited there (not the webhook's)
+        if (volunteersChannelId && message.channelId === volunteersChannelId) {
+            try {
+                const full = message.partial ? await message.fetch() : message;
+                if (full.webhookId || full.author.bot || full.system) return;
+                const text = volunteersText(full);
+                if (text) await api.volunteersMessageChanged(full.id, {content: text});
+            } catch (e) {
+                console.warn(`[bot] volunteers' chat edit not sent to Solar: ${(e as Error).message}`);
+            }
+            return;
+        }
+        if (message.channel.type !== ChannelType.DM) return;
+        try {
+            const full = message.partial ? await message.fetch() : message;
+            if (full.author.bot || !relay.ticketOf(full.author.id)) return;
+            await relay.onUserMessageChange(full.author.id, full.id, {content: full.content});
+        } catch (e) {
+            console.warn(`[bot] edit not relayed: ${(e as Error).message}`);
+        }
+    });
+    client.on(Events.MessageDelete, async (message) => {
+        if (volunteersChannelId && message.channelId === volunteersChannelId) {
+            await api.volunteersMessageChanged(message.id, 'deleted')
+                .catch(e => console.warn(`[bot] volunteers' chat deletion not sent to Solar: ${(e as Error).message}`));
+            return;
+        }
+        if (message.channel.type !== ChannelType.DM) return;
+        // Not cached: the conversation's other side is the person
+        const userId = message.author?.id ?? (message.channel as DMChannel).recipientId;
+        if (!userId || message.author?.bot || userId === client.user?.id) return;
+        await relay.onUserMessageChange(userId, message.id, 'deleted').catch(e => console.warn(`[bot] deletion not relayed: ${(e as Error).message}`));
+    });
 
     client.on(Events.MessageReactionAdd, (reaction, user) => void onDiscordReaction(reaction, user, true));
     client.on(Events.MessageReactionRemove, (reaction, user) => void onDiscordReaction(reaction, user, false));

@@ -22,6 +22,8 @@ export interface DiscordPort {
     typing(userId: string): Promise<void>;
     /** Makes the bot's own reactions on a private message exactly `emojis` (the volunteers' ones). */
     syncReactions(userId: string, messageId: string, emojis: string[]): Promise<void>;
+    /** Replaces one of the bot's private messages (already gone: fine). */
+    editDm(userId: string, messageId: string, payload: MessageCreateOptions): Promise<void>;
     /** Deletes one of the bot's private messages (already gone: fine). */
     deleteDm(userId: string, messageId: string): Promise<void>;
     /** Deletes the bot's own messages in the private conversation: nothing of the écoute stays on Discord's side. */
@@ -193,6 +195,30 @@ export class TicketRelay {
         if (!t || !state.discordMessageId) return;
         const discordMessageId = state.discordMessageId;
         await this.enqueue(state.channelId, () => this.discord.syncReactions(t.discordUserId, discordMessageId, state.emojis));
+    }
+
+    /** The user edited or deleted one of their private messages: their message in Solar follows (#76). */
+    async onUserMessageChange(discordUserId: string, discordMessageId: string, change: {content: string} | 'deleted') {
+        const t = this.ticketOf(discordUserId);
+        if (!t) return;
+        if (change !== 'deleted' && !change.content.trim()) return;
+        await this.api.userMessageChanged(t.channelId, discordMessageId, change === 'deleted' ? change : {content: change.content.trim().slice(0, 2000)});
+    }
+
+    /**
+     * A volunteer edited or deleted a message already delivered on Discord: the private message
+     * follows. After pending deliveries, in the écoute's order.
+     */
+    async onSolarMessageChange(channelId: string, e: {discordMessageId?: string; timestamp?: number; content?: string; deleted?: boolean}) {
+        const t = this.byChannel.get(channelId);
+        if (!t || !e.discordMessageId || !/^\d{15,22}$/.test(e.discordMessageId)) return;
+        const discordMessageId = e.discordMessageId;
+        if (e.deleted) {
+            await this.enqueue(channelId, () => this.discord.deleteDm(t.discordUserId, discordMessageId), 'deletion not done on Discord');
+        } else if (typeof e.content === 'string' && e.content.trim()) {
+            const payload = volunteerMessage(e.content, t.reference, e.timestamp ?? this.now());
+            await this.enqueue(channelId, () => this.discord.editDm(t.discordUserId, discordMessageId, payload), 'edit not done on Discord');
+        }
     }
 
     /** The user is typing: shown in Solar (sent by index.ts on the realtime service). */

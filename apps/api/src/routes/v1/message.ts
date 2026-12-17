@@ -11,6 +11,7 @@ import {purgeableKind} from './channelPurge.js';
 import {isTicketWritable} from '../../lib/ticketWrites.js';
 import {postMessage} from '../../lib/postMessage.js';
 import {channelTakesAttachments, claimAttachments, MAX_ATTACHMENTS_PER_MESSAGE} from '../../lib/attachments.js';
+import {relayChangeToDiscord} from '../../lib/volunteersBridge.js';
 
 async function checkAuth(req: any, reply: any) {
     const userId = await authenticate(req);
@@ -130,7 +131,10 @@ export async function registerMessageRoutes(app: FastifyInstance) {
         await prisma.reaction.deleteMany({where: {messageID: messageIdNum}});
         await prisma.message.delete({where: {id: messageIdNum}});
 
-        await broadcast(message.channelId, 'messageDelete', {messageID: messageIdNum});
+        // A volunteer's message already delivered on Discord: the bot deletes it there too (#76)
+        await broadcast(message.channelId, 'messageDelete', {messageID: messageIdNum, ...discordRelay(message)});
+        // The volunteers' chat bridged with Discord: its copy there too
+        void relayChangeToDiscord(message, 'deleted').catch(e => req.log.warn(e, 'bridge deletion'));
 
         return reply.send({success: true, id: messageIdNum});
     });
@@ -165,8 +169,20 @@ export async function registerMessageRoutes(app: FastifyInstance) {
             }
         });
 
-        await broadcast(updated.channelId, 'messageEdit', {messageID: messageIdNum, content: newContent, edited: true});
+        // Delivered on Discord: the bot edits it there too (#76)
+        await broadcast(updated.channelId, 'messageEdit', {messageID: messageIdNum, content: newContent, edited: true, ...discordRelay(updated)});
+        void relayChangeToDiscord(updated, {content: newContent}).catch(e => req.log.warn(e, 'bridge edit'));
 
         return reply.send({success: true, id: messageIdNum, content: newContent, edited: true});
     });
+}
+
+/**
+ * For the bot (#76): the Discord message a volunteer's message of an écoute became once
+ * delivered, so an edit or a deletion in Solar follows on Discord. The person's own messages
+ * (no author in Solar) are never touched on Discord.
+ */
+export function discordRelay(message: {userId: string | null; discordID: string | null; ticketId: number | null; channelId: string; createdAt: Date}) {
+    if (!message.userId || !message.discordID || !message.ticketId) return {};
+    return {channelId: message.channelId, discordMessageId: message.discordID, timestamp: message.createdAt.getTime()};
 }

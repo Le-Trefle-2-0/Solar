@@ -47,12 +47,16 @@ export interface SolarApi {
     /** Null when the message is not in an open Discord écoute. */
     reactionState(messageId: number): Promise<ReactionState | null>;
     markUndelivered(messageId: number): Promise<void>;
+    /** The user edited or deleted one of their private messages (#76): Solar follows. */
+    userMessageChanged(channelId: string, discordMessageId: string, change: {content: string} | 'deleted'): Promise<void>;
     /** `withdraw`: the écoute could not start; Solar deletes it if nobody wrote in it. */
     close(channelId: string, withdraw?: boolean): Promise<boolean>;
     /** The Discord channel bridged with Solar's volunteers' chat, or null when the bridge is off. */
     volunteersChannel(): Promise<string | null>;
     /** A message written in that channel, for Solar's volunteers' chat. */
     postVolunteersMessage(message: VolunteersMessage): Promise<void>;
+    /** A message of the bridged channel edited or deleted on Discord (#76). */
+    volunteersMessageChanged(discordMessageId: string, change: {content: string} | 'deleted'): Promise<void>;
     /** Connected to Discord or not (#305): Solar e-mails its admins when it lasts, or when these stop */
     reportHealth(discord: 'ready' | 'reconnecting', ping: number | null): Promise<void>;
 }
@@ -159,6 +163,11 @@ export function createSolarApi(baseUrl: string, apiKey: string, fetchImpl: typeo
         async markUndelivered(messageId) {
             ok(await call('POST', `/v1/bot/messages/${messageId}/undelivered`), 'undelivered', [200, 404]);
         },
+        async userMessageChanged(channelId, discordMessageId, change) {
+            const path = `/v1/bot/tickets/${encodeURIComponent(channelId)}/messages/${discordMessageId}/${change === 'deleted' ? 'delete' : 'edit'}`;
+            // 404: the écoute is closed or Solar never had that message; 400: emptied (images only)
+            ok(await call('POST', path, change === 'deleted' ? {} : change), 'message change', [200, 400, 404]);
+        },
         async volunteersChannel() {
             const r = await call('GET', '/v1/bot/volunteers-bridge');
             ok(r, 'volunteers-bridge');
@@ -166,6 +175,11 @@ export function createSolarApi(baseUrl: string, apiKey: string, fetchImpl: typeo
         },
         async reportHealth(discord, ping) {
             ok(await call('POST', '/v1/bot/health', {discord, ping: ping !== null && Number.isFinite(ping) ? Math.round(ping) : null}), 'health');
+        },
+        async volunteersMessageChanged(discordMessageId, change) {
+            const path = `/v1/bot/volunteers/messages/${discordMessageId}/${change === 'deleted' ? 'delete' : 'edit'}`;
+            // 404: never reached Solar; 409: the bridge was turned off; 400: emptied
+            ok(await call('POST', path, change === 'deleted' ? {} : change), 'volunteers message change', [200, 400, 404, 409]);
         },
         async postVolunteersMessage(message) {
             // 409: the bridge was turned off meanwhile
