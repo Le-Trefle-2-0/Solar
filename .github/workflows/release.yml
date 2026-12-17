@@ -2,8 +2,8 @@ name: Release
 
 # Versions without thinking about them:
 # 1. Actions > Release > Run workflow, choose patch (fixes), minor (new features) or major: the
-#    version changes everywhere (scripts/version.mjs) in one commit on remake, and the pull request
-#    remake -> stable is opened if there is none.
+#    version changes everywhere (scripts/version.mjs) in one commit on beta, and the pull request
+#    beta -> stable is opened if there is none.
 # 2. Merge that pull request as usual. On stable, a version with no release yet gets one: the
 #    vX.Y.Z tag, notes made from the merged pull requests, and the desktop installers attached.
 #    The mobile apps follow on their own (Apps mobiles workflow): a new version is a new native
@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: remake
+          ref: beta
 
       - uses: actions/setup-node@v7
         with:
@@ -49,23 +49,23 @@ jobs:
         id: bump
         run: echo "version=$(node scripts/version.mjs ${{ inputs.bump }} | tail -n 1)" >> "$GITHUB_OUTPUT"
 
-      - name: Commit sur remake
+      - name: Commit sur beta
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "version ${{ steps.bump.outputs.version }}"
-          git push origin HEAD:remake
+          git push origin HEAD:beta
 
       - name: Pull request vers stable
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$(gh pr list --base stable --head remake --state open --json number -q '.[].number')" ]; then
-            gh pr create --base stable --head remake --title "Version ${{ steps.bump.outputs.version }}" \
+          if [ -z "$(gh pr list --base stable --head beta --state open --json number -q '.[].number')" ]; then
+            gh pr create --base stable --head beta --title "Version ${{ steps.bump.outputs.version }}" \
               --body "Version ${{ steps.bump.outputs.version }}, préparée par le workflow Release. Une fois fusionnée, la release, les installateurs de bureau, le build iPhone et l'APK Android suivent d'eux-mêmes."
           fi
-          echo "### Version ${{ steps.bump.outputs.version }} prête sur remake" >> "$GITHUB_STEP_SUMMARY"
-          echo "Fusionnez la pull request remake → stable pour la publier." >> "$GITHUB_STEP_SUMMARY"
+          echo "### Version ${{ steps.bump.outputs.version }} prête sur beta" >> "$GITHUB_STEP_SUMMARY"
+          echo "Fusionnez la pull request beta → stable pour la publier." >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Publier la version

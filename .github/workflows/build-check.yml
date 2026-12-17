@@ -1,6 +1,6 @@
 name: PR checks
 
-# On every pull request to stable or remake. The iPhone and desktop apps are only checked when
+# On every pull request to stable or beta. The iPhone and desktop apps are only checked when
 # their folders change. Secrets in the code are GitGuardian's job (an app installed on the
 # repository), not a workflow's.
 
@@ -8,7 +8,7 @@ on:
   pull_request:
     branches:
       - stable
-      - remake
+      - beta
 
 concurrency:
   group: pr-checks-${{ github.ref }}

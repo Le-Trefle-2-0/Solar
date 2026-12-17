@@ -12,7 +12,7 @@ on:
   pull_request:
     branches:
       - stable
-      - remake
+      - beta
     paths:
       - "apps/mobile/**"
       - ".github/workflows/mobile-e2e.yml"
