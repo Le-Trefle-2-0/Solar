@@ -32,7 +32,7 @@ const SUPPORTED = Platform.OS === 'ios' || canSetAppNightMode();
 /** Screens loaded again without losing anything: nothing being typed, no call or conversation. */
 const RELOADABLE = new Set([
   '/', '/tableau-de-bord', '/discussion', '/historique', '/planning', '/statistiques',
-  '/parametres', '/administration', '/notifications', '/sons', '/stats',
+  '/parametres', '/administration', '/notifications', '/sons', '/stats', '/audience',
 ]);
 
 function apply(choice: ThemeChoice) {

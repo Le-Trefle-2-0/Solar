@@ -61,6 +61,7 @@ export function AdminScreen() {
   // The pages the app shows itself; every other one in the web view, as on the website
   const open = (id: string, path: string, title: string) => {
     if (id === 'stats') router.push('/stats');
+    else if (id === 'audience') router.push('/audience');
     else router.push({ pathname: '/site', params: { path, title } });
   };
 
