@@ -319,6 +319,7 @@ cmd_deploy() {
     # From here the database changes: the services stop, and the proxy shows its maintenance page
     # until the new version answers (or the previous one is back)
     section "Maintenance : arrêt des services"
+    status_maintenance_start
     stop_services
     trap '[ "$BASH_SUBSHELL" = 0 ] && { log "Échec des migrations : la version précédente repart"; rm -rf "$dir"; "$PM2" restart "/^solar-/" > /dev/null 2>&1 || true; }' ERR
 
@@ -327,6 +328,61 @@ cmd_deploy() {
     trap - ERR
 
     activate "$name" "$current"
+}
+
+# The public status page (#346): a maintenance announced while the services are stopped, ended
+# when the script stops, whatever happened (the monitoring then shows what is really up). Only
+# with STATUSPAGE_API_KEY and STATUSPAGE_PAGE_ID in deploy.conf, and the components of
+# STATUSPAGE_MAINTENANCE_COMPONENTS (their ids, separated by spaces); a Statuspage that does not
+# answer never stops a deployment.
+STATUSPAGE_API="${STATUSPAGE_API:-https://api.statuspage.io/v1}"
+STATUS_MAINTENANCE="$SOLAR_HOME/.statuspage-maintenance"
+
+statuspage() {
+    local method="$1" path="$2" body="$3"
+    "$CURL" -fsS --max-time 15 -X "$method" -H "Authorization: OAuth $STATUSPAGE_API_KEY" -H 'Content-Type: application/json' \
+        --data "$body" "$STATUSPAGE_API/pages/$STATUSPAGE_PAGE_ID/$path"
+}
+
+status_maintenance_body() {
+    python3 - "$1" "${STATUSPAGE_MAINTENANCE_COMPONENTS:-}" <<'PY'
+import datetime, json, sys
+status, ids = sys.argv[1], sys.argv[2].split()
+now = datetime.datetime.now(datetime.timezone.utc)
+incident = {"status": status, "components": {i: ("under_maintenance" if status == "in_progress" else "operational") for i in ids}}
+if status == "in_progress":
+    incident.update({
+        "name": "Mise à jour de Solar",
+        "body": "Solar est mis à jour : il est indisponible quelques minutes.",
+        "scheduled_for": now.isoformat(), "scheduled_until": (now + datetime.timedelta(minutes=20)).isoformat(),
+        "component_ids": ids, "deliver_notifications": False, "scheduled_remind_prior": False,
+    })
+else:
+    incident["body"] = "Solar est de nouveau disponible."
+print(json.dumps({"incident": incident}))
+PY
+}
+
+status_maintenance_start() {
+    [ -n "${STATUSPAGE_API_KEY:-}" ] && [ -n "${STATUSPAGE_PAGE_ID:-}" ] || return 0
+    local id
+    id=$(statuspage POST incidents "$(status_maintenance_body in_progress)" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])') \
+        || { log "Page de statut : maintenance non annoncée"; return 0; }
+    echo "$id" > "$STATUS_MAINTENANCE"
+    trap status_maintenance_end EXIT
+    log "Page de statut : maintenance annoncée"
+}
+
+status_maintenance_end() {
+    [ -f "$STATUS_MAINTENANCE" ] || return 0
+    local id
+    id=$(cat "$STATUS_MAINTENANCE")
+    rm -f "$STATUS_MAINTENANCE"
+    if statuspage PATCH "incidents/$id" "$(status_maintenance_body completed)" > /dev/null; then
+        log "Page de statut : maintenance terminée"
+    else
+        log "Page de statut : maintenance à terminer à la main"
+    fi
 }
 
 # All of Solar's services stopped (pm2 keeps them, stopped): the proxy shows the maintenance page
