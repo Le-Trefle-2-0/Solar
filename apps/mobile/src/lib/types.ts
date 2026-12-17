@@ -43,6 +43,18 @@ export interface Message {
   internal?: boolean;
   /** A notice from Solar itself (a trainee starts or stops observing…), nobody's message. */
   system?: boolean;
+  /** Images sent with it: `url` is a signed path on the API, valid a day or so */
+  attachments?: MessageAttachment[];
+}
+
+export interface MessageAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  url: string;
 }
 
 /** The permanence in progress and my presence in it (GET /v1/permanence/presence). */

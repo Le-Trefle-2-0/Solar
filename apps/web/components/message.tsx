@@ -30,6 +30,8 @@ import {toast} from "sonner";
 import {useSocket} from "@/context/Socket";
 import {cn} from "@/lib/utils";
 import {MemberProfileCard} from "@/components/member-profile-card";
+import {MessageAttachments} from "@/components/message-attachments";
+import type {MessageAttachment} from "@/lib/interface";
 import {ANY_MENTION_SPLIT, CHANNEL_TOKEN, ChannelMentionContext, ChannelPill, MENTION_TOKEN, MentionContext, MentionPill, MessageLinkPill} from "@/components/mentions";
 import {channelMentionsToText, messageLinkPath, parseMessageLink} from "@/lib/channel-mentions";
 
@@ -74,6 +76,7 @@ export function Message(props: {
     edited?: boolean,
     undelivered?: boolean,
     readOnly?: boolean,
+    attachments?: MessageAttachment[],
 }) {
     const {
         prevDate,
@@ -99,6 +102,7 @@ export function Message(props: {
         edited: wasEdited,
         undelivered,
         readOnly,
+        attachments,
     } = props;
     const {names: mentionNames, me} = React.useContext(MentionContext);
     const channelRefs = React.useContext(ChannelMentionContext);
@@ -110,8 +114,8 @@ export function Message(props: {
         : node;
     const {socket} = useSocket();
 
-    // A GIF sent from the picker (KLIPY), or one sent earlier from Tenor (its images are still served)
-    const gifRegex = /^https:\/\/(?:static[0-9]?\.klipy\.com\/[A-Za-z0-9_\/.-]+\.(?:gif|webp)|media\.tenor\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.gif)$/;
+    // A GIF sent from the picker (KLIPY), or from Discord's (Tenor, Giphy: apps/bot/src/media.ts)
+    const gifRegex = /^https:\/\/(?:static[0-9]?\.klipy\.com\/[A-Za-z0-9_\/.-]+\.(?:gif|webp)|media\.tenor\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.gif|media[0-9]?\.giphy\.com\/media\/[A-Za-z0-9]+\/giphy\.gif)$/;
 
 
     const urlRegex = /(https?:\/\/[^\s]+)/g;
@@ -494,6 +498,7 @@ export function Message(props: {
                                 }
                             }))
                         )}
+                        {attachments?.length ? <MessageAttachments attachments={attachments}/> : null}
                         {wasEdited ? (
                             <span className="ml-2 text-xs text-muted-foreground italic">Modifié</span>) : null}
                         {undelivered ? (

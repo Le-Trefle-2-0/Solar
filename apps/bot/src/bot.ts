@@ -1,3 +1,4 @@
+import {filesOf, gifFromEmbeds, looksLikeGifLink} from './media.js';
 import {
     ActivityType,
     ChannelType,
@@ -263,10 +264,22 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
     const watcher = new PermanenceWatcher(api, applyPermanence);
 
     /**
-     * A server message as Solar shows it: mentions of people as "@name", attachments as their link
-     * (Solar does not store files from Discord).
+     * A GIF link from Discord's picker gets its embed (with the GIF) a moment after the message:
+     * read again once, shortly after, when it has none yet.
+     */
+    async function withEmbeds(message: Message): Promise<Message> {
+        if (message.embeds.length || !looksLikeGifLink(message.content)) return message;
+        await new Promise(r => setTimeout(r, 1500));
+        return message.fetch(true).catch(() => message);
+    }
+
+    /**
+     * A server message as Solar shows it: mentions of people as "@name", a GIF of Discord's picker
+     * as the GIF itself (its files go apart: Solar copies the images).
      */
     function volunteersText(message: Message): string {
+        const gif = gifFromEmbeds(message.content, message.embeds);
+        if (gif) return gif;
         let text = message.content.replace(/<@!?(\d{15,22})>/g, (_, id: string) => {
             const member = message.mentions.members?.get(id);
             const user = message.mentions.users.get(id);
@@ -277,8 +290,6 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
             const channel = message.guild?.channels.cache.get(id);
             return `#${channel && 'name' in channel ? channel.name : 'salon'}`;
         });
-        const files = [...message.attachments.values()].map(a => a.url);
-        if (files.length) text = [text, ...files].filter(Boolean).join('\n');
         return text.slice(0, 2000).trim();
     }
 
@@ -417,8 +428,10 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
         // the webhook's own messages (they come from Solar), nor other bots
         if (volunteersChannelId && message.channelId === volunteersChannelId) {
             if (message.webhookId || message.author.bot || message.system) return;
-            const text = volunteersText(message);
-            if (!text) return;
+            const full = await withEmbeds(message);
+            const text = volunteersText(full);
+            const files = filesOf(full);
+            if (!text && !files.length) return;
             try {
                 await api.postVolunteersMessage({
                     discordMessageId: message.id,
@@ -427,6 +440,7 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
                     avatarUrl: (message.member ?? message.author).displayAvatarURL({extension: 'webp', size: 128}),
                     content: text,
                     replyToDiscordId: message.reference?.messageId ?? null,
+                    ...(files.length ? {attachments: files} : {}),
                 });
             } catch (e) {
                 console.warn(`[bot] volunteers' chat message not sent to Solar: ${(e as Error).message}`);
@@ -435,10 +449,13 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
         }
         if (message.author.bot || message.channel.type !== ChannelType.DM) return;
         try {
+            const full = await withEmbeds(message);
             const outcome = await relay.onUserMessage(message.author.id, {
                 id: message.id,
-                content: message.content,
-                attachments: message.attachments.size + message.stickers.size,
+                // A GIF of Discord's picker: the GIF itself, which Solar shows
+                content: gifFromEmbeds(full.content, full.embeds) ?? full.content,
+                // Pictures and stickers; a Lottie sticker alone gives nothing, and the user is told
+                files: filesOf(full),
                 // Discord "Répondre": shown as a reply in Solar
                 replyTo: message.reference?.messageId ?? null,
             });

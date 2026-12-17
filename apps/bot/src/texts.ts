@@ -1,4 +1,5 @@
 import {ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, type MessageCreateOptions} from 'discord.js';
+import {isGifUrl} from './media.js';
 
 /**
  * Everything the bot shows on Discord. Texts, colours, images and button ids are those of the
@@ -143,17 +144,20 @@ export const busy = (): MessageCreateOptions => ({
     embeds: [embed('Bonsoir,\n\nEn raison d\'une forte affluence, l\'ensemble des bénévoles écoutants sont en écoute. En ce sens il y a de l\'attente. Dès qu\'un bénévole est disponible il prendra en charge ta demande.\n\nMerci pour ta compréhension 🙏', COLOR_WARNING)],
 });
 
-/** A volunteer's message, without anything that identifies them. */
-export const volunteerMessage = (content: string, reference: string, timestamp: number): MessageCreateOptions => ({
-    embeds: [
-        new EmbedBuilder()
-            .setColor(COLOR)
-            .setAuthor({name: 'Bénévole écoutant', iconURL: AVATAR})
-            .setDescription(content)
-            .setFooter({text: `Écoute ID : ${reference}`})
-            .setTimestamp(timestamp),
-    ],
-});
+/**
+ * A volunteer's message, without anything that identifies them. A GIF from Solar's picker (its
+ * address alone) is shown as the GIF, not as a link.
+ */
+export const volunteerMessage = (content: string, reference: string, timestamp: number): MessageCreateOptions => {
+    const card = new EmbedBuilder()
+        .setColor(COLOR)
+        .setAuthor({name: 'Bénévole écoutant', iconURL: AVATAR})
+        .setFooter({text: `Écoute ID : ${reference}`})
+        .setTimestamp(timestamp);
+    if (isGifUrl(content)) card.setImage(content.trim());
+    else card.setDescription(content);
+    return {embeds: [card]};
+};
 
 /** Replies to the person who clicked a button (only they see them). */
 export const replies = {
@@ -200,7 +204,8 @@ const NO_MORE_DMS = '💡 | Du nouveau : les écoutes ne se font plus par messag
 export const dm = {
     closedByUser: () => ({embeds: [embed('🍀 | Votre salon d\'écoute a été fermé. En cas de besoin, n\'hésitez pas à en réouvrir un !')]}),
     closedByVolunteer: () => ({embeds: [embed('🍀 | Votre salon d\'écoute a été fermé par le bénévole écoutant. En cas de besoin, n\'hésitez pas à en réouvrir un !')]}),
-    unsupported: () => ({embeds: [embed('Ce type de message n\'est pas supporté, merci d\'envoyer un message texte.', COLOR_ERROR)]}),
+    /** Files Solar did not take (#301): the text, and the images that passed, were sent all the same */
+    unsupported: () => ({embeds: [embed('⚠️ | Certains fichiers n\'ont pas été transmis : seules les images (JPEG, PNG, WebP ou GIF, 10 Mo au plus, 4 par message) peuvent l\'être. Le reste de ton message a bien été transmis.', COLOR_ERROR)]}),
     notDelivered: () => ({embeds: [embed('⚠️ | Votre message n\'a pas pu être transmis. Merci de le renvoyer dans quelques instants.', COLOR_ERROR)]}),
     /** Written here during an écoute: passed on, but the écoute goes on in the Activity. */
     writeInActivity: (): MessageCreateOptions => ({

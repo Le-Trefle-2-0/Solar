@@ -7,6 +7,7 @@ import {isBotAccount} from '../../lib/accountStanding.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {VOLUNTEERS_CHANNEL_ID} from '../../lib/channelAccess.js';
+import {copyDiscordAttachments, linkAttachments} from '../../lib/attachments.js';
 import {recordMentions} from '../../lib/mentions.js';
 import {bridgeActive, bridgeSchema, readBridge, writeBridge} from '../../lib/volunteersBridge.js';
 import {readSetup} from '../../lib/discordBotCredentials.js';
@@ -81,13 +82,19 @@ export async function registerVolunteersBridgeRoutes(app: FastifyInstance) {
         return reply.send({channelId: bridgeActive(b) ? b.channelId : null});
     });
 
+    const discordAttachment = z.object({
+        url: z.string().url().max(2000),
+        name: z.string().max(255).nullable().optional(),
+    });
     const incoming = z.object({
         discordMessageId: z.string().regex(/^\d{15,22}$/),
         discordUserId: z.string().regex(/^\d{15,22}$/),
         name: z.string().trim().min(1).max(80),
         avatarUrl: z.string().url().startsWith('https://cdn.discordapp.com/').max(300).nullable(),
-        content: z.string().min(1).max(4000),
+        content: z.string().max(4000),
         replyToDiscordId: z.string().regex(/^\d{15,22}$/).nullable().optional(),
+        /** Its images, on Discord's own addresses: copied into Solar (theirs expire) */
+        attachments: z.array(discordAttachment).max(10).optional(),
     }).strict();
 
     // A message written in the Discord channel: posted in the volunteers' chat
@@ -111,7 +118,10 @@ export async function registerVolunteersBridgeRoutes(app: FastifyInstance) {
         // A banned, closed or documents-blocked account does not post through Discord either: the
         // API, the realtime and voice services refuse it the same way
         if (user && !await getActor(user.id)) return reply.send({success: true, dropped: true});
-        const content = neutralizeHtml(m.content.slice(0, 2000));
+        // Images copied into Solar; anything else (or an image that cannot be read) stays a link
+        const {ids: attachmentIds, links} = await copyDiscordAttachments(m.attachments ?? []);
+        const content = neutralizeHtml([m.content, ...links].filter(Boolean).join('\n').slice(0, 2000));
+        if (!content && !attachmentIds.length) return reply.send({success: true, dropped: true});
         const replyID = m.replyToDiscordId
             ? (await prisma.message.findFirst({where: {channelId: VOLUNTEERS_CHANNEL_ID, discordID: m.replyToDiscordId}, select: {id: true}}))?.id
             : undefined;
@@ -129,6 +139,7 @@ export async function registerVolunteersBridgeRoutes(app: FastifyInstance) {
             },
         });
 
+        const attachments = await linkAttachments(attachmentIds, message.id);
         const author = user
             ? {id: user.id, name: user.displayUsername || user.name, image: user.image, role: user.role}
             : {id: `discord:${m.discordUserId}`, name: m.name, image: m.avatarUrl, role: 'discord'};
@@ -142,6 +153,7 @@ export async function registerVolunteersBridgeRoutes(app: FastifyInstance) {
             reactions: [],
             replyID: replyID ?? null,
             edited: false,
+            attachments,
         });
         if (user) {
             await recordMentions({id: message.id, channelId: VOLUNTEERS_CHANNEL_ID, authorId: user.id, authorName: author.name, content})

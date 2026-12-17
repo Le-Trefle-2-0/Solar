@@ -1,6 +1,7 @@
 import type {MessageCreateOptions} from 'discord.js';
 import type {ActiveTicket, SolarApi} from './solar.js';
 import {activityNotice, busy, dm, volunteerMessage, welcome, type Links} from './texts.js';
+import type {DiscordFile} from './media.js';
 
 /**
  * The écoutes of Discord users, between their private messages and Solar. No Discord client
@@ -149,22 +150,27 @@ export class TicketRelay {
         return true;
     }
 
-    /** A private message of the user, possibly a reply to another one. Text only for now (images: #301). */
+    /**
+     * A private message of the user, possibly a reply to another one, with its pictures (#301):
+     * Solar checks and copies the images and refuses other files ('unsupported': the user is told
+     * what passes; the text went through all the same).
+     */
     async onUserMessage(
         discordUserId: string,
-        message: {id: string; content: string; attachments: number; replyTo?: string | null},
+        message: {id: string; content: string; files?: DiscordFile[]; replyTo?: string | null},
     ): Promise<UserMessageOutcome> {
         const t = this.ticketOf(discordUserId);
         if (!t) return 'no_ticket';
         const content = message.content.trim();
-        if (!content) return 'unsupported';
-        const result = await this.api.postUserMessage(t.channelId, message.id, content.slice(0, 2000), message.replyTo ?? null);
+        const files = message.files ?? [];
+        if (!content && !files.length) return 'unsupported';
+        const result = await this.api.postUserMessage(t.channelId, message.id, content.slice(0, 2000), message.replyTo ?? null, files);
         if (result === 'ticket_closed') {
             await this.onTicketClosed(t.channelId, 'volunteer');
             return 'closed';
         }
         if (result === 'duplicate') return 'duplicate';
-        return message.attachments > 0 ? 'unsupported' : 'relayed';
+        return result === 'saved' ? 'relayed' : 'unsupported';
     }
 
     /** The user reacted (or took a reaction back) on a message of their écoute. Unicode emojis only. */

@@ -22,6 +22,19 @@ export interface Msg {
     internal?: boolean;
     /** A notice from Solar itself (a trainee starts or stops observing…), not somebody's message. */
     system?: boolean;
+    /** Images sent with it (apps/api/src/lib/attachments.ts) */
+    attachments?: MessageAttachment[];
+}
+
+/** An image of a message: `url` is a signed path on the API, valid a day or so */
+export interface MessageAttachment {
+    id: string;
+    name: string;
+    mime: string;
+    size: number;
+    width: number | null;
+    height: number | null;
+    url: string;
 }
 
 export interface MsgWithID extends Msg {

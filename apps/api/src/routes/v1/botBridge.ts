@@ -6,6 +6,7 @@ import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {isBotAccount} from '../../lib/accountStanding.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {pushTicketMessage, pushTicketOpened} from '../../lib/push.js';
+import {copyDiscordAttachments, linkAttachments} from '../../lib/attachments.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {getPermanenceStatus, type PermanenceStatus} from '../../lib/permanenceStatus.js';
 import {closeTicket} from '../../lib/ticketClosing.js';
@@ -68,6 +69,9 @@ export interface BotBridgeDeps {
     addReaction: (messageId: number, userId: string, emoji: string) => Promise<{id: string; emoji: string; userID: string; messageID: number}>;
     removeReaction: (reactionId: string) => Promise<void>;
     close: (ticket: BotTicket) => Promise<void>;
+    /** Copies the images the user sent into Solar (lib/attachments.ts); attaches them to their message */
+    copyAttachments?: typeof copyDiscordAttachments;
+    linkAttachments?: typeof linkAttachments;
     /** Deletes an écoute nobody wrote in (the user's private messages were closed). False if it has messages. */
     withdraw: (ticket: BotTicket) => Promise<boolean>;
     notify: (room: string | null, event: string, data: unknown) => Promise<void>;
@@ -283,20 +287,34 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
         if (!await requireBot(req, reply)) return;
         const parsed = z.object({
             discordMessageId: z.string().regex(DISCORD_ID),
-            content: z.string().trim().min(1).max(2000),
+            // Empty when the message only carries images
+            content: z.string().trim().max(2000),
             /** The Discord message the user answered (Discord "Répondre"). */
             replyToDiscordId: z.string().regex(DISCORD_ID).nullish(),
+            /** The files the user sent, on Discord's own addresses (#301): images are checked and copied */
+            attachments: z.array(z.object({url: z.string().url().max(2000), name: z.string().max(255).nullish()})).max(10).optional(),
         }).safeParse(req.body ?? {});
         if (!parsed.success) return reply.status(400).send({error: 'invalid_body'});
         const ticket = await openTicketOf(req, reply);
         if (!ticket) return;
 
         const content = neutralizeHtml(parsed.data.content);
+        // Already stored (the bot retried): nothing copied a second time
+        if (await deps.findByDiscordId(ticket.channelId, parsed.data.discordMessageId)) return reply.send({duplicate: true});
+        // Images only (checked from their bytes, re-encoded without their metadata); anything
+        // else is refused and the bot tells the user: a link to it would show the volunteer a
+        // file nobody checked
+        const copied = parsed.data.attachments?.length
+            ? await (deps.copyAttachments ?? copyDiscordAttachments)(parsed.data.attachments)
+            : {ids: [], links: [], refused: []};
+        const refused = copied.refused.map(r => ({name: r.name, reason: r.reason}));
+        if (!content && !copied.ids.length) return reply.status(422).send({error: 'nothing_to_send', refused});
         // A reply to a message Solar does not know (sent before the écoute) is a plain message
         const answered = parsed.data.replyToDiscordId ? await deps.findByDiscordId(ticket.channelId, parsed.data.replyToDiscordId) : null;
         const replyID = answered?.id ?? null;
         const saved = await deps.saveUserMessage(ticket, parsed.data.discordMessageId, content, replyID);
         if (!saved) return reply.send({duplicate: true});
+        const attachments = await (deps.linkAttachments ?? linkAttachments)(copied.ids, saved.id);
         // Same shape as the widget's visitor messages
         await deps.notify(ticket.channelId, 'message', {
             id: saved.id,
@@ -306,8 +324,9 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
             channel: {id: ticket.channelId},
             reactions: [],
             replyID,
+            attachments,
         });
-        return reply.status(201).send({id: saved.id});
+        return reply.status(201).send({id: saved.id, refused});
     });
 
     // Volunteers' messages not delivered yet, oldest first (#298)

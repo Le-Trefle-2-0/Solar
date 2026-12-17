@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {prisma} from '../prisma.js';
+import {attachmentContent} from './attachments.js';
 import {VOLUNTEERS_CHANNEL_ID} from './channelAccess.js';
 import {getDiscordCredentials} from './discordBotCredentials.js';
 
@@ -77,8 +78,9 @@ export function toDiscordText(content: string, discordIdOf: Map<string, string>,
 
 /** Sends a Solar message to the Discord channel; returns the Discord message's id. */
 export async function relayToDiscord(
-    message: {id: number; channelId: string; userId: string; content: string},
+    message: {id: number; channelId: string; userId: string; content: string; attachments?: {id: string}[]},
     fetchImpl: typeof fetch = fetch,
+    readAttachment: (id: string) => Promise<{name: string; mime: string; content: Buffer} | null> = attachmentContent,
 ): Promise<string | null> {
     if (message.channelId !== VOLUNTEERS_CHANNEL_ID) return null;
     const bridge = await readBridge();
@@ -110,17 +112,27 @@ export async function relayToDiscord(
         : follows && guildId ? `https://cdn.discordapp.com/guilds/${guildId}/users/${authorDiscordId}/avatars/${hash}.webp?size=128`
             : undefined;
 
+    const payload = {
+        content: toDiscordText(message.content, discordIdOf, nameOf).slice(0, 2000),
+        username: (author.displayUsername || 'Membre de Solar').slice(0, 80),
+        ...(avatarUrl ? {avatar_url: avatarUrl} : {}),
+        // Pings only the members mentioned, never @everyone or roles
+        allowed_mentions: {parse: [], users: [...discordIdOf.values()]},
+    };
+    // Its images go as files: Solar's addresses are signed and expire, Discord keeps its own copy
+    const files = (await Promise.all((message.attachments ?? []).map(a => readAttachment(a.id)))).filter(f => !!f);
+    let body: string | FormData = JSON.stringify(payload);
+    if (files.length) {
+        const form = new FormData();
+        form.append('payload_json', JSON.stringify({...payload, attachments: files.map((f, i) => ({id: i, filename: f.name}))}));
+        files.forEach((f, i) => form.append(`files[${i}]`, new Blob([new Uint8Array(f.content)], {type: f.mime}), f.name));
+        body = form;
+    }
     const res = await fetchImpl(`${bridge.webhookUrl}?wait=true`, {
         method: 'POST',
-        headers: {'content-type': 'application/json'},
-        body: JSON.stringify({
-            content: toDiscordText(message.content, discordIdOf, nameOf).slice(0, 2000),
-            username: (author.displayUsername || 'Membre de Solar').slice(0, 80),
-            ...(avatarUrl ? {avatar_url: avatarUrl} : {}),
-            // Pings only the members mentioned, never @everyone or roles
-            allowed_mentions: {parse: [], users: [...discordIdOf.values()]},
-        }),
-        signal: AbortSignal.timeout(10_000),
+        ...(typeof body === 'string' ? {headers: {'content-type': 'application/json'}} : {}),
+        body,
+        signal: AbortSignal.timeout(files.length ? 30_000 : 10_000),
     });
     if (!res.ok) {
         console.warn(`[bridge] Discord webhook answered ${res.status}`);

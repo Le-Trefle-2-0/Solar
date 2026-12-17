@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import type {DiscordFile} from './media.js';
 import assert from 'node:assert/strict';
 import type {MessageCreateOptions} from 'discord.js';
 import {TicketRelay} from './relay.js';
@@ -17,6 +18,7 @@ function fakeSolar(overrides: Partial<SolarApi> = {}) {
         relayed: [] as number[],
         undelivered: [] as number[],
         posted: [] as string[],
+        files: [] as DiscordFile[][],
         replies: [] as (string | null)[],
         relayedAs: [] as (string | undefined)[],
         userReactions: [] as string[],
@@ -28,11 +30,14 @@ function fakeSolar(overrides: Partial<SolarApi> = {}) {
         permanence: async () => ({open: true, closesAt: new Date(0).toISOString()}),
         activeTickets: async () => state.active,
         openTicket: async () => state.open,
-        postUserMessage: async (_c, id, _content, replyTo) => {
+        postUserMessage: async (_c, id, content, replyTo, files = []) => {
             if (state.posted.includes(id)) return 'duplicate';
+            const refused = files.filter(f => !f.url.endsWith('.png')).length;
+            if (!content && files.length && refused === files.length) return 'refused';
             state.posted.push(id);
+            state.files.push(files);
             state.replies.push(replyTo ?? null);
-            return 'saved';
+            return refused ? 'partly' : 'saved';
         },
         pending: async (channelId) => state.active.some(t => t.channelId === channelId)
             ? state.pending.filter(m => !state.relayed.includes(m.id) && !state.undelivered.includes(m.id))
@@ -118,16 +123,26 @@ test('opening outside a permanence or twice is refused by Solar', async () => {
     assert.deepEqual(await relay.open(USER), {kind: 'already_open'});
 });
 
-test('user messages: relayed once, text only, nothing without an écoute', async () => {
+const png = {url: 'https://cdn.discordapp.com/attachments/1/2/photo.png', name: 'photo.png'};
+const pdf = {url: 'https://cdn.discordapp.com/attachments/1/2/doc.pdf', name: 'doc.pdf'};
+
+test('user messages: relayed once with their images, other files refused, nothing without an écoute', async () => {
     const {api, state} = fakeSolar();
     const relay = new TicketRelay(api, fakeDiscord().port, fakeRooms().port, links, quiet);
-    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir', attachments: 0}), 'no_ticket');
+    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir'}), 'no_ticket');
     await relay.open(USER);
-    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir', attachments: 0}), 'relayed');
-    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir', attachments: 0}), 'duplicate');
-    assert.equal(await relay.onUserMessage(USER, {id: '2', content: '', attachments: 1}), 'unsupported');
-    assert.equal(await relay.onUserMessage(USER, {id: '3', content: 'Regarde', attachments: 1}), 'unsupported');
-    assert.deepEqual(state.posted, ['1', '3']);
+    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir'}), 'relayed');
+    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir'}), 'duplicate');
+    // Nothing at all (a Lottie sticker alone): nothing asked of Solar
+    assert.equal(await relay.onUserMessage(USER, {id: '2', content: '', files: []}), 'unsupported');
+    // An image alone: passed on (Solar checks and copies it)
+    assert.equal(await relay.onUserMessage(USER, {id: '3', content: '', files: [png]}), 'relayed');
+    // A PDF with the text: the text passes, the user is told the file did not
+    assert.equal(await relay.onUserMessage(USER, {id: '4', content: 'Regarde', files: [pdf]}), 'unsupported');
+    // A PDF alone: refused by Solar
+    assert.equal(await relay.onUserMessage(USER, {id: '5', content: '', files: [pdf]}), 'unsupported');
+    assert.deepEqual(state.posted, ['1', '3', '4']);
+    assert.deepEqual(state.files, [[], [png], [pdf]]);
 });
 
 test('volunteer messages: delivered in order, marked, never twice; visitor echoes ignored', async () => {

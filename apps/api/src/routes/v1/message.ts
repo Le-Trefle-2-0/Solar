@@ -10,6 +10,7 @@ import {findTicketAccess, getChannelAccess, isPermanenceChannel} from '../../lib
 import {purgeableKind} from './channelPurge.js';
 import {isTicketWritable} from '../../lib/ticketWrites.js';
 import {postMessage} from '../../lib/postMessage.js';
+import {channelTakesAttachments, claimAttachments, MAX_ATTACHMENTS_PER_MESSAGE} from '../../lib/attachments.js';
 
 async function checkAuth(req: any, reply: any) {
     const userId = await authenticate(req);
@@ -71,7 +72,9 @@ export async function registerMessageRoutes(app: FastifyInstance) {
 
         const bodySchema = z.object({
             channelId: z.string().min(1).max(64),
-            content: z.string().min(1).max(2000),
+            // Empty when it only carries images
+            content: z.string().max(2000),
+            attachmentIds: z.array(z.string().min(1).max(64)).max(MAX_ATTACHMENTS_PER_MESSAGE).optional(),
             // Accepted for older clients, never stored: only the bot links a message to Discord
             discordID: z.string().optional().nullable(),
             replyID: z.number().int().positive().optional().nullable(),
@@ -83,7 +86,16 @@ export async function registerMessageRoutes(app: FastifyInstance) {
             if (!(await getChannelAccess(userId, body.channelId)).write) {
                 return reply.status(403).send({success: false, error: 'forbidden'});
             }
-            const posted = await postMessage({userId, channelId: body.channelId, content: body.content, replyID: body.replyID});
+            const attachmentIds = [...new Set(body.attachmentIds ?? [])];
+            if (!body.content.trim() && !attachmentIds.length) return reply.status(400).send({success: false, error: 'empty_message'});
+            if (attachmentIds.length) {
+                const isTicket = !!await prisma.ticket.findFirst({where: {channelId: body.channelId}, select: {id: true}});
+                if (!channelTakesAttachments(body.channelId, await isPermanenceChannel(body.channelId), isTicket)) {
+                    return reply.status(403).send({success: false, error: 'attachments_not_allowed'});
+                }
+                if (!await claimAttachments(attachmentIds, userId)) return reply.status(400).send({success: false, error: 'attachment_not_found'});
+            }
+            const posted = await postMessage({userId, channelId: body.channelId, content: body.content, replyID: body.replyID, attachmentIds});
             if ('error' in posted) {
                 if (posted.error === 'user_not_found') return reply.status(404).send({success: false, error: 'User not found'});
                 return reply.status(409).send({success: false, error: 'ticket_closed'});

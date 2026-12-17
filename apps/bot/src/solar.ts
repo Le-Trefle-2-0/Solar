@@ -1,3 +1,4 @@
+import type {DiscordFile} from './media.js';
 /**
  * Client of the Solar API routes made for the bot (apps/api/src/routes/v1/botBridge.ts).
  * Authenticated with the bot account's API key (`token` header, never in the URL).
@@ -26,7 +27,8 @@ export type OpenResult =
     | {kind: 'already_open'; ticket: TicketRef}
     | {kind: 'permanence_closed'; nextOpening: {start: string; end: string} | null; paused?: boolean};
 
-export type PostResult = 'saved' | 'duplicate' | 'ticket_closed';
+/** `partly`: saved, but some of its files were refused (not images, too large…); `refused`: nothing could be passed on */
+export type PostResult = 'saved' | 'partly' | 'refused' | 'duplicate' | 'ticket_closed';
 
 export interface SolarApi {
     permanence(): Promise<PermanenceStatus>;
@@ -36,7 +38,7 @@ export interface SolarApi {
     reportOpeningMessage(messageId: string): Promise<void>;
     activeTickets(): Promise<ActiveTicket[]>;
     openTicket(discordUserId: string): Promise<OpenResult>;
-    postUserMessage(channelId: string, discordMessageId: string, content: string, replyToDiscordId?: string | null): Promise<PostResult>;
+    postUserMessage(channelId: string, discordMessageId: string, content: string, replyToDiscordId?: string | null, files?: DiscordFile[]): Promise<PostResult>;
     pending(channelId: string): Promise<PendingMessage[] | null>;
     /** `discordMessageId`: what the message became on Discord (for replies and reactions). */
     markRelayed(messageId: number, discordMessageId?: string): Promise<void>;
@@ -60,6 +62,8 @@ export type VolunteersMessage = {
     avatarUrl: string | null;
     content: string;
     replyToDiscordId: string | null;
+    /** Its pictures and stickers: Solar copies the images */
+    attachments?: DiscordFile[];
 };
 
 export class SolarApiError extends Error {
@@ -120,13 +124,16 @@ export function createSolarApi(baseUrl: string, apiKey: string, fetchImpl: typeo
             }
             throw new SolarApiError(r.status, 'tickets');
         },
-        async postUserMessage(channelId, discordMessageId, content, replyToDiscordId) {
+        async postUserMessage(channelId, discordMessageId, content, replyToDiscordId, files = []) {
             const r = await call('POST', `/v1/bot/tickets/${encodeURIComponent(channelId)}/messages`, {
-                discordMessageId, content, ...(replyToDiscordId ? {replyToDiscordId} : {}),
+                discordMessageId, content, ...(replyToDiscordId ? {replyToDiscordId} : {}), ...(files.length ? {attachments: files} : {}),
             });
             if (r.status === 404) return 'ticket_closed';
+            // Only files, none of them an image Solar takes
+            if (r.status === 422) return 'refused';
             ok(r, 'messages');
-            return r.data?.duplicate ? 'duplicate' : 'saved';
+            if (r.data?.duplicate) return 'duplicate';
+            return r.data?.refused?.length ? 'partly' : 'saved';
         },
         async pending(channelId) {
             const r = await call('GET', `/v1/bot/tickets/${encodeURIComponent(channelId)}/pending`);

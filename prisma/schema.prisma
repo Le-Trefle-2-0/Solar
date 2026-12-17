@@ -144,15 +144,41 @@ model Role {
   @@map("role")
 }
 
-model File {
-  id           String   @id @default(uuid())
-  filename     String   @db.Text
-  content      Bytes
-  mime         String   @db.Text
+/// An image sent in a chat: uploaded by a member (POST /v1/attachments, re-encoded without its
+/// metadata), or received from Discord (the volunteers' chat, a Discord écoute) and copied here.
+/// Uploaded before its message is sent (messageId null for a while); one whose message is gone,
+/// or never sent, is erased with its file within the hour (apps/api/src/lib/attachments.ts).
+model MessageAttachment {
+  id           String   @id @default(cuid())
+  messageId    Int?
+  fileId       String   @unique
+  /// The member who sent it; null when it came from Discord
+  uploadedById String?
+  name         String   @db.VarChar(255)
+  mime         String   @db.VarChar(64)
   size         Int
+  width        Int?
+  height       Int?
   createdAt    DateTime @default(now())
+  message      Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  file         File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([uploadedById, createdAt])
+  @@map("message_attachment")
+}
+
+model File {
+  id           String             @id @default(uuid())
+  filename     String             @db.Text
+  content      Bytes
+  mime         String             @db.Text
+  size         Int
+  createdAt    DateTime           @default(now())
   /// User who uploaded the file, checked before it can be read or linked (#211)
   uploadedById String?
+  /// An image sent in a chat (message_attachment)
+  attachment   MessageAttachment?
 
   @@index([uploadedById])
   @@map("file")
@@ -323,30 +349,31 @@ model UserChannelRead {
 }
 
 model Message {
-  id             Int              @id @default(autoincrement())
+  id             Int                 @id @default(autoincrement())
   createdAt      DateTime
   userId         String?
   channelId      String
   content        Bytes
   discordID      String?
-  edited         Boolean          @default(false)
+  edited         Boolean             @default(false)
   replyID        Int?
   ticketId       Int?
   /// Discord écoutes: when the bot delivered this volunteer message to the user (#298)
   relayedAt      DateTime?
   /// Discord écoutes: the user could not be reached (DMs closed, account gone)
-  relayFailed    Boolean          @default(false)
+  relayFailed    Boolean             @default(false)
   /// Note of the team in the transcript (e.g. an identity revealed): never shown to the
   /// visitor nor sent to the Discord user
-  internal       Boolean          @default(false)
+  internal       Boolean             @default(false)
   /// Written on Discord by someone with no linked Solar account (volunteers' chat bridge):
   /// {name, avatarUrl, discordUserId}, shown as its author
   externalAuthor Json?
-  channel        Channel          @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  ticket         Ticket?          @relation(fields: [ticketId], references: [id])
-  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel        Channel             @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  ticket         Ticket?             @relation(fields: [ticketId], references: [id])
+  user           User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
   reactions      Reaction[]
   mentions       MessageMention[]
+  attachments    MessageAttachment[]
 
   @@index([channelId], map: "message_channelId_fkey")
   @@index([ticketId], map: "message_ticketId_fkey")

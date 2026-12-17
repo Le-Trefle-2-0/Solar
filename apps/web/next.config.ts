@@ -34,6 +34,12 @@ const nextConfig: NextConfig = {
                 pathname: "/**",
             },
             {
+                // GIFs sent from Discord's picker (apps/bot/src/media.ts)
+                protocol: "https",
+                hostname: "*.giphy.com",
+                pathname: "/media/**",
+            },
+            {
                 protocol: "https",
                 hostname: "cdn.discordapp.com",
                 pathname: "/**",

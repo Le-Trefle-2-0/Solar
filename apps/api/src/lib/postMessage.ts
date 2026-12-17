@@ -6,6 +6,7 @@ import {pushDirectMessage, pushTicketMessage} from './push.js';
 import {findDirectParticipants, isDirectChannel, otherParticipant} from './directMessages.js';
 import {mentionNames, messagePreview, recordMentions} from './mentions.js';
 import {relayToDiscord} from './volunteersBridge.js';
+import {type AttachmentView, linkAttachments} from './attachments.js';
 
 export interface PostedMessage {
     id: number;
@@ -17,6 +18,8 @@ export interface PostedMessage {
     reactions: never[];
     replyID: number | null;
     edited: boolean;
+    /** Images sent with it (lib/attachments.ts) */
+    attachments: AttachmentView[];
 }
 
 /**
@@ -25,7 +28,7 @@ export interface PostedMessage {
  * mentions, the other member of a direct conversation. POST /v1/messages, and scheduled messages
  * when their time comes.
  */
-export async function postMessage(input: {userId: string; channelId: string; content: string; replyID?: number | null}):
+export async function postMessage(input: {userId: string; channelId: string; content: string; replyID?: number | null; attachmentIds?: string[]}):
     Promise<{message: PostedMessage} | {error: 'user_not_found' | 'ticket_closed'}> {
     const {userId, channelId} = input;
     const content = neutralizeHtml(input.content);
@@ -50,6 +53,8 @@ export async function postMessage(input: {userId: string; channelId: string; con
             createdAt: new Date(),
         },
     });
+    // Its images, checked as the author's own and not sent yet by the route (claimAttachments)
+    const attachments = await linkAttachments(input.attachmentIds ?? [], message.id);
 
     const messageData: PostedMessage = {
         id: message.id,
@@ -66,13 +71,14 @@ export async function postMessage(input: {userId: string; channelId: string; con
         reactions: [],
         replyID: message.replyID ?? null,
         edited: message.edited,
+        attachments,
     };
 
     await broadcast(channelId, 'message', messageData);
     // Its volunteer's phone, if another person (a manager) wrote
     pushTicketMessage(channelId, userId);
     // The volunteers' chat bridged with Discord: copied there (in the background)
-    void relayToDiscord({id: message.id, channelId, userId, content})
+    void relayToDiscord({id: message.id, channelId, userId, content, attachments})
         .catch(e => console.warn('[bridge] not sent to Discord:', (e as Error).message));
     // Those it mentions see it counted on the channel
     await recordMentions({id: message.id, channelId, authorId: userId, authorName: messageData.author.name, authorImage: messageData.author.image, content})
