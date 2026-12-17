@@ -668,6 +668,21 @@ export async function sendFileReminderAction(userIds: string[]) {
     };
 }
 
+/**
+ * Excuses a lateness on a permanence (#40), or takes the excuse back: forgot to join while there,
+ * warned beforehand. An excused one stays listed, and is no longer counted.
+ */
+export async function excuseLatenessAction(id: string, excused: boolean) {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "management.manage_accounts")) return {error: "Unauthorized"};
+    if (typeof id !== "string" || !id || id.length > 64 || typeof excused !== "boolean") return {error: "Invalid data"};
+    const {count} = await prisma.permanenceLateness.updateMany({
+        where: {id},
+        data: excused ? {excusedAt: new Date(), excusedById: access.userId} : {excusedAt: null, excusedById: null},
+    });
+    return count ? {success: true} : {error: "Retard introuvable."};
+}
+
 /** Closes several accounts, one by one with the same checks as deleteUserAction (rank, owner, oneself). */
 export async function deleteUsersAction(userIds: string[]) {
     const access = await getAccess();

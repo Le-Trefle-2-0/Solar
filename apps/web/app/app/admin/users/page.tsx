@@ -1,7 +1,7 @@
 import {UsersTable} from "../users-table";
 import {DEFAULT_ROLE} from "@/lib/permissions";
 import {can, getAccess} from "@/lib/userPermissions";
-import {DisplayAccount} from "@/lib/interface";
+import {DisplayAccount, type Lateness} from "@/lib/interface";
 import prisma from "@/lib/prisma";
 import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
@@ -54,6 +54,21 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
         _max: {createdAt: true},
     });
     const lastTicketOf = new Map(lastTickets.map(t => [t.assignedUserId, t._max.createdAt?.getTime() ?? 0]));
+
+    // Lateness on permanences over the last 12 months (#40)
+    const since = new Date();
+    since.setMonth(since.getMonth() - 12);
+    const latenessRows = await prisma.permanenceLateness.findMany({
+        where: {recordedAt: {gte: since}},
+        orderBy: {recordedAt: 'desc'},
+        select: {id: true, userId: true, arrivedAt: true, excusedAt: true, event: {select: {title: true, start: true}}},
+    });
+    const latenessOf = new Map<string, Lateness[]>();
+    for (const l of latenessRows) {
+        const list = latenessOf.get(l.userId) ?? [];
+        list.push({id: l.id, title: l.event.title, start: l.event.start.getTime(), arrivedAt: l.arrivedAt?.getTime() ?? null, excused: !!l.excusedAt});
+        latenessOf.set(l.userId, list);
+    }
 
     // What each one still has to sign: the privacy notice in force and the documents in force
     const [documents, acceptances] = await Promise.all([
@@ -114,6 +129,7 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
                 casierRejectReason: acc.casierRejectReason,
                 pendingSignatures: pendingOf(acc.id),
                 lastSignedAt: signedBy.get(acc.id)?.last || null,
+                lateness: latenessOf.get(acc.id) ?? [],
             };
         }),
         roles: roles.map(r => ({id: r.id, name: r.name, icon: r.icon, color: r.color, weight: r.weight}))

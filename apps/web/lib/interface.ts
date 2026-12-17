@@ -71,6 +71,20 @@ export interface DisplayAccount {
     pendingSignatures?: string[];
     /** When they last signed something (null: never) */
     lastSignedAt?: number | null;
+    /** Their lateness on permanences over the last 12 months (#40), latest first */
+    lateness?: Lateness[];
+}
+
+/** Not joined 10 minutes after a permanence started (#40) */
+export interface Lateness {
+    id: string;
+    /** The permanence: its title and start */
+    title: string;
+    start: number;
+    /** When they joined after all (null: never) */
+    arrivedAt: number | null;
+    /** Excused by an administrator: shown, not counted */
+    excused: boolean;
 }
 
 export interface Tickets {

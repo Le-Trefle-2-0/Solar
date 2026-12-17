@@ -1,5 +1,6 @@
 import {prisma} from '../prisma.js';
 import {purgeApplications} from './recruitmentInterviews.js';
+import {purgeLateness} from './lateness.js';
 
 /**
  * The register of former volunteers (MembershipRecord) keeps their registration and signatures
@@ -42,7 +43,7 @@ export async function purgeSiteVisits(now = new Date()): Promise<number> {
 }
 
 export function startRetentionJobs() {
-    const run = () => Promise.all([purgeMembershipRecords(), purgeActiveDays(), purgeSiteVisits(), purgeApplications()])
+    const run = () => Promise.all([purgeMembershipRecords(), purgeActiveDays(), purgeSiteVisits(), purgeApplications(), purgeLateness()])
         .then(([n]) => {
             if (n) console.log(`[retention] ${n} former volunteer record(s) erased after 5 years`);
         })

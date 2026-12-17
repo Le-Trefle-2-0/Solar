@@ -114,6 +114,7 @@ import {fr} from "date-fns/locale";
 import {Textarea} from "@/components/ui/textarea";
 import {AdminValidationView} from "@/components/users/admin-validation-view";
 import {HoverCard, HoverCardContent, HoverCardTrigger} from "@/components/ui/hover-card";
+import {LatenessCell, latenessCount} from "./lateness-cell";
 import {roleColorOf} from "@/lib/role-colors";
 
 const FormSchema = z.object({
@@ -429,6 +430,19 @@ function UserActionsCell({account, availableRoles, setUsers, setDialogOpen, setV
     );
 }
 
+/** The columns' names in the « Colonnes » menu */
+const COLUMN_LABELS: Record<string, string> = {
+    name: "Nom",
+    username: "Pseudo",
+    email: "E-mail",
+    lastTicketTimestamp: "Dernière écoute",
+    lastLoginAt: "Dernière connexion",
+    role: "Rôles",
+    documentsStatus: "Documents",
+    signatures: "Signatures",
+    lateness: "Retards",
+};
+
 export function UsersTable({data, availableRoles}: DataTableProps) {
     const [users, setUsers] = useState<DisplayAccount[]>(data);
     const [dialogOpen, setDialogOpen] = useState(false);
@@ -686,6 +700,21 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
             },
         },
         {
+            // Lateness on permanences, 12 months (#40)
+            id: "lateness",
+            accessorFn: (u) => latenessCount(u.lateness),
+            header: ({column}) => (
+                <Button variant="ghost" onClick={() => column.toggleSorting(column.getIsSorted() !== "desc")}>
+                    Retards
+                    <ArrowUpDown/>
+                </Button>
+            ),
+            cell: ({row}) => (
+                <LatenessCell name={row.original.name} lateness={row.original.lateness ?? []}
+                              onChange={lateness => setUsers(prev => prev.map(u => (u.id === row.original.id ? {...u, lateness} : u)))}/>
+            ),
+        },
+        {
             id: "actions",
             enableHiding: false,
             cell: ({row}) => (
@@ -808,13 +837,12 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                                     return (
                                         <DropdownMenuCheckboxItem
                                             key={column.id}
-                                            className="capitalize"
                                             checked={column.getIsVisible()}
                                             onCheckedChange={(value) =>
                                                 column.toggleVisibility(!!value)
                                             }
                                         >
-                                            {column.id}
+                                            {COLUMN_LABELS[column.id] ?? column.id}
                                         </DropdownMenuCheckboxItem>
                                     );
                                 })}

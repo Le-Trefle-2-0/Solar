@@ -112,6 +112,7 @@ model User {
   channelReads           UserChannelRead[]
   vigilances             Vigilance[]
   permanencePresences    PermanencePresence[]
+  permanenceLatenesses   PermanenceLateness[]
   permanenceManagers     PermanenceManager[]
   spectateRequests       SpectateRequest[]
   notificationPreference NotificationPreference?
@@ -406,6 +407,7 @@ model Event {
   registrations    EventRegistration[]
   roleSlots        RoleSlot[]
   presences        PermanencePresence[]
+  latenesses       PermanenceLateness[]
   managers         PermanenceManager[]
   spectateRequests SpectateRequest[]
   liveActivities   LiveActivityToken[]
@@ -429,6 +431,26 @@ model PermanencePresence {
   @@index([eventId, leftAt])
   @@index([userId])
   @@map("permanence_presence")
+}
+
+/// A volunteer registered on a permanence who had not joined it ("Rejoindre la permanence") 10
+/// minutes after it started (#40): recorded then by the API, one per permanence and volunteer.
+/// arrivedAt is when they joined after all (null: they never did). An administrator may excuse one
+/// (forgot to join, warned beforehand): it then no longer counts. Kept 12 months.
+model PermanenceLateness {
+  id          String    @id @default(cuid())
+  eventId     String
+  userId      String
+  recordedAt  DateTime  @default(now())
+  arrivedAt   DateTime?
+  excusedAt   DateTime?
+  excusedById String?
+  event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId, recordedAt])
+  @@map("permanence_lateness")
 }
 
 /// The active manager of a permanence (#334): the one who runs it, usually one person, two while

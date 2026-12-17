@@ -8,6 +8,7 @@ import type {ReinforcementKind} from '../../lib/pushReminders.js';
 import {canHandleTickets, JOIN_EARLY_MINUTES, pickCurrentPermanence, type PlanningEvent} from '../../lib/presence.js';
 import {canBeManager, managerRefusal, managersChanged, type ManagerAction} from '../../lib/activeManagers.js';
 import {splitRoles} from '../../lib/roleAssignment.js';
+import {noteArrival} from '../../lib/lateness.js';
 
 /**
  * "Rejoindre la permanence": volunteers say they are on duty when they arrive, registered on
@@ -66,7 +67,11 @@ export const presenceDefaultDeps: PresenceDeps = {
     }),
     join: async (eventId, userId) => {
         const already = await prisma.permanencePresence.findFirst({where: {eventId, userId, leftAt: null}});
-        if (!already) await prisma.permanencePresence.create({data: {eventId, userId}});
+        if (!already) {
+            await prisma.permanencePresence.create({data: {eventId, userId}});
+            // Late on it (#40): the arrival is noted
+            await noteArrival(eventId, userId);
+        }
     },
     leave: async (eventId, userId) => {
         await prisma.permanencePresence.updateMany({where: {eventId, userId, leftAt: null}, data: {leftAt: new Date()}});
