@@ -81,6 +81,9 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
 
     const currentDoc = documents.find(d => d.id === activeDoc) || documents[0];
 
+    /** Another document of this file still waiting for a decision, once `handled` is decided. */
+    const stillWaiting = (handled: string) => documents.find(d => d.id !== handled && d.status === 'submitted');
+
     const handleValidate = async () => {
         if (!currentDoc) return;
         setIsProcessing(true);
@@ -119,10 +122,17 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                 onClose();
                 return;
             }
+            const next = stillWaiting(currentDoc.id);
+            if (!next) {
+                // Nothing else of this file to decide (the other one refused, or not asked for):
+                // back to the list for the next file
+                toast.success(`${currentDoc.title} validé : plus rien à vérifier pour ${localAccount.name}`);
+                onClose();
+                return;
+            }
             toast.success(`${currentDoc.title} validé`);
-            // On to the document still waiting, if any
-            const next = documents.find(d => d.id !== currentDoc.id && d.status !== 'validated');
-            if (next) setActiveDoc(next.id as 'idCard' | 'casier');
+            // On to the document still waiting
+            setActiveDoc(next.id as 'idCard' | 'casier');
         } catch (error) {
             toast.error("Erreur lors de la validation");
         } finally {
@@ -157,6 +167,10 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
             setRejectDialogOpen(false);
             setRejectReason("");
             router.refresh();
+            // The last document waiting: the review of this file is over, as after a validation
+            const next = stillWaiting(currentDoc.id);
+            if (next) setActiveDoc(next.id as 'idCard' | 'casier');
+            else onClose();
         } catch (error) {
             toast.error("Erreur lors du refus");
         } finally {
