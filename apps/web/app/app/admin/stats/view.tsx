@@ -105,6 +105,9 @@ const PIE_COLORS = [
     "#a5f3fc", // Cyan 200 (Pastel)
 ];
 
+/** What Automatique chooses, shown next to it. */
+const AUTO_NAMES: Record<string, string> = {day: "par jour", week: "par semaine", month: "par mois"};
+
 export function StatsView() {
     const [date, setDate] = useState<DateRange | undefined>({
         from: new Date(new Date().setDate(new Date().getDate() - 30)),
@@ -114,8 +117,8 @@ export function StatsView() {
     const [loading, setLoading] = useState(true);
     const [manualInterval, setManualInterval] = useState<string | null>(null);
 
-    const getInterval = (range: DateRange | undefined) => {
-        if (manualInterval) return manualInterval;
+    const getInterval = (range: DateRange | undefined, manual = manualInterval) => {
+        if (manual) return manual;
         if (!range?.from || !range?.to) return "day";
         const diffDays = Math.ceil((range.to.getTime() - range.from.getTime()) / (1000 * 60 * 60 * 24));
         if (diffDays > 365) return "month";
@@ -381,14 +384,16 @@ export function StatsView() {
                         ))}
                     </div>
 
+                    {/* Automatique: by day up to 90 days, by week up to a year, then by month */}
                     <Select
-                        value={manualInterval || getInterval(date)}
-                        onValueChange={(v) => setManualInterval(v)}
+                        value={manualInterval ?? "auto"}
+                        onValueChange={(v) => setManualInterval(v === "auto" ? null : v)}
                     >
-                        <SelectTrigger className="w-[120px] h-9" aria-label="Regrouper les données">
+                        <SelectTrigger className="w-[235px] h-9" aria-label="Regrouper les données">
                             <SelectValue placeholder="Intervalle"/>
                         </SelectTrigger>
                         <SelectContent>
+                            <SelectItem value="auto">Automatique ({AUTO_NAMES[getInterval(date, null)]})</SelectItem>
                             <SelectItem value="day">Par jour</SelectItem>
                             <SelectItem value="week">Par semaine</SelectItem>
                             <SelectItem value="month">Par mois</SelectItem>
