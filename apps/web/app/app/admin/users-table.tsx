@@ -433,6 +433,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
     const [rowSelection, setRowSelection] = React.useState({});
     // Roles and activity: who to show (and so who can be selected)
     const [filter, setFilter] = useState<VolunteerFilter>({roles: [], activity: "all"});
+    const [roleFilterOpen, setRoleFilterOpen] = useState(false);
     const visibleUsers = React.useMemo(() => users.filter(u => matchesFilters(u, filter)), [users, filter]);
 
     const getRoleIcon = (roleName: string) => {
@@ -547,7 +548,8 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
             // Filtered from its head, as in a spreadsheet
             header: () => (
                 <div className="flex justify-center">
-                    <RoleColumnFilter roles={availableRoles} value={filter} onChange={setFilter} icon={getRoleIcon}/>
+                    <RoleColumnFilter roles={availableRoles} value={filter} onChange={setFilter} icon={getRoleIcon}
+                                      open={roleFilterOpen} onOpenChange={setRoleFilterOpen}/>
                 </div>
             ),
             cell: ({row}) => {

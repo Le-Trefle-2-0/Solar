@@ -64,11 +64,17 @@ export function matchesFilters(user: DisplayAccount, filter: VolunteerFilter, no
  * The Rôles column's filter, as in a spreadsheet: every role ticked shows everyone; untick some
  * and only the accounts holding at least one ticked role stay (« Sans rôle »: those with none).
  */
-export function RoleColumnFilter({roles, value, onChange, icon}: {
+export function RoleColumnFilter({roles, value, onChange, icon, open, onOpenChange}: {
     roles: {name: string}[];
     value: VolunteerFilter;
     onChange: (f: VolunteerFilter) => void;
     icon?: (role: string) => ReactNode;
+    /**
+     * Held by the table: its column heads are drawn again on every change, which would close the
+     * menu after each box ticked
+     */
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
 }) {
     const all = [...roles.map(r => r.name), NO_ROLE];
     // An empty list means no filter: everything ticked
@@ -84,7 +90,7 @@ export function RoleColumnFilter({roles, value, onChange, icon}: {
     const allTicked = !active;
 
     return (
-        <DropdownMenu>
+        <DropdownMenu open={open} onOpenChange={onOpenChange}>
             <DropdownMenuTrigger asChild>
                 <Button variant={active ? "secondary" : "ghost"} size="sm" className="h-8 gap-1 px-2"
                         aria-label={active ? `Rôles : filtre sur ${value.roles.length} rôle${value.roles.length > 1 ? "s" : ""}` : "Filtrer par rôle"}>
