@@ -127,8 +127,8 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
     if (!ct.includes('application/json')) {
         const txt = await res.text();
         // Many API refusals (401/403/400) are plain text: surface them as they are
-        if (!res.ok) throw new Error(txt.slice(0, 200) || `HTTP ${res.status}`);
-        throw new Error(`API responded with non-JSON (${res.status}): ${txt.slice(0, 200)}`);
+        if (!res.ok) throw Object.assign(new Error(txt.slice(0, 200) || `HTTP ${res.status}`), {status: res.status});
+        throw Object.assign(new Error(`API responded with non-JSON (${res.status}): ${txt.slice(0, 200)}`), {status: res.status});
     }
     const data = await res.json();
     if (!res.ok) {
