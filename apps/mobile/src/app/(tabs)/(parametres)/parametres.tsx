@@ -3,12 +3,13 @@ import * as Application from 'expo-application';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Updates from 'expo-updates';
 import { useCallback, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform, useColorScheme } from 'react-native';
 
 import { colors } from '@/constants/colors';
 import { useAppLock } from '@/lib/app-lock';
 import { SERVER_URL } from '@/lib/config';
 import { useSession } from '@/lib/session';
+import { THEME_LABELS, useThemeChoice, type ThemeChoice } from '@/lib/theme';
 import { fetchAdminOverview, type AdminOverview } from '@/screens/admin';
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -68,12 +69,26 @@ export default function ParametresScreen() {
   const router = useRouter();
   const { me, roles, signOut } = useSession();
   const lock = useAppLock();
+  const theme = useThemeChoice();
+  // The native list follows the app's appearance, not only the phone's (Paramètres › Apparence)
+  const scheme = useColorScheme();
   // The administration row only for members whose role opens some of it (read again on coming back)
   const [admin, setAdmin] = useState<AdminOverview | null>(null);
   useFocusEffect(useCallback(() => {
     fetchAdminOverview().then(setAdmin, () => setAdmin(null));
   }, []));
   const hasAdmin = !!admin && (admin.pages.length > 0 || admin.documentsToReview !== null);
+
+  // The three choices, as the website's; tapping outside keeps the current one
+  const chooseTheme = () =>
+    Alert.alert('Apparence', 'Clair, sombre, ou comme le téléphone.', [
+      ...(Object.keys(THEME_LABELS) as ThemeChoice[]).map(c => ({
+        text: c === theme.choice ? `${THEME_LABELS[c]} ✓` : THEME_LABELS[c],
+        onPress: () => theme.setChoice(c),
+      })),
+      // Android shows three buttons at most: there, tapping outside cancels
+      ...(Platform.OS === 'ios' ? [{ text: 'Annuler', style: 'cancel' as const }] : []),
+    ], { cancelable: true });
 
   const confirmSignOut = () =>
     Alert.alert('Se déconnecter ?', 'Vous devrez vous reconnecter pour utiliser Solar sur cet appareil.', [
@@ -82,7 +97,7 @@ export default function ParametresScreen() {
     ]);
 
   return (
-    <Host style={{ flex: 1 }}>
+    <Host style={{ flex: 1 }} colorScheme={scheme ?? undefined}>
       <List>
         <Row label="Nom" value={me?.name ?? '—'} />
         <Row label="Adresse e-mail" value={me?.email ?? '—'} />
@@ -101,6 +116,12 @@ export default function ParametresScreen() {
         <ListItem onPress={() => router.push('/notifications')} supportingText="Messages, écoutes, rappels de permanence">
           <Text>Notifications</Text>
         </ListItem>
+        {theme.supported && <ListItem
+          onPress={chooseTheme}
+          supportingText={theme.choice === 'auto' ? 'Suit le réglage du téléphone' : undefined}
+          trailing={<Text>{THEME_LABELS[theme.choice]}</Text>}>
+          <Text>Apparence</Text>
+        </ListItem>}
         <ListItem onPress={() => router.push('/sons')} supportingText="Écouter les sons de l’application">
           <Text>Sons</Text>
         </ListItem>

@@ -58,7 +58,11 @@ export function AdminScreen() {
     void load();
   }, [load]));
 
-  const open = (path: string, title: string) => router.push({ pathname: '/site', params: { path, title } });
+  // The pages the app shows itself; every other one in the web view, as on the website
+  const open = (id: string, path: string, title: string) => {
+    if (id === 'stats') router.push('/stats');
+    else router.push({ pathname: '/site', params: { path, title } });
+  };
 
   return (
     <ScrollView
@@ -96,7 +100,7 @@ export function AdminScreen() {
                   key={page.id}
                   title={page.label}
                   icon={{ ios: icon.ios as never, android: icon.android as never }}
-                  onPress={() => open(page.path, page.label)}
+                  onPress={() => open(page.id, page.path, page.label)}
                 />
               );
             })}

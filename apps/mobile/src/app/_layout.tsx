@@ -16,6 +16,7 @@ import { PermanenceLiveActivity } from '@/lib/permanence-live-activity';
 import { SessionProvider, useSession } from '@/lib/session';
 import { SoundCues } from '@/lib/sound-cues';
 import { SocketProvider } from '@/lib/socket';
+import { ThemeChoiceProvider } from '@/lib/theme';
 import { RegistrationPrompt } from '@/screens/registration/prompt';
 import { CallProvider } from '@/lib/voice/call';
 
@@ -113,11 +114,13 @@ export default function RootLayout() {
   return (
     // Gestures (swiping a message to answer it) need this root
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={scheme === 'dark' ? darkTheme : lightTheme}>
-        <SessionProvider>
-          <RootStack />
-        </SessionProvider>
-      </ThemeProvider>
+      <ThemeChoiceProvider>
+        <ThemeProvider value={scheme === 'dark' ? darkTheme : lightTheme}>
+          <SessionProvider>
+            <RootStack />
+          </SessionProvider>
+        </ThemeProvider>
+      </ThemeChoiceProvider>
     </GestureHandlerRootView>
   );
 }

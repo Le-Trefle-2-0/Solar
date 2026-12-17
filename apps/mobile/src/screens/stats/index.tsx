@@ -57,7 +57,7 @@ const pointLabel = (date: string, interval: string) => {
 /**
  * The association's activity, as the website's Statistiques, for those who may see it: the figures
  * of the period, the écoutes over time, their categories and what people answered afterwards.
- * A large-screen tab (iPad, tablets, Chromebooks).
+ * A large-screen tab (iPad, tablets, Chromebooks); on phones, from Paramètres › Administration.
  */
 export function Stats() {
   const [period, setPeriod] = useState<PeriodId>('month');
