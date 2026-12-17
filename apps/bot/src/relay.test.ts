@@ -27,6 +27,7 @@ function fakeSolar(overrides: Partial<SolarApi> = {}) {
         open: {kind: 'opened', ticket: ref, waitingAhead: 0} as OpenResult,
     };
     const api: SolarApi = {
+        reportHealth: async () => undefined,
         permanence: async () => ({open: true, closesAt: new Date(0).toISOString()}),
         activeTickets: async () => state.active,
         openTicket: async () => state.open,

@@ -1,4 +1,5 @@
 import type {FastifyInstance, FastifyReply, FastifyRequest} from 'fastify';
+import {readBotHealth, verdict} from '../../lib/botHealth.js';
 import {authenticate} from '../../auth.js';
 import {getActor, hasPermission} from '../../lib/permissions.js';
 import {broadcast} from '../../lib/broadcast.js';
@@ -108,6 +109,8 @@ export async function registerBotRoutes(app: FastifyInstance) {
         return reply.send({
             account: {exists: !!bot, hasKey: !!key},
             connected: bot ? await isBotConnected(bot.id) : false,
+            // Its connection to Discord, as it last said it (#305)
+            health: await readBotHealth().then(h => h && {discord: h.discord, since: h.since, lastSeen: h.lastSeen, ping: h.ping, verdict: verdict(h, Date.now())}),
             discord: stored
                 ? {
                     source: 'solar',

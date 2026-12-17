@@ -19,6 +19,7 @@ import {GLOBAL_RATE_LIMIT, trustProxySetting} from './lib/rateLimit.js';
 import {errorHandler} from './lib/errors.js';
 import {startPermanenceReminders} from './lib/push.js';
 import {startRetentionJobs} from './lib/retention.js';
+import {startBotHealthCheck} from './lib/botHealth.js';
 import {startLatenessCheck} from './lib/lateness.js';
 import {startInterviewReminders} from './lib/recruitmentInterviews.js';
 import {startScheduledMessages} from './routes/v1/scheduledMessages.js';
@@ -122,6 +123,7 @@ startUserDiscordSync();
 startPermanenceReminders();
 startRetentionJobs();
 startLatenessCheck();
+startBotHealthCheck();
 startInterviewReminders();
 // Messages written earlier, sent at the time their author chose
 startScheduledMessages();

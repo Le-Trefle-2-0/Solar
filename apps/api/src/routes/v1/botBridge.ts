@@ -7,6 +7,7 @@ import {isBotAccount} from '../../lib/accountStanding.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {pushTicketMessage, pushTicketOpened} from '../../lib/push.js';
 import {copyDiscordAttachments, linkAttachments} from '../../lib/attachments.js';
+import {recordBotReport} from '../../lib/botHealth.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {getPermanenceStatus, type PermanenceStatus} from '../../lib/permanenceStatus.js';
 import {closeTicket} from '../../lib/ticketClosing.js';
@@ -71,6 +72,7 @@ export interface BotBridgeDeps {
     close: (ticket: BotTicket) => Promise<void>;
     /** Copies the images the user sent into Solar (lib/attachments.ts); attaches them to their message */
     copyAttachments?: typeof copyDiscordAttachments;
+    recordHealth?: typeof recordBotReport;
     linkAttachments?: typeof linkAttachments;
     /** Deletes an écoute nobody wrote in (the user's private messages were closed). False if it has messages. */
     withdraw: (ticket: BotTicket) => Promise<boolean>;
@@ -280,6 +282,15 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
         // A new écoute waits for a volunteer: the desktop app tells those who may assign it
         await deps.notify(null, 'ticketOpened', {ticketId: ticket.ticketId, channelId: ticket.channelId});
         return reply.status(201).send({ticket: publicTicket(ticket), waitingAhead: await deps.countWaiting(ticket.ticketId)});
+    });
+
+    // The bot's connection to Discord, every minute and when it changes (#305): an outage is e-mailed
+    app.post('/v1/bot/health', {bodyLimit: 1024}, async (req, reply) => {
+        if (!await requireBot(req, reply)) return;
+        const parsed = z.object({discord: z.enum(['ready', 'reconnecting']), ping: z.number().int().min(-1).max(600_000).nullish()}).safeParse(req.body ?? {});
+        if (!parsed.success) return reply.status(400).send({error: 'invalid_body'});
+        await (deps.recordHealth ?? recordBotReport)({discord: parsed.data.discord, ping: parsed.data.ping ?? null});
+        return reply.send({ok: true});
     });
 
     // The user's message, from their DMs to the écoute (#297)

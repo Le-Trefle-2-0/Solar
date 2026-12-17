@@ -53,6 +53,8 @@ export interface SolarApi {
     volunteersChannel(): Promise<string | null>;
     /** A message written in that channel, for Solar's volunteers' chat. */
     postVolunteersMessage(message: VolunteersMessage): Promise<void>;
+    /** Connected to Discord or not (#305): Solar e-mails its admins when it lasts, or when these stop */
+    reportHealth(discord: 'ready' | 'reconnecting', ping: number | null): Promise<void>;
 }
 
 export type VolunteersMessage = {
@@ -161,6 +163,9 @@ export function createSolarApi(baseUrl: string, apiKey: string, fetchImpl: typeo
             const r = await call('GET', '/v1/bot/volunteers-bridge');
             ok(r, 'volunteers-bridge');
             return typeof r.data?.channelId === 'string' ? r.data.channelId : null;
+        },
+        async reportHealth(discord, ping) {
+            ok(await call('POST', '/v1/bot/health', {discord, ping: ping !== null && Number.isFinite(ping) ? Math.round(ping) : null}), 'health');
         },
         async postVolunteersMessage(message) {
             // 409: the bridge was turned off meanwhile

@@ -63,7 +63,11 @@ type SetupState = {
     publishOpeningMessage: boolean;
     /** The Discord Activity (the écoute inside Discord): its OAuth secret is saved. */
     activity?: { hasSecret: boolean };
+    /** Its connection to Discord, as it last reported it (null: it never did) */
+    health?: { discord: "ready" | "reconnecting"; since: number; lastSeen: number; ping: number | null; verdict: "ok" | "silent" | "discord_lost" } | null;
 };
+
+const sinceLabel = (at: number) => new Date(at).toLocaleString("fr-FR", {dateStyle: "short", timeStyle: "short"});
 
 type Guild = { id: string; name: string; iconUrl: string | null };
 type Channel = { id: string; name: string; category: string | null };
@@ -188,6 +192,22 @@ export function DiscordBotSetup() {
                 </div>
             </CardHeader>
             <CardContent className="space-y-4">
+                {state.health && state.health.verdict !== "ok" && (
+                    <Alert variant="destructive">
+                        <AlertTitle>{state.health.verdict === "silent" ? "Le bot ne répond plus" : "Le bot est déconnecté de Discord"}</AlertTitle>
+                        <AlertDescription>
+                            {state.health.verdict === "silent"
+                                ? `Aucune nouvelle depuis le ${sinceLabel(state.health.lastSeen)}. Sur le serveur : pm2 status solar-bot, puis pm2 logs solar-bot.`
+                                : `Il tente de se reconnecter depuis le ${sinceLabel(state.health.since)}. Si cela dure, vérifiez l'état de Discord et le jeton du bot.`}
+                            {" "}Ceux qui gèrent la configuration ont été prévenus par e-mail.
+                        </AlertDescription>
+                    </Alert>
+                )}
+                {state.health?.verdict === "ok" && state.health.discord === "ready" && (
+                    <p className="text-xs text-muted-foreground">
+                        Connecté à Discord depuis le {sinceLabel(state.health.since)}{state.health.ping !== null ? ` · latence ${state.health.ping} ms` : ""}. En cas de coupure de plus de 3 minutes, ceux qui gèrent la configuration sont prévenus par e-mail.
+                    </p>
+                )}
                 {state.discord?.source === "unreadable" && (
                     <Alert variant="destructive">
                         <AlertTitle>Le jeton enregistré ne peut plus être lu</AlertTitle>

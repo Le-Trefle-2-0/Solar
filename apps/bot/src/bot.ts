@@ -319,8 +319,32 @@ export async function startBot(cfg: BotConfig, {readChannels = true}: {readChann
         cfg.links.userInstallUrl = userInstallUrl(application.id);
     }
 
+    // ---- Health (#305): Solar hears every minute whether the bot is connected to Discord, and at
+    // once when that changes; silent or away from Discord three minutes, its admins are e-mailed
+    let discordState: 'ready' | 'reconnecting' = 'reconnecting';
+    const reportHealth = () => void api.reportHealth(discordState, client.ws.ping >= 0 ? client.ws.ping : null)
+        .catch(e => console.warn(`[bot] health not reported: ${(e as Error).message}`));
+    const setDiscordState = (state: typeof discordState, why: string) => {
+        if (state === discordState) return;
+        discordState = state;
+        console[state === 'ready' ? 'log' : 'warn'](`[bot] Discord ${state === 'ready' ? 'connected' : 'connection lost'} (${why})`);
+        reportHealth();
+    };
+    setInterval(reportHealth, 60_000).unref();
+    client.on(Events.ShardReady, () => setDiscordState('ready', 'ready'));
+    client.on(Events.ShardResume, () => setDiscordState('ready', 'resumed'));
+    client.on(Events.ShardDisconnect, (event) => setDiscordState('reconnecting', `closed ${event.code}`));
+    client.on(Events.ShardReconnecting, () => setDiscordState('reconnecting', 'reconnecting'));
+    client.on(Events.ShardError, (error) => console.warn(`[bot] Discord connection error: ${error.message}`));
+    client.on(Events.Invalidated, () => {
+        // The session cannot go on (token revoked…): pm2 starts the bot again, with the token Solar gives
+        console.error('[bot] Discord session invalidated: restarting');
+        void api.reportHealth('reconnecting', null).finally(() => process.exit(1));
+    });
+
     client.once(Events.ClientReady, (ready) => {
         console.log(`[bot] signed in to Discord as ${ready.user.tag}`);
+        setDiscordState('ready', 'signed in');
         // First: the opening message shows the link to add the bot to one's account
         void setUpApplication().then(loadChannels).finally(() => {
             watching = true;
