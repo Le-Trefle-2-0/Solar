@@ -1,7 +1,7 @@
 import {config} from 'dotenv';
 import path from 'path';
 import {fileURLToPath} from 'url';
-import {createRemoteJWKSet, jwtVerify} from 'jose';
+import {createRemoteJWKSet, decodeProtectedHeader, jwtVerify} from 'jose';
 import * as mediasoup from 'mediasoup';
 import {createVoiceServer, type Grant, type RouterLike} from './server.js';
 
@@ -92,6 +92,8 @@ async function createRouter(): Promise<RouterLike> {
 const {httpServer} = createVoiceServer({
     verifyJwt: async (token) => {
         try {
+            // An AI client's OAuth access token (MCP) never joins a call
+            if (decodeProtectedHeader(token).typ?.toLowerCase() === 'at+jwt') return null;
             return (await jwtVerify(token, JWKS, {issuer: APP_URL, audience: APP_URL})).payload;
         } catch {
             return null;

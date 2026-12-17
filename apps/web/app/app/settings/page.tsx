@@ -58,6 +58,7 @@ import {VoiceModeSettings} from "@/components/settings/voice-mode-settings";
 import {SoundSettings} from "@/components/settings/sound-settings";
 import {AboutSettings} from "@/components/settings/about-settings";
 import {BugReportSettings} from "@/components/settings/bug-report-settings";
+import {AiAppsSettings} from "@/components/settings/ai-apps-settings";
 import {DiscordProfileSync, type SyncState} from "@/components/settings/discord-profile-sync";
 import {useConfirm} from "@/components/ui/confirm-dialog";
 import {LAST_APP_PAGE_KEY} from "@/lib/last-app-page";
@@ -1062,6 +1063,8 @@ export default function SettingsPage() {
                                 )}
                             </CardContent>
                         </Card>
+
+                        <AiAppsSettings/>
 
                         {/* No self-deletion: accounts are removed by an administrator (Bénévoles tab) */}
                     </TabsContent>

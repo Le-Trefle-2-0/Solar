@@ -3,7 +3,7 @@ import path from 'path';
 import {fileURLToPath} from 'url';
 import Redis from 'ioredis';
 import {createAdapter} from '@socket.io/redis-adapter';
-import {createRemoteJWKSet, jwtVerify} from 'jose';
+import {createRemoteJWKSet, decodeProtectedHeader, jwtVerify} from 'jose';
 import {createWsServer, type WsSession} from './server.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -35,7 +35,17 @@ const INTERNAL_SECRET = process.env.INTERNAL_API_SECRET!;
 
 const JWKS = createRemoteJWKSet(new URL(`${INTERNAL_AUTH_URL}/api/auth/jwks`));
 
+/** An AI client's OAuth access token (MCP), which never opens the realtime service */
+function isAccessToken(token: string): boolean {
+    try {
+        return decodeProtectedHeader(token).typ?.toLowerCase() === 'at+jwt';
+    } catch {
+        return false;
+    }
+}
+
 async function verifyJwt(token: string) {
+    if (isAccessToken(token)) return null;
     try {
         const {payload} = await jwtVerify(token, JWKS, {issuer: AUTH_ISSUER, audience: AUTH_ISSUER});
         return payload;
