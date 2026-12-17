@@ -1,6 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import { Stack, usePreventRemove, useRouter } from 'expo-router';
+import { Stack, useNavigation, usePreventRemove, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -174,6 +174,7 @@ function DocumentSlot({ title, state, prepared, error, busy, onScan, onPick, onV
 export function RegistrationScreen() {
   useProtectedScreen('registration');
   const router = useRouter();
+  const navigation = useNavigation();
   const session = useSession();
   const [data, setData] = useState<Registration | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -332,10 +333,18 @@ export function RegistrationScreen() {
   const canLeave = !data || !pending || (docs?.show ? docs.dismissible : true);
   // Android's back button too: the file cannot be put off when the website does not allow it
   usePreventRemove(!canLeave && !leaving, () => undefined);
+  // Outside the signed-in screens: when the session ends (signed out, expired), the screens beneath
+  // are gone and there is nothing to go back to, so the app's start takes over
+  const close = useCallback(() => {
+    // This screen's own stack: router.canGoBack() also counts other navigators' history, and
+    // '/' leads nowhere once signed out
+    if (navigation.canGoBack()) navigation.goBack();
+    else router.replace(session.status === 'signedIn' ? '/' : '/sign-in');
+  }, [navigation, router, session.status]);
   // Signed out from here: back to the sign-in screen once the session is gone
   useEffect(() => {
-    if (leaving && session.status !== 'signedIn' && !session.accessError) router.back();
-  }, [leaving, session.status, session.accessError, router]);
+    if (leaving && session.status !== 'signedIn' && !session.accessError) close();
+  }, [leaving, session.status, session.accessError, close]);
   const title = docs?.show && docs.isRenewal ? 'Renouvellement' : 'Dossier administratif';
 
   return (
@@ -345,7 +354,10 @@ export function RegistrationScreen() {
           title,
           // Not to be put off: the website's dialog cannot be closed either
           gestureEnabled: canLeave,
-          headerLeft: () => (canLeave ? <TextButton title={pending ? 'Plus tard' : 'Fermer'} onPress={() => router.back()} /> : null),
+          // Android sets the title right after it, with no space of its own
+          headerLeft: () => (canLeave ? (
+            <View style={styles.headerLeft}><TextButton title={pending ? 'Plus tard' : 'Fermer'} onPress={close} /></View>
+          ) : null),
         }}
       />
       <ScrollView
@@ -504,6 +516,7 @@ const statusLabel = (status: string) =>
   ({ validated: 'Validé', submitted: 'En vérification', rejected: 'Refusé', missing: 'À envoyer' } as Record<string, string>)[status] ?? status;
 
 const styles = StyleSheet.create({
+  headerLeft: { marginRight: Platform.OS === 'android' ? 16 : 0 },
   screen: { flex: 1, backgroundColor: colors.background },
   content: { paddingTop: 16, paddingBottom: 48 },
   intro: { marginHorizontal: 20, marginBottom: 16, fontSize: 15, lineHeight: 21, color: colors.secondaryLabel },

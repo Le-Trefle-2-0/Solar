@@ -6,6 +6,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text } from 'react-native';
 import { DocumentPages } from '@/components/document-pages';
 import { colors } from '@/constants/colors';
 import { useProtectedScreen } from '@/lib/protect-screen';
+import { ApiError } from '@/lib/api';
 import { downloadDocument, fileInfo } from '@/lib/web';
 import { clearTemporaryFiles } from '../../modules/document-scanner/src';
 
@@ -32,7 +33,10 @@ export function DocumentViewer() {
         if (active) setDoc({ uri: downloaded.uri, kind });
         else downloaded.delete();
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : 'Le document n’a pas pu être ouvert.');
+        if (!active) return;
+        // Gone from storage: trying again will not bring it back
+        if (e instanceof ApiError && e.status === 404) setError('Ce document est introuvable dans Solar. Refusez-le pour qu’il soit envoyé à nouveau.');
+        else setError(e instanceof Error ? e.message : 'Le document n’a pas pu être ouvert.');
       }
     })();
     return () => {

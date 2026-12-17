@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router/stack';
+import { Platform } from 'react-native';
 
 import { SideInsets } from '@/components/side-insets';
 
@@ -12,7 +13,9 @@ export function TabStack({ screen, title }: { screen: string; title: string }) {
       screenLayout={besideSidebar}
       screenOptions={{
         headerLargeTitleEnabled: true,
-        headerTransparent: true,
+        // iOS's large title draws over the content, which insets itself; Android's header does not,
+        // and transparent it covered the top of every screen
+        headerTransparent: Platform.OS === 'ios',
         headerBackButtonDisplayMode: 'minimal',
       }}>
       <Stack.Screen name={screen} options={{ title }} />

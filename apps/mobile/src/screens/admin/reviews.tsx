@@ -32,6 +32,11 @@ interface Review {
   idCard: ReviewDocument;
   casier: ReviewDocument;
 }
+
+/** The roles as people read them (stored "A,B"), without the hidden default one */
+const roleNames = (role: string | null) =>
+  (role ?? '').split(',').map(r => r.trim()).filter(r => r && r !== 'none').join(', ');
+
 type DocKey = 'idCard' | 'casier';
 const DOC_LABEL: Record<DocKey, string> = { idCard: 'Pièce d’identité', casier: 'Casier judiciaire' };
 
@@ -82,7 +87,7 @@ export function ReviewsScreen() {
             <Row
               key={r.id}
               title={fullName(r)}
-              subtitle={[r.isRenewal ? 'Renouvellement' : 'Première inscription', r.role].filter(Boolean).join(' · ')}
+              subtitle={[r.isRenewal ? 'Renouvellement' : 'Première inscription', roleNames(r.role)].filter(Boolean).join(' · ')}
               detail={r.sentAt ? formatAgo(r.sentAt) : undefined}
               onPress={() => router.push({ pathname: '/dossiers/[userId]', params: { userId: r.id } })}
             />
@@ -156,6 +161,7 @@ function DocumentReview({ review, kind, onDone }: { review: Review; kind: DocKey
             <>
               <PrimaryButton
                 title="Refuser le document"
+                destructive
                 disabled={!reason.trim()}
                 onPress={() => void act({ action: 'reject', type: kind, reason: reason.trim(), examinedFileId: doc.fileId })}
               />

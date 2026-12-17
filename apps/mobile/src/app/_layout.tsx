@@ -23,7 +23,7 @@ import { CallProvider } from '@/lib/voice/call';
 void SplashScreen.preventAutoHideAsync();
 
 function RootStack() {
-  const { status } = useSession();
+  const { status, accessError } = useSession();
   // Nothing is drawn only until the first answer. Later checks (signing in re-reads the session)
   // keep the screens in place: unmounting the sign-in screen lost its two-factor step.
   const [ready, setReady] = useState(false);
@@ -72,9 +72,13 @@ function RootStack() {
         <Stack.Screen name="sign-in" />
       </Stack.Protected>
       {/* The administrative file, and the documents it shows: also while the API refuses the
-          account for its documents (the sign-in screen opens it), so outside both guards */}
-      <Stack.Screen name="dossier" options={{ headerShown: true, presentation: 'modal', title: 'Dossier administratif' }} />
-      <Stack.Screen name="document" options={{ headerShown: true, presentation: 'modal', title: 'Document' }} />
+          account for its documents (the sign-in screen opens it). Behind a guard of their own all
+          the same: the app opens on the first screen no guard keeps, which was this one when
+          signed out */}
+      <Stack.Protected guard={status === 'signedIn' || !!accessError}>
+        <Stack.Screen name="dossier" options={{ headerShown: true, presentation: 'modal', title: 'Dossier administratif' }} />
+        <Stack.Screen name="document" options={{ headerShown: true, presentation: 'modal', title: 'Document' }} />
+      </Stack.Protected>
     </Stack>
   );
 
