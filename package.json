@@ -49,12 +49,13 @@
     "compose:down": "docker compose down -v",
     "setup:admin": "tsx scripts/setup-admin.ts",
     "create:review-account": "tsx scripts/create-review-account.ts",
+    "import:old-bot": "tsx scripts/import-old-bot.ts",
     "reset:owner-2fa": "tsx apps/api/src/scripts/reset-owner-2fa.ts",
     "generate:data": "tsx scripts/generate-historical-data.ts",
     "version:bump": "node scripts/version.mjs",
     "version:check": "node scripts/version.mjs --check",
     "newrelic:leak-check": "node scripts/newrelic/leak-check/run.mjs",
-    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\" \"scripts/newrelic/*.test.mjs\""
+    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\" \"scripts/newrelic/*.test.mjs\" \"scripts/old-bot/*.test.mjs\""
   },
   "overrides": {
     "@sveltejs/kit": "^2.70.4",
