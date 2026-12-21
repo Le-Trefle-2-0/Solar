@@ -1,5 +1,6 @@
 import {io, Socket} from "socket.io-client";
 import {clearJwtCache, getFreshJwt} from "@/lib/api";
+import {browserServiceUrl} from '@/lib/service-url';
 
 let socket: Socket | null = null;
 
@@ -18,7 +19,7 @@ export async function initSocket(): Promise<Socket | null> {
     //  3) In local dev, http://localhost:5000 (common default for the WS service)
     //  4) Try to derive a ws.* subdomain from current location as a last resort in production
     let base: string | undefined;
-    const envUrl = (process.env.NEXT_PUBLIC_WS_URL || '').trim();
+    const envUrl = browserServiceUrl(process.env.NEXT_PUBLIC_WS_URL);
     const envHost = (process.env.NEXT_PUBLIC_WS_HOST || '').trim();
 
     if (envUrl) {

@@ -6,9 +6,10 @@ import {type VoiceParticipant, VoiceSession, type VoiceStatus, VOICE_ERRORS} fro
 import {VideoGrid} from "@/components/voice/video-grid";
 import {slotLabel} from "@/lib/interviews";
 import {cn} from "@/lib/utils";
+import {browserServiceUrl} from "@/lib/service-url";
 
 /** Same fallback as lib/api.ts (the person is not signed in). */
-const apiUrl = () => (process.env.NEXT_PUBLIC_API_URL || window.location.origin.replace(":3000", ":3001")).replace(/\/$/, "");
+const apiUrl = () => (browserServiceUrl(process.env.NEXT_PUBLIC_API_URL) || window.location.origin.replace(":3000", ":3001")).replace(/\/$/, "");
 
 type Token = {channelId: string; exp: number; t: string};
 type TokenAnswer = {open?: boolean; startsAt?: string; durationMin?: number; token?: Token; error?: string};

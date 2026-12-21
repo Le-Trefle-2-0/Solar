@@ -300,3 +300,47 @@ Solar suit le dépôt GitHub (public) pour trois choses :
 3. Dans le projet, une *Start date* et une *Target date* sur les tâches à placer sur la frise, et l'issue parente pour
    les grouper par fonctionnalité.
 4. Les labels `signalement`, `bug` et `enhancement` sont mis par Solar ; `roadmap` ne sert qu'à la vue sans jeton.
+
+## Démo pour la review App Store
+
+Un deuxième Solar, **sur la même machine** et avec la même version que la production, mais avec sa propre
+base (`solar_demo`) remplie de données inventées : une association fictive avec une permanence en cours,
+des écoutes en attente et en cours, les discussions, le planning des semaines à venir et un historique. Les
+validateurs d'Apple peuvent tout essayer (prendre une écoute, s'inscrire, supprimer le compte) sans
+toucher aux vraies données.
+
+- **Démarrée seulement pendant une review**, arrêtée sinon : rien ne tourne entre deux reviews.
+- **Isolée** : sa base, ses secrets, ses ports (3100 à 3104, audio 40101-40150). E-mails, Discord, GitHub,
+  paiements et monitoring y sont coupés. Les scripts refusent une base dont le nom ne contient pas « demo ».
+- **L'app de l'App Store la rejoint toute seule** avec un compte en `@demo.letrefle.org` : l'app mémorise le
+  serveur et redémarre en une seconde, puis termine la connexion (`apps/mobile/src/lib/server-switch.ts`).
+  Avec un autre compte, elle revient à la production.
+- Les processus s'appellent `demo-*` (pas `solar-*`) : un déploiement ne la démarre jamais. Si elle tourne,
+  `solar-deploy` la migre et la relance avec la nouvelle version.
+
+### Mise en place (une fois)
+
+1. DNS : `demo.letrefle.org`, `api.demo.letrefle.org`, `ws.demo.letrefle.org` et `voice.demo.letrefle.org`
+   vers le serveur (les mêmes enregistrements que `letrefle.org`).
+2. Sur le serveur, depuis la version en service :
+
+   ```bash
+   sudo bash ~solar/solar/current/scripts/deploy/demo.sh setup --user solar
+   ```
+
+   Il crée la base `solar_demo` (pour l'utilisateur MySQL de la production), `shared/demo.env` (ses
+   secrets, et le mot de passe du compte des validateurs), les routes Traefik
+   (`/etc/traefik/dynamic/solar-demo.yml`, avec `X-Robots-Tag: noindex`), ouvre les ports audio et
+   installe la commande `solar-demo`.
+
+### Pour une review
+
+```bash
+solar-demo start     # base migrée et remplie, services démarrés
+solar-demo status    # le compte des validateurs (le mot de passe est dans shared/demo.env)
+solar-demo reset     # les données remises à zéro (déconnecte les validateurs : entre deux reviews)
+solar-demo stop      # une fois la review finie : plus rien ne tourne
+```
+
+Le compte à donner dans App Store Connect : `review@demo.letrefle.org`, avec `DEMO_REVIEW_PASSWORD` de
+`shared/demo.env` (un bénévole ordinaire, sans double authentification).

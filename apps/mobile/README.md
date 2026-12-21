@@ -148,8 +148,11 @@ du code, celles de la production (section Serveur).
 
 - `stable` déployé, avec la page `https://letrefle.org/confidentialite/benevoles` (politique de
   confidentialité de la fiche) en ligne.
-- Le compte de test des validateurs, sur le serveur, depuis le dossier de la version en service :
-  `npm run create:review-account -- --email <adresse>`. Noter le mot de passe affiché (une seule fois).
+- **La démo pour la review**, démarrée : `solar-demo start` sur le serveur (mise en place une fois :
+  `scripts/deploy/README.md`, « Démo pour la review App Store »). Les validateurs se connectent avec
+  `review@demo.letrefle.org` : l'app passe d'elle-même sur la démo, avec ses données inventées, et ils
+  peuvent tout essayer sans toucher aux vraies données. Son mot de passe : `solar-demo status` (dans
+  `shared/demo.env`).
 
 ### 2. Le build et l'envoi
 
@@ -168,7 +171,7 @@ ne sont pas commités : `store.config.js` les lit dans l'environnement au moment
 
 ```powershell
 $env:REVIEW_FIRST_NAME = "…"; $env:REVIEW_LAST_NAME = "…"; $env:REVIEW_EMAIL = "…"; $env:REVIEW_PHONE = "+33 …"
-$env:REVIEW_DEMO_EMAIL = "<adresse du compte de test>"; $env:REVIEW_DEMO_PASSWORD = "<son mot de passe>"
+$env:REVIEW_DEMO_PASSWORD = "<DEMO_REVIEW_PASSWORD de shared/demo.env>"   # REVIEW_DEMO_EMAIL : review@demo.letrefle.org par défaut
 npx eas-cli@latest metadata:push
 ```
 
@@ -200,8 +203,7 @@ npx eas-cli@latest metadata:push
 
 La demander à Apple avec le formulaire « Unlisted App Distribution » (developer.apple.com/support/unlisted-app-distribution),
 avant ou après la validation, avec l'identifiant de l'app (6749146710). Une fois accordée, le lien de l'App
-Store de Solar est à transmettre aux bénévoles. Supprimer ensuite le compte de test :
-`npm run create:review-account -- --email <adresse> --delete`.
+Store de Solar est à transmettre aux bénévoles. Arrêter ensuite la démo : `solar-demo stop` (elle redémarre au besoin pour une autre review).
 
 Les mises à jour sans nouveau build vont aux builds de production par le canal `production`
 (`node scripts/publish-update.mjs --channel production --environment production --message "…"`).

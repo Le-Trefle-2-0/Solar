@@ -1,3 +1,5 @@
+import {browserServiceUrl} from '@/lib/service-url';
+
 export function getWebBase() {
     if (typeof window !== 'undefined') {
         return window.location.origin;
@@ -7,13 +9,14 @@ export function getWebBase() {
 
 export function getApiBase() {
     if (typeof window !== 'undefined') {
-        const url = (process.env.NEXT_PUBLIC_API_URL || window.location.origin.replace(':3000', ':3001')).replace(/\/$/, '');
+        const url = (browserServiceUrl(process.env.NEXT_PUBLIC_API_URL) || window.location.origin.replace(':3000', ':3001')).replace(/\/$/, '');
         if (!process.env.NEXT_PUBLIC_API_URL) {
             console.warn(`NEXT_PUBLIC_API_URL is not set, falling back to ${url}`);
         }
         return url;
     }
-    return (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/$/, '');
+    // On the server, API_INTERNAL_URL (read at run time) first: the demo's site reaches the demo's API
+    return (process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/$/, '');
 }
 
 let cachedJwt: string | null = null;
