@@ -1,6 +1,7 @@
 import {prisma} from '../prisma.js';
 import {DEFAULT_PREFERENCES, type NotificationPreferences} from '../routes/v1/notifications.js';
 import {getActor, getUserPermissions, hasPermission} from './permissions.js';
+import {type BugNotice, bugNoticeText} from './bugReportNotice.js';
 import {canHandleTickets} from './presence.js';
 import {gapsOf, gapStage, planningGapNotice, type ReinforcementKind, reinforcementNotice, reinforcementWanted, transmissionNotice, transmissionStage} from './pushReminders.js';
 import {activeManagerIds} from './activeManagers.js';
@@ -40,7 +41,9 @@ export type NoticeData =
     | {kind: 'planningChanged'}
     /** `voice`: a voice reinforcement */
     | {kind: 'reinforcement'; eventId: string; voice?: boolean}
-    | {kind: 'direct'; channelId: string};
+    | {kind: 'direct'; channelId: string}
+    /** A problem the member reported, taken up or fixed: the app opens nothing in particular */
+    | {kind: 'bugReport'};
 
 export interface PushNotice {
     title: string;
@@ -397,6 +400,12 @@ export function pushSpectateRequested(name: string) {
 /** A permanence of theirs cancelled, restored or deleted (planningNotices.ts); the e-mail reaches them anyway. */
 export async function pushPlanningChange(userId: string, notice: PushNotice) {
     await pushTo([userId], notice, 'permanenceStart', {throttle: false}).catch(e => console.warn('[push]', e));
+}
+
+/** A problem this member reported was taken up or fixed (lib/bugReportSync.ts) */
+export function pushBugReport(userId: string, notice: BugNotice) {
+    const {title, body} = bugNoticeText(notice);
+    background(() => pushTo([userId], {title, body, data: {kind: 'bugReport'}, key: `bug-report-${notice.kind}`}, 'bugReports', {throttle: false, quiet: 'planning'}));
 }
 
 /** Approved: the trainee follows every open écoute of the permanence (#335). */

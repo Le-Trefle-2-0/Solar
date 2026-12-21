@@ -2,19 +2,17 @@
 
 import {useEffect, useSyncExternalStore} from "react";
 import {usePathname} from "next/navigation";
-import Script from "next/script";
 import {CookieConsentBanner} from "@/components/cookie-consent-banner";
 import {CONSENT_CHANGE_EVENT, type ConsentChoice, readConsent} from "@/lib/analytics/consent";
 import {
+    applyGoogleAdsConsent,
+    bootGoogleAds,
     GOOGLE_ADS_HOLD_EVENT,
-    googleAdsConfig,
-    initGoogleAds,
+    GOOGLE_ADS_LOADED_EVENT,
     isDiscordInvite,
     isGoogleAdsConfigured,
     isGoogleAdsHeld,
     markGoogleAdsLoaded,
-    onGoogleAdsReady,
-    revokeGoogleAds,
     trackConversion,
     trackPageView,
 } from "@/lib/analytics/google-ads";
@@ -36,9 +34,11 @@ function subscribe(onChange: () => void) {
 }
 
 /**
- * The Google Ads tag of the public site, with its consent banner. Nothing loads before the visitor
- * accepts, nor outside the public pages (never in the volunteers' space, the sign-in pages or a
- * call), nor without NEXT_PUBLIC_GOOGLE_ADS_ID.
+ * The Google Ads tag of the public site once React runs, with its consent banner. gtag.js itself
+ * is started by the boot script of the root layout (lib/analytics/google-ads.ts), all consents
+ * denied, before the visitor chooses; this component passes on their choice, and sends the page
+ * views and the Discord clicks. Never outside the public pages (the volunteers' space, the sign-in
+ * pages, a call), nor without NEXT_PUBLIC_GOOGLE_ADS_ID.
  */
 export default function GoogleAdsTag() {
     const pathname = usePathname();
@@ -48,25 +48,32 @@ export default function GoogleAdsTag() {
     // The chat window was opened: nothing more until the next full page load
     const held = useSyncExternalStore(subscribeHold, isGoogleAdsHeld, () => false);
 
-    // Before gtag.js runs (it is fetched after this commit): its calls wait in dataLayer
+    // A public page reached by a client-side navigation (from /auth for example): start the tag.
+    // On the first page the boot script has done it already; this only learns whether gtag.js loaded.
     useEffect(() => {
-        if (choice === 'granted' && publicPage && !held) initGoogleAds();
-        else if (choice === 'denied') revokeGoogleAds();
-    }, [choice, publicPage, held]);
+        if (!publicPage || held) return;
+        bootGoogleAds();
+        const onLoaded = () => markGoogleAdsLoaded();
+        window.addEventListener(GOOGLE_ADS_LOADED_EVENT, onLoaded);
+        return () => window.removeEventListener(GOOGLE_ADS_LOADED_EVENT, onLoaded);
+    }, [publicPage, held]);
 
-    // A page view for each page reached by a client-side navigation, once the tag can send (the
-    // first page's leaves with initGoogleAds). trackPageView checks the rest (consent, tag loaded,
-    // public page, chat window never opened) and sends one per page.
+    // The visitor's choice, as it changes (the stored one was replayed by the boot script)
     useEffect(() => {
-        if (choice !== 'granted' || held) return;
-        return onGoogleAdsReady(() => trackPageView(pathname));
-    }, [choice, held, pathname]);
+        if (choice !== undefined) applyGoogleAdsConsent(choice);
+    }, [choice]);
+
+    // A page view for each public page, accepted or not: without consent gtag sends it without
+    // cookies. trackPageView checks the rest (public page, chat window never opened, once per page).
+    useEffect(() => {
+        if (!held) trackPageView(pathname);
+    }, [held, pathname]);
 
     // "Clic Rejoindre le Discord": any link to the invitation on a public page, the landing buttons
-    // as well as links written in a recruitment's description. trackConversion checks the rest
-    // (consent, tag loaded, public page, chat window never opened).
+    // as well as links written in a recruitment's description, accepted or not. trackConversion
+    // checks the rest (tag loaded, public page, chat window never opened).
     useEffect(() => {
-        if (choice !== 'granted' || !publicPage) return;
+        if (!publicPage) return;
         const onClick = (event: MouseEvent) => {
             if (event.button !== 0 && event.button !== 1) return;
             const link = (event.target as Element | null)?.closest?.('a[href]');
@@ -79,21 +86,9 @@ export default function GoogleAdsTag() {
             document.removeEventListener('click', onClick, true);
             document.removeEventListener('auxclick', onClick, true);
         };
-    }, [choice, publicPage]);
+    }, [publicPage]);
 
     if (!isGoogleAdsConfigured() || !publicPage) return null;
 
-    return (
-        <>
-            {choice !== undefined && <CookieConsentBanner choice={choice}/>}
-            {choice === 'granted' && !held && (
-                <Script
-                    id="google-ads-gtag"
-                    src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(googleAdsConfig().id)}`}
-                    strategy="afterInteractive"
-                    onReady={markGoogleAdsLoaded}
-                />
-            )}
-        </>
-    );
+    return choice !== undefined ? <CookieConsentBanner choice={choice}/> : null;
 }

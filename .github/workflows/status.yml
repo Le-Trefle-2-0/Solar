@@ -1,0 +1,43 @@
+# Monitoring for the public status page (#346): every 5 minutes, checks the site, the API, the
+# realtime and voice services, the database and the Discord bot, and updates their components on
+# Statuspage. Outside the server, so that an outage there does not stop it. What it does and how
+# to set it up: scripts/status/check.mjs and scripts/deploy/README.md (« Page de statut »).
+#
+# Until the page is set up (secret STATUSPAGE_API_KEY, variables STATUSPAGE_PAGE_ID and
+# STATUS_COMPONENTS), each run only says so. GitHub may delay scheduled runs by a few minutes.
+name: Page de statut
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: status-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Vérification des services
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/status
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Vérifier et mettre à jour la page
+        env:
+          STATUSPAGE_API_KEY: ${{ secrets.STATUSPAGE_API_KEY }}
+          STATUSPAGE_PAGE_ID: ${{ vars.STATUSPAGE_PAGE_ID }}
+          STATUS_COMPONENTS: ${{ vars.STATUS_COMPONENTS }}
+          STATUS_SITE_URL: ${{ vars.STATUS_SITE_URL }}
+          STATUS_API_URL: ${{ vars.STATUS_API_URL }}
+          STATUS_WS_URL: ${{ vars.STATUS_WS_URL }}
+          STATUS_VOICE_URL: ${{ vars.STATUS_VOICE_URL }}
+        run: node scripts/status/check.mjs

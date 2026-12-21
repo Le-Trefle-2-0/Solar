@@ -7,7 +7,7 @@ import {ProductCard} from "@/components/shop/product-card";
 /** The shop on the home page: a few articles and the way in. */
 export function ShopSection({products}: {products: PublicProduct[]}) {
     return (
-        <section id="boutique" className="w-full bg-muted/30 py-16 md:py-24">
+        <section id="boutique" className="w-full py-16 md:py-24">
             <div className="mx-auto w-full max-w-6xl px-4 md:px-8">
                 <div className="mb-10 flex flex-col items-center gap-4 text-center md:flex-row md:items-end md:justify-between md:text-left">
                     <div>

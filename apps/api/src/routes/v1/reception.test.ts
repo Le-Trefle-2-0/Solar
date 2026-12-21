@@ -13,10 +13,13 @@ test('reception paused: the running permanence takes no new écoute; another per
     assert.equal(computePermanenceStatus([evening], at(21), null).open, true);
 });
 
-function build(perms: string[], running: typeof evening | null = evening, manager = false) {
+type Closed = {id: string; title: string; end: Date; plannedEnd: Date};
+
+function build(perms: string[], running: typeof evening | null = evening, manager = false, closedEarly: Closed | null = null) {
     let paused: string | null = null;
     const notified: unknown[] = [];
     const closed: string[] = [];
+    const reopened: string[] = [];
     const deps: ReceptionDeps = {
         authenticate: async () => 'u1',
         getPermissions: async () => perms,
@@ -26,11 +29,13 @@ function build(perms: string[], running: typeof evening | null = evening, manage
         setPaused: async (id) => void (paused = id),
         isActiveManager: async () => manager,
         closeEarly: async (id) => void closed.push(id),
+        closedEarly: async () => closedEarly,
+        reopen: async (id) => void reopened.push(id),
         notify: async (event, d) => void notified.push({event, ...(d as object)}),
     };
     const app = Fastify();
     registerReceptionRoutes(app, deps);
-    return {app, notified, closed, paused: () => paused};
+    return {app, notified, closed, reopened, paused: () => paused};
 }
 
 test('pausing needs permanence.close, resuming permanence.open', async () => {
@@ -44,7 +49,7 @@ test('pausing needs permanence.close, resuming permanence.open', async () => {
     const nobody = build([]);
     assert.equal((await nobody.app.inject({method: 'POST', url: '/v1/permanence/reception', payload: {paused: true}})).statusCode, 403);
     const state = (await nobody.app.inject('/v1/permanence/reception')).json();
-    assert.deepEqual(state, {permanence: {id: 'ev1', title: 'Soir', end: evening.end.toISOString()}, paused: false, cutoffAt: null, cutOff: false, canPause: false, canResume: false, canClose: false});
+    assert.deepEqual(state, {permanence: {id: 'ev1', title: 'Soir', end: evening.end.toISOString()}, paused: false, cutoffAt: null, cutOff: false, canPause: false, canResume: false, canClose: false, closed: null, canReopen: false});
 });
 
 test('no permanence running: nothing to pause', async () => {
@@ -157,3 +162,34 @@ function buildWithCutoff(minutes: number, running: typeof evening) {
     });
     return app;
 }
+
+test('reopening a permanence closed early: permanence.open or the active manager, until its planned end', async () => {
+    const early: Closed = {id: 'ev1', title: 'Soir', end: at(21), plannedEnd: at(23)};
+    const reopen = (b: ReturnType<typeof build>, payload: object = {eventId: 'ev1'}) =>
+        b.app.inject({method: 'POST', url: '/v1/permanence/reopen', payload});
+
+    const state = (await build(['permanence.open'], null, false, early).app.inject('/v1/permanence/reception')).json();
+    assert.deepEqual(state.closed, {id: 'ev1', title: 'Soir', closedAt: at(21).toISOString(), plannedEnd: at(23).toISOString()});
+    assert.equal(state.canReopen, true);
+
+    const closer = build(['permanence.close'], null, false, early);
+    assert.equal((await reopen(closer)).statusCode, 403);
+    assert.deepEqual(closer.reopened, []);
+
+    const opener = build(['permanence.open'], null, false, early);
+    assert.equal((await reopen(opener, {})).statusCode, 400);
+    assert.equal((await reopen(opener, {eventId: 'ev0'})).statusCode, 409);
+    assert.equal((await reopen(opener)).statusCode, 200);
+    assert.deepEqual(opener.reopened, ['ev1']);
+    assert.deepEqual(opener.notified.map(n => (n as {event: string}).event), ['receptionUpdate', 'presenceUpdate']);
+
+    const manager = build([], null, true, early);
+    assert.equal((await reopen(manager)).statusCode, 200);
+
+    // Nothing closed early (or its planned end has come): nothing to reopen
+    assert.equal((await reopen(build(['permanence.open'], null))).statusCode, 409);
+    // Another permanence running: the one closed early stays so
+    const other = build(['permanence.open'], evening, false, {...early, id: 'ev0'});
+    assert.equal((await other.app.inject('/v1/permanence/reception')).json().closed, null);
+    assert.equal((await reopen(other, {eventId: 'ev0'})).statusCode, 409);
+});

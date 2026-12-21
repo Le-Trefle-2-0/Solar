@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {STATUS_PAGE_URL} from "@/lib/status-page";
 import Image from "next/image";
 import {Input} from "@/components/ui/input";
 import {Button} from "@/components/ui/button";
@@ -94,6 +95,9 @@ export function PublicFooter() {
                                 <ManageCookiesButton className="cursor-pointer text-left hover:underline"/>
                             )}
                             <Link href="/legal" className="hover:underline">Mentions Légales</Link>
+                            {STATUS_PAGE_URL && (
+                                <a href={STATUS_PAGE_URL} target="_blank" rel="noopener noreferrer" className="hover:underline">État des services</a>
+                            )}
                             <Link href="/don" className="text-primary font-semibold hover:underline">Faire un don</Link>
                         </nav>
                     </div>

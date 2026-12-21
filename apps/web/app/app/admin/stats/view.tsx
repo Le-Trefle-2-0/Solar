@@ -13,12 +13,14 @@ import {Calendar} from "@/components/ui/calendar";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
 import {cn} from "@/lib/utils";
 import {DateRange} from "react-day-picker";
-import {Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, XAxis, YAxis} from "recharts";
-import {ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent,} from "@/components/ui/chart";
+import {Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, Pie, PieChart, XAxis, YAxis} from "recharts";
+import {ChartConfig, ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent,} from "@/components/ui/chart";
 import {EngagementSection} from "./engagement";
 
 interface StatsData {
     volume: number;
+    /** Écoutes never taken in charge (NPEC) */
+    unattended?: number;
     totalDuration: number;
     totalVolunteerSeconds: number;
     categoryCounts: Record<string, number>;
@@ -36,12 +38,23 @@ interface StatsData {
         volume: number;
         duration: number;
         volunteer: number;
+        unattended?: number;
+        /** Distinct volunteers who joined a permanence */
+        volunteers?: number;
+        /** Écoutes opened in the first or second half of their permanence */
+        firstHalf?: number;
+        secondHalf?: number;
     }[];
     startDate: string;
     endDate: string;
 }
 
 const chartConfig: ChartConfig = {
+    attended: {label: "Écoutes prises en charge", theme: {light: "#4b8a47", dark: "#8cc088"}},
+    unattended: {label: "Non prises en charge (NPEC)", theme: {light: "#d97706", dark: "#fbbf24"}},
+    volunteers: {label: "Bénévoles disponibles", theme: {light: "#2563eb", dark: "#60a5fa"}},
+    firstHalf: {label: "1re partie de permanence", theme: {light: "#8cc088", dark: "#8cc088"}},
+    secondHalf: {label: "2de partie de permanence", theme: {light: "#3f7a3b", dark: "#4f9a4a"}},
     volume: {
         label: "Volume d'écoutes",
         theme: {
@@ -157,7 +170,8 @@ export function StatsView() {
     const shortcuts = [
         {label: "7j", days: 7, name: "7 derniers jours"},
         {label: "30j", days: 30, name: "30 derniers jours"},
-        {label: "90j", days: 90, name: "90 derniers jours"},
+        // 13 weeks, shown week by week (#14)
+        {label: "13 sem.", days: 91, name: "13 dernières semaines"},
         {label: "6 mois", days: 182, name: "6 derniers mois"},
         {label: "1 an", days: 365, name: "Dernière année"},
         {label: "2 ans", days: 730, name: "Deux dernières années"},
@@ -197,6 +211,7 @@ export function StatsView() {
 
         return {
             ...day,
+            attended: day.volume - (day.unattended ?? 0),
             formattedDate,
             durationMin: Math.round(day.duration / 60),
             volunteerHours: Math.round((day.volunteer / 3600) * 10) / 10
@@ -410,7 +425,9 @@ export function StatsView() {
                     </CardHeader>
                     <CardContent>
                         <div className="text-2xl font-bold">{data?.volume || 0}</div>
-                        <p className="text-xs text-muted-foreground">Écoutes terminées</p>
+                        <p className="text-xs text-muted-foreground">
+                            Écoutes terminées{data?.unattended ? `, dont ${data.unattended} non prise${data.unattended > 1 ? "s" : ""} en charge` : ""}
+                        </p>
                     </CardContent>
                 </Card>
                 <Card>
@@ -452,32 +469,24 @@ export function StatsView() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
                     <CardHeader>
-                        <CardTitle>Evolution du volume</CardTitle>
+                        <CardTitle>Écoutes et bénévoles</CardTitle>
                         <CardDescription>
-                            Nombre d'écoutes par {interval === "month" ? "mois" : interval === "week" ? "semaine" : "jour"}
+                            Par {interval === "month" ? "mois" : interval === "week" ? "semaine" : "jour"} : écoutes prises en charge, non prises en charge (la personne est partie avant qu&apos;un bénévole réponde), et bénévoles ayant rejoint une permanence
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
                         <ChartContainer config={chartConfig} className="h-[300px] w-full">
-                            <AreaChart data={chartData} margin={{left: 12, right: 12}}>
+                            <LineChart data={chartData} margin={{left: 12, right: 12}} accessibilityLayer>
                                 <CartesianGrid vertical={false} strokeDasharray="3 3"/>
-                                <XAxis
-                                    dataKey="formattedDate"
-                                    tickLine={false}
-                                    axisLine={false}
-                                    tickMargin={8}
-                                />
-                                <YAxis tickLine={false} axisLine={false} tickMargin={8}/>
+                                <XAxis dataKey="formattedDate" tickLine={false} axisLine={false} tickMargin={8}/>
+                                <YAxis tickLine={false} axisLine={false} tickMargin={8} allowDecimals={false}/>
                                 <ChartTooltip content={<ChartTooltipContent/>}/>
-                                <Area
-                                    type="monotone"
-                                    dataKey="volume"
-                                    stroke={chartConfig.volume.theme?.light as string}
-                                    fill={chartConfig.volume.theme?.light as string}
-                                    fillOpacity={0.1}
-                                    strokeWidth={2}
-                                />
-                            </AreaChart>
+                                <ChartLegend content={<ChartLegendContent/>}/>
+                                {(["attended", "unattended", "volunteers"] as const).map(key => (
+                                    <Line key={key} type="monotone" dataKey={key} stroke={chartConfig[key].theme?.light as string} strokeWidth={2}
+                                          strokeDasharray={key === "volunteers" ? "5 4" : undefined} dot={false}/>
+                                ))}
+                            </LineChart>
                         </ChartContainer>
                     </CardContent>
                 </Card>
@@ -516,6 +525,28 @@ export function StatsView() {
                                     strokeWidth={2}
                                 />
                             </AreaChart>
+                        </ChartContainer>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Écoutes par partie de permanence</CardTitle>
+                        <CardDescription>
+                            Ouvertes dans la première ou la seconde moitié de leur permanence, par {interval === "month" ? "mois" : interval === "week" ? "semaine" : "jour"}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <ChartContainer config={chartConfig} className="h-[300px] w-full">
+                            <BarChart data={chartData} margin={{left: 12, right: 12}} accessibilityLayer>
+                                <CartesianGrid vertical={false} strokeDasharray="3 3"/>
+                                <XAxis dataKey="formattedDate" tickLine={false} axisLine={false} tickMargin={8}/>
+                                <YAxis tickLine={false} axisLine={false} tickMargin={8} allowDecimals={false}/>
+                                <ChartTooltip content={<ChartTooltipContent/>}/>
+                                <ChartLegend content={<ChartLegendContent/>}/>
+                                <Bar dataKey="firstHalf" fill={chartConfig.firstHalf.theme?.light as string} radius={[3, 3, 0, 0]}/>
+                                <Bar dataKey="secondHalf" fill={chartConfig.secondHalf.theme?.light as string} radius={[3, 3, 0, 0]}/>
+                            </BarChart>
                         </ChartContainer>
                     </CardContent>
                 </Card>

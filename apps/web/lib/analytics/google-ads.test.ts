@@ -2,14 +2,16 @@ import {afterEach, beforeEach, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {CONSENT_KEY, CONSENT_MAX_AGE_MS, readConsent, saveConsent} from './consent';
 import {
+    applyGoogleAdsConsent,
+    bootGoogleAds,
     conversionPayload,
     conversionTarget,
+    googleAdsBootScript,
     holdGoogleAdsForChat,
-    initGoogleAds,
     isDiscordInvite,
     markGoogleAdsLoaded,
     onGoogleAdsReady,
-    revokeGoogleAds,
+    pageLocation,
     trackConversion,
     trackPageView,
 } from './google-ads';
@@ -40,7 +42,7 @@ beforeEach(() => {
     cookies = [];
     fakeWindow = new EventTarget() as any;
     fakeWindow.localStorage = memoryStorage();
-    fakeWindow.location = {pathname: '/benevoles', hostname: 'letrefle.org', origin: 'https://letrefle.org'};
+    fakeWindow.location = {pathname: '/benevoles', search: '', hostname: 'letrefle.org', origin: 'https://letrefle.org'};
     fakeWindow.document = {
         get cookie() {
             return '_gcl_au=1.1.2; other=1';
@@ -100,75 +102,138 @@ test('consent is kept 6 months at most', () => {
     assert.equal(readConsent(store, now), null);
 });
 
-test('nothing is sent without consent, nor before the tag loads, nor outside public pages', () => {
+/** Runs the layout's boot script in the fake window; returns the script elements it added. */
+function runBootScript(script = googleAdsBootScript()) {
+    const added: any[] = [];
+    fakeWindow.document.createElement = () => ({});
+    fakeWindow.document.head = {appendChild: (el: any) => added.push(el)};
+    new Function('window', 'document', 'location', 'localStorage', script)(fakeWindow, fakeWindow.document, fakeWindow.location, fakeWindow.localStorage);
+    return added;
+}
+
+const layer = () => (fakeWindow.dataLayer ?? []).map((args: IArguments) => [...args]);
+
+test('boot script: consent denied by default, redaction, url passthrough, then gtag.js in the head', () => {
+    fakeWindow.location.search = '?email=a@b.fr&gclid=Cj0_x-1';
+    const added = runBootScript();
+    assert.equal(added.length, 1);
+    assert.equal(added[0].src, 'https://www.googletagmanager.com/gtag/js?id=AW-17667230207');
+    assert.equal(added[0].async, true);
+    const calls = layer();
+    assert.deepEqual(calls[0], ['consent', 'default', {ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied', wait_for_update: 500}]);
+    assert.deepEqual(calls[1], ['set', 'ads_data_redaction', true]);
+    assert.deepEqual(calls[2], ['set', 'url_passthrough', true]);
+    assert.deepEqual(calls[3], ['set', 'page_location', 'https://letrefle.org/benevoles?gclid=Cj0_x-1']);
+    // No choice yet: no update
+    assert.ok(!calls.some((args: unknown[]) => args[1] === 'update'));
+    const config = calls.find((args: unknown[]) => args[0] === 'config');
+    assert.deepEqual(config, ['config', 'AW-17667230207', {
+        send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
+        allow_enhanced_conversions: false, url_passthrough: true,
+    }]);
+    // Once only
+    assert.equal(fakeWindow.__trefleGadsBoot(), true);
+    assert.equal(added.length, 1);
+    // gtag.js loaded: the event the component listens to
+    let loaded = false;
+    fakeWindow.addEventListener('trefle:google-ads-loaded', () => loaded = true);
+    added[0].onload();
+    assert.ok(loaded && fakeWindow.__trefleGadsLoaded);
+});
+
+test('boot script: the stored choice is replayed before the config and the first page view', () => {
+    saveConsent('granted', fakeWindow.localStorage);
+    runBootScript();
+    let calls = layer();
+    const update = calls.findIndex((args: unknown[]) => args[1] === 'update');
+    assert.deepEqual(calls[update], ['consent', 'update', {ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'denied', analytics_storage: 'granted'}]);
+    assert.ok(update < calls.findIndex((args: unknown[]) => args[0] === 'config'));
+    assert.equal(bootGoogleAds(), true);
+    assert.equal(trackPageView('/benevoles'), true);
+    calls = layer();
+    assert.ok(update < calls.findIndex((args: unknown[]) => args[1] === 'page_view'));
+    // The same choice is not sent again
+    applyGoogleAdsConsent('granted');
+    assert.equal(layer().filter((args: unknown[]) => args[1] === 'update').length, 1);
+});
+
+test('boot script: nothing on /auth, /app, in the écoute inside Discord or during a conversation', () => {
+    for (const pathname of ['/auth/sign-in', '/app/home', '/settings', '/vocal/1']) {
+        fakeWindow.location.pathname = pathname;
+        delete fakeWindow.dataLayer;
+        delete fakeWindow.__trefleGadsBooted;
+        assert.equal(runBootScript().length, 0, pathname);
+        assert.equal(fakeWindow.dataLayer, undefined, pathname);
+    }
+    // A client-side navigation to a public page starts it then
+    fakeWindow.location.pathname = '/don';
+    assert.equal(fakeWindow.__trefleGadsBoot(), true);
+
+    delete fakeWindow.__trefleGadsBooted;
+    delete fakeWindow.dataLayer;
+    fakeWindow.location.pathname = '/';
+    fakeWindow.location.search = '?frame_id=1';
+    assert.equal(runBootScript().length, 0);
+    fakeWindow.location.search = '';
+    fakeWindow.localStorage.setItem('widget_channel_id', '42');
+    assert.equal(runBootScript().length, 0);
+    assert.equal(googleAdsBootScript('not-an-id'), '');
+});
+
+test('page location: origin and path, and only the ad click ids of the query', () => {
+    assert.equal(pageLocation('https://letrefle.org', '/don', '?email=a@b.fr&gclid=Cj0KCQ_x-1&utm_source=x&wbraid=abc'),
+        'https://letrefle.org/don?gclid=Cj0KCQ_x-1&wbraid=abc');
+    assert.equal(pageLocation('https://letrefle.org', '/', '?gbraid=a%40b'), 'https://letrefle.org/');
+    assert.equal(pageLocation('https://letrefle.org', '/faq', ''), 'https://letrefle.org/faq');
+});
+
+test('conversions and page views leave without consent (gtag makes them cookieless), never outside public pages', () => {
     const calls: unknown[][] = [];
     fakeWindow.gtag = (...args: unknown[]) => calls.push(args);
-    assert.equal(initGoogleAds(), false);
-    assert.equal(trackConversion('application'), false);
+    assert.equal(trackConversion('application'), false, 'not before gtag.js has loaded');
 
-    saveConsent('granted');
-    fakeWindow.location.pathname = '/app/home';
     markGoogleAdsLoaded();
+    assert.equal(trackConversion('discord'), true);
+    assert.deepEqual(calls.at(-1), ['event', 'conversion', {send_to: 'AW-17667230207/4mrCCOKCl8UdEP-TsuhB', transport_type: 'beacon'}]);
+    fakeWindow.location.pathname = '/app/home';
     assert.equal(trackConversion('application'), false);
     fakeWindow.location.pathname = '/benevoles';
-    assert.equal(trackConversion('application'), true);
-    assert.deepEqual(calls.at(-1), ['event', 'conversion', {send_to: 'AW-17667230207/5GReCMH-kMUdEP-TsuhB'}]);
 
     saveConsent('denied');
-    revokeGoogleAds();
-    assert.equal(trackConversion('waitlist'), false);
-    assert.ok(cookies.some(c => c.startsWith('_gcl_au=; Max-Age=0')));
-    assert.ok(!cookies.some(c => c.startsWith('other=')));
+    assert.equal(trackConversion('waitlist'), true);
+    assert.deepEqual(calls.at(-1), ['event', 'conversion', {send_to: 'AW-17667230207/TezNCP7DlcUdEP-TsuhB'}]);
+    assert.equal(trackPageView('/faq'), true);
 });
 
-test('after consent: default denied, then granted without ad personalisation, no automatic page view', () => {
-    delete fakeWindow.gtag;
-    saveConsent('granted');
-    assert.equal(initGoogleAds(), true);
-    const layer = fakeWindow.dataLayer.map((args: IArguments) => [...args]);
-    assert.deepEqual(layer[0], ['consent', 'default', {ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied'}]);
-    const config = layer.find((args: unknown[]) => args[0] === 'config');
-    assert.equal(config[1], 'AW-17667230207');
-    assert.equal(config[2].send_page_view, false);
-    assert.deepEqual(layer.at(-2), ['consent', 'update', {ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'denied', analytics_storage: 'granted'}]);
-});
-
-test('the page view of the page where the visitor accepts, right after the consent update', () => {
-    delete fakeWindow.gtag;
-    fakeWindow.location.pathname = '/don';
-    saveConsent('granted');
-    assert.equal(initGoogleAds(), true);
-    const layer = fakeWindow.dataLayer.map((args: IArguments) => [...args]);
-    const update = layer.findIndex((args: unknown[]) => args[0] === 'consent' && args[1] === 'update');
-    assert.deepEqual(layer[update + 1], ['event', 'page_view', {send_to: 'AW-17667230207', page_location: 'https://letrefle.org/don', page_path: '/don'}]);
-    assert.equal(layer.filter((args: unknown[]) => args[1] === 'page_view').length, 1);
-    // The same page once gtag.js has loaded: not twice
-    markGoogleAdsLoaded();
-    assert.equal(trackPageView('/don'), false);
-});
-
-test('no page view without consent, and none at all on /auth or /app', () => {
+test('accept, then refuse: consent updated, Google cookies removed, the tag keeps going', () => {
     const calls: unknown[][] = [];
     fakeWindow.gtag = (...args: unknown[]) => calls.push(args);
-    markGoogleAdsLoaded();
-    fakeWindow.location.pathname = '/confidentialite';
-    assert.equal(initGoogleAds(), false);
-    assert.equal(trackPageView('/confidentialite'), false);
-    saveConsent('denied');
-    assert.equal(trackPageView('/confidentialite'), false);
+    applyGoogleAdsConsent('denied');
+    applyGoogleAdsConsent('granted');
+    assert.deepEqual(calls.at(-1), ['consent', 'update', {ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'denied', analytics_storage: 'granted'}]);
+    applyGoogleAdsConsent('denied');
+    assert.deepEqual(calls.at(-1), ['consent', 'update', {ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied'}]);
+    assert.ok(cookies.some(c => c.startsWith('_gcl_au=; Max-Age=0')));
+    assert.ok(!cookies.some(c => c.startsWith('other=')));
+    assert.notEqual(fakeWindow['ga-disable-AW-17667230207'], true);
+});
 
-    saveConsent('granted');
-    fakeWindow.location.pathname = '/app/home';
-    assert.equal(initGoogleAds(), true);
+test('page view: none on /auth or /app, the ad click ids kept', () => {
+    const calls: unknown[][] = [];
+    fakeWindow.gtag = (...args: unknown[]) => calls.push(args);
     for (const path of ['/app', '/app/home', '/auth/sign-in', '/auth/sign-up']) assert.equal(trackPageView(path), false, path);
     assert.equal(calls.some(args => args[1] === 'page_view'), false);
+    fakeWindow.location.pathname = '/don';
+    fakeWindow.location.search = '?gclid=abc123&email=a@b.fr';
+    assert.equal(trackPageView('/don'), true);
+    assert.deepEqual(calls.at(-2), ['set', 'page_location', 'https://letrefle.org/don?gclid=abc123']);
+    assert.deepEqual(calls.at(-1), ['event', 'page_view', {send_to: 'AW-17667230207', page_location: 'https://letrefle.org/don?gclid=abc123', page_path: '/don'}]);
 });
 
 test('one page view per client-side navigation, without the query', () => {
     const calls: unknown[][] = [];
     fakeWindow.gtag = (...args: unknown[]) => calls.push(args);
-    saveConsent('granted');
-    markGoogleAdsLoaded();
+    trackPageView('/app');
     const views = () => calls.filter(args => args[1] === 'page_view').map(args => args[2] as {page_path: string});
 
     assert.equal(trackPageView('/benevoles/abc?email=a@b.fr#form'), true);
@@ -186,7 +251,6 @@ test('one page view per client-side navigation, without the query', () => {
 });
 
 test('a ready callback runs once the tag can send, and a throwing gtag breaks nothing', () => {
-    saveConsent('granted');
     markGoogleAdsLoaded();
     let runs = 0;
     const stop = onGoogleAdsReady(() => runs++);
@@ -200,16 +264,16 @@ test('a ready callback runs once the tag can send, and a throwing gtag breaks no
     assert.equal(trackConversion('donation', {value: 10, transactionId: '1'}), false);
 });
 
-test('once the chat window opens: consent denied, nothing sent, no new setup', () => {
+test('once the chat window opens: tag switched off, consent denied, nothing sent, no new setup', () => {
     const calls: unknown[][] = [];
     fakeWindow.gtag = (...args: unknown[]) => calls.push(args);
-    saveConsent('granted');
     markGoogleAdsLoaded();
     assert.equal(trackConversion('application'), true);
     holdGoogleAdsForChat();
+    assert.equal(fakeWindow['ga-disable-AW-17667230207'], true);
     assert.deepEqual(calls.at(-1), ['consent', 'update', {ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied'}]);
     assert.equal(trackConversion('application'), false);
-    assert.equal(initGoogleAds(), false);
+    assert.equal(bootGoogleAds(), false);
     assert.equal(trackPageView('/don/success'), false);
     assert.equal(calls.some(args => args[1] === 'page_view'), false);
 });

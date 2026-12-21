@@ -348,4 +348,44 @@ ssh_build "$commit_six" > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy-buil
 [ "$(commit_of)" = "$commit_six" ] || ko "six not in service"
 ok "deploy-build: only a full commit and a run number"
 
+# 12. The status page (#346): a maintenance announced before the services stop, ended after; a
+# Statuspage that does not answer never stops a deployment; the key never in the output
+cat >> "$SOLAR_HOME/deploy.conf" <<EOF
+STATUSPAGE_API_KEY="sp-secret-key"
+STATUSPAGE_PAGE_ID="page1"
+STATUSPAGE_MAINTENANCE_COMPONENTS="c-site c-api"
+STATUSPAGE_API="https://statuspage.test/v1"
+EOF
+cat > "$BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *statuspage.test*)
+    method=""; data=""; url=""
+    while [ $# -gt 0 ]; do
+      case "$1" in -X) method="$2"; shift 2 ;; --data) data="$2"; shift 2 ;; -H) shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac
+    done
+    echo "statuspage $method ${url#https://statuspage.test/v1/} $data" >> "$STUB_LOG"
+    [ -f "$STUB_DIR/statuspage-down" ] && exit 22
+    [ "$method" = POST ] && echo '{"id": "inc1"}'
+    exit 0 ;;
+esac
+[[ "$*" == *"%{http_code}"* ]] && echo 200
+exit 0
+EOF
+chmod +x "$BIN/curl"
+new_commit seven > /dev/null
+: > "$STUB_LOG"
+deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy with the status page"; }
+grep -q '^statuspage POST pages/page1/incidents .*"status": "in_progress".*"c-site": "under_maintenance"' "$STUB_LOG" || ko "maintenance not announced"
+grep -q '^statuspage PATCH pages/page1/incidents/inc1 .*"status": "completed".*"c-api": "operational"' "$STUB_LOG" || ko "maintenance not ended"
+[ "$(line 'statuspage POST')" -lt "$(line 'pm2 stop /^solar-/')" ] || ko "announced after the services stopped"
+[ "$(line 'pm2 startOrReload')" -lt "$(line 'statuspage PATCH')" ] || ko "ended before the services started"
+if grep -q "sp-secret-key" "$WORK/out"; then ko "Statuspage key in the output"; fi
+new_commit eight > /dev/null
+touch "$STUB_DIR/statuspage-down"
+deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy with Statuspage down"; }
+grep -q "maintenance non annoncée" "$WORK/out" || ko "Statuspage down not reported"
+rm -f "$STUB_DIR/statuspage-down"
+ok "status page: maintenance announced and ended, never in the way of a deployment"
+
 echo "$PASS tests passed"

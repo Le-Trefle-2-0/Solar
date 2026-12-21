@@ -76,6 +76,44 @@ export function toDiscordText(content: string, discordIdOf: Map<string, string>,
         .replace(/<#([A-Za-z0-9_-]{1,128})>/g, (_, id: string) => `#${SHARED_CHANNELS[id] ?? 'salon Solar'}`);
 }
 
+/** A Solar message as Discord text: members mentioned by their Discord mention when linked, by their pseudo otherwise. */
+async function discordText(content: string): Promise<{text: string; users: string[]}> {
+    const ids = [...new Set([...content.matchAll(/<@([A-Za-z0-9_-]{1,128})>/g)].map(m => m[1]))];
+    const mentioned = ids.length ? await prisma.user.findMany({
+        where: {id: {in: ids}},
+        select: {id: true, name: true, displayUsername: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
+    }) : [];
+    const discordIdOf = new Map(mentioned.flatMap(u => (u.accounts[0] ? [[u.id, u.accounts[0].accountId] as [string, string]] : [])));
+    // The pseudo only: the full name stays inside Solar, never on the bridged Discord channel
+    const nameOf = new Map(mentioned.map(u => [u.id, u.displayUsername || 'membre']));
+    return {text: toDiscordText(content, discordIdOf, nameOf).slice(0, 2000), users: [...discordIdOf.values()]};
+}
+
+/**
+ * A message of the volunteers' chat edited or deleted in Solar (#76): its copy on Discord follows,
+ * through the webhook that posted it. A message that came from Discord is not the webhook's:
+ * Discord refuses, and it stays as its author wrote it there.
+ */
+export async function relayChangeToDiscord(
+    message: {channelId: string; discordID: string | null},
+    change: {content: string} | 'deleted',
+    fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+    if (message.channelId !== VOLUNTEERS_CHANNEL_ID || !message.discordID) return false;
+    const bridge = await readBridge();
+    if (!bridgeActive(bridge)) return false;
+    const url = `${bridge.webhookUrl}/messages/${message.discordID}`;
+    const body = change === 'deleted' ? null : await discordText(change.content);
+    const res = await fetchImpl(url, {
+        method: change === 'deleted' ? 'DELETE' : 'PATCH',
+        ...(body ? {headers: {'content-type': 'application/json'}, body: JSON.stringify({content: body.text, allowed_mentions: {parse: [], users: body.users}})} : {}),
+        signal: AbortSignal.timeout(10_000),
+    });
+    // 403/404: not the webhook's message (written on Discord), or already deleted there
+    if (!res.ok && ![403, 404].includes(res.status)) console.warn(`[bridge] Discord webhook answered ${res.status}`);
+    return res.ok;
+}
+
 /** Sends a Solar message to the Discord channel; returns the Discord message's id. */
 export async function relayToDiscord(
     message: {id: number; channelId: string; userId: string; content: string; attachments?: {id: string}[]},
@@ -93,15 +131,7 @@ export async function relayToDiscord(
     if (!author) return null;
     const authorDiscordId = author.accounts[0]?.accountId;
 
-    // Mentions of members: their Discord mention if linked
-    const ids = [...new Set([...message.content.matchAll(/<@([A-Za-z0-9_-]{1,128})>/g)].map(m => m[1]))];
-    const mentioned = ids.length ? await prisma.user.findMany({
-        where: {id: {in: ids}},
-        select: {id: true, name: true, displayUsername: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
-    }) : [];
-    const discordIdOf = new Map(mentioned.flatMap(u => (u.accounts[0] ? [[u.id, u.accounts[0].accountId] as [string, string]] : [])));
-    // The pseudo only: the full name stays inside Solar, never on the bridged Discord channel
-    const nameOf = new Map(mentioned.map(u => [u.id, u.displayUsername || 'membre']));
+    const {text, users} = await discordText(message.content);
 
     // The Discord avatar, when the photo follows Discord (Solar's photos are not public URLs): the
     // server's one when it came from the association's server
@@ -113,11 +143,11 @@ export async function relayToDiscord(
             : undefined;
 
     const payload = {
-        content: toDiscordText(message.content, discordIdOf, nameOf).slice(0, 2000),
+        content: text,
         username: (author.displayUsername || 'Membre de Solar').slice(0, 80),
         ...(avatarUrl ? {avatar_url: avatarUrl} : {}),
         // Pings only the members mentioned, never @everyone or roles
-        allowed_mentions: {parse: [], users: [...discordIdOf.values()]},
+        allowed_mentions: {parse: [], users},
     };
     // Its images go as files: Solar's addresses are signed and expire, Discord keeps its own copy
     const files = (await Promise.all((message.attachments ?? []).map(a => readAttachment(a.id)))).filter(f => !!f);

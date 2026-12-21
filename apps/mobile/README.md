@@ -177,11 +177,18 @@ npx eas-cli@latest metadata:push
 - **Captures d'écran** : iPhone 6,9 pouces et iPad 13 pouces (l'app tourne sur iPad), prises avec le
   compte de test, sans données réelles d'écoute.
 - **Confidentialité de l'app** (questionnaire) : données liées à l'utilisateur, pour le fonctionnement de
-  l'app, sans suivi publicitaire :
-  - Coordonnées : nom, adresse e-mail ;
-  - Contenu utilisateur : messages (écoutes, discussions), photo de profil ;
-  - Identifiants : identifiant utilisateur.
-  Ni publicité, ni outil d'analyse ou de rapports de plantage. Les appels vocaux ne sont pas enregistrés.
+  l'app (*App Functionality*), sans suivi publicitaire (*not used to track*) :
+  - Coordonnées : nom, adresse e-mail, numéro de téléphone, adresse postale (dossier administratif) ;
+  - Informations sensibles : extrait de casier judiciaire (dossier administratif) ;
+  - Contenu utilisateur : messages (écoutes, discussions), photos ou vidéos (pièce d'identité scannée, images
+    des discussions), autre contenu (transmissions) ;
+  - Identifiants : identifiant utilisateur ;
+  - Autres données : date de naissance (dossier administratif).
+  Ni publicité, ni outil d'analyse ou de rapports de plantage. Les appels vocaux passent en direct sans être
+  enregistrés : pour Apple, ce n'est pas une donnée « collectée » (rien n'est gardé après l'appel).
+- **Suppression du compte** (règle 5.1.1(v)) : dans l'app, Paramètres › Supprimer mon compte ; c'est dit
+  dans les notes pour les validateurs.
+- **Disponibilité** : pas la Chine continentale (CallKit y est interdit par Apple).
 - **Classification par âge** : envoyée par `metadata:push` ; vérifier les réponses (thèmes sensibles
   occasionnels, messagerie, contenus des utilisateurs, sujets de santé et de bien-être).
 - **Distribution** : prix gratuit ; dans *Disponibilité*, les pays (au moins la France).

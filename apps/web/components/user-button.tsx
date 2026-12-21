@@ -2,7 +2,8 @@
 
 import {useState} from "react";
 import Link from "next/link";
-import {Check, Settings} from "lucide-react";
+import {Activity, Check, Map as MapIcon, Settings, Sparkles} from "lucide-react";
+import {STATUS_PAGE_URL} from "@/lib/status-page";
 import {toast} from "sonner";
 import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
@@ -165,6 +166,22 @@ export function UserButton({className}: { className?: string }) {
                                       className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                                     <Settings className="h-4 w-4 text-muted-foreground" aria-hidden/> Paramètres
                                 </Link>
+                            )}
+                            {/* What changed, and what is coming (changelog/, GitHub's milestones) */}
+                            <Link href="/app/nouveautes" onClick={() => setOpen(false)}
+                                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                <Sparkles className="h-4 w-4 text-muted-foreground" aria-hidden/> Nouveautés
+                            </Link>
+                            <Link href="/app/feuille-de-route" onClick={() => setOpen(false)}
+                                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                <MapIcon className="h-4 w-4 text-muted-foreground" aria-hidden/> Feuille de route
+                            </Link>
+                            {/* « Est-ce que c'est moi ou c'est Solar ? » */}
+                            {STATUS_PAGE_URL && (
+                                <a href={STATUS_PAGE_URL} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}
+                                   className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                    <Activity className="h-4 w-4 text-muted-foreground" aria-hidden/> État de Solar
+                                </a>
                             )}
                         </ProfileCardView>
                     </PopoverContent>

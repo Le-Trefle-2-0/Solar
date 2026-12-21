@@ -78,6 +78,7 @@ function RootStack() {
           signed out */}
       <Stack.Protected guard={status === 'signedIn' || !!accessError}>
         <Stack.Screen name="dossier" options={{ headerShown: true, presentation: 'modal', title: 'Dossier administratif' }} />
+        <Stack.Screen name="supprimer-compte" options={{ headerShown: true, presentation: 'modal', title: 'Supprimer mon compte' }} />
         <Stack.Screen name="document" options={{ headerShown: true, presentation: 'modal', title: 'Document' }} />
       </Stack.Protected>
     </Stack>

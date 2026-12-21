@@ -69,6 +69,7 @@ Les routes sont décrites dans `apps/api/src/routes/v1/botBridge.ts` et `volunte
 | `GET /v1/bot/tickets/active` | Écoutes Discord en cours (au démarrage et à la reconnexion) |
 | `POST /v1/bot/tickets` | Ouvrir une écoute pour un compte Discord |
 | `POST /v1/bot/tickets/:channelId/messages` | Message de la personne, avec ses images |
+| `POST /v1/bot/tickets/:channelId/messages/:discordMessageId/edit` et `/delete` | La personne a modifié ou supprimé un de ses messages : Solar suit (jamais le message d'un bénévole) |
 | `GET /v1/bot/tickets/:channelId/pending` | Messages des bénévoles à remettre |
 | `POST /v1/bot/messages/:id/relayed` et `/undelivered` | Remis (avec l'id du message Discord) ou impossible à remettre |
 | `POST /v1/bot/tickets/:channelId/reactions` | Réaction de la personne |
@@ -76,6 +77,7 @@ Les routes sont décrites dans `apps/api/src/routes/v1/botBridge.ts` et `volunte
 | `POST /v1/bot/tickets/:channelId/close` | Fermeture demandée par la personne, ou retrait d'une écoute vide |
 | `GET /v1/bot/volunteers-bridge` | Salon Discord relié au salon des bénévoles |
 | `POST /v1/bot/volunteers/messages` | Message écrit dans ce salon Discord, avec ses images |
+| `POST /v1/bot/volunteers/messages/:discordMessageId/edit` et `/delete` | Message de ce salon modifié ou supprimé sur Discord |
 | `POST /v1/bot/health` | État de la connexion à Discord |
 
 ### Événements temps réel
@@ -93,6 +95,7 @@ Le bot se connecte à `apps/ws` avec son JWT, puis :
 | `message` | Remet les messages des bénévoles (il relit `pending` ; l'événement ne sert que de signal) |
 | `typingIndicator` | Affiche « … écrit » en messages privés, au plus toutes les 8 secondes |
 | `reactionAdd` / `reactionRemove` | Reproduit les réactions des bénévoles |
+| `messageEdit` / `messageDelete` | Un bénévole a modifié ou supprimé un message déjà remis : le message privé suit |
 | `ticketClosed` | Vide la conversation privée et prévient la personne |
 | `discordActivityMode`, `discordActivityOpened` | Suivi de l'écoute dans l'Activité ou en messages privés |
 | `voiceInvite` | Envoie le lien d'appel vocal |

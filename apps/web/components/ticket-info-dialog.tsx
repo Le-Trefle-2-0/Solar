@@ -36,6 +36,8 @@ export type TicketInfo = {
     reveal: { available: boolean; allowed: boolean };
     /** Who is reading: an active manager of the permanence, or the écoute's volunteer (#333) */
     viewer?: { manager: boolean };
+    /** For the active managers: the categories of a vigilance they may note (null: not allowed) */
+    vigilanceCategories?: string[] | null;
 };
 
 const day = (iso: string) => format(new Date(iso), "d MMMM yyyy", {locale: fr});
@@ -63,6 +65,72 @@ function Section({icon: Icon, title, children}: { icon: typeof Info; title: stri
             </h3>
             {children}
         </section>
+    );
+}
+
+/** An active manager notes a vigilance about the person: it follows them in their next écoutes. */
+function AddVigilance({channelId, categories, onAdded}: {
+    channelId: string;
+    categories: string[];
+    onAdded: (v: TicketInfo["vigilances"][number]) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const [category, setCategory] = useState<string | null>(null);
+    const [note, setNote] = useState("");
+    const [sending, setSending] = useState(false);
+    const noteRequired = category === "Autre";
+
+    const save = async () => {
+        if (!category) return;
+        setSending(true);
+        try {
+            const res = await apiFetch(`/v1/tickets/${channelId}/vigilances`, {
+                method: "POST",
+                body: JSON.stringify({category, note: note.trim() || undefined}),
+            });
+            onAdded(res.vigilance);
+            setOpen(false);
+            setCategory(null);
+            setNote("");
+            toast.success("Vigilance notée");
+        } catch {
+            toast.error("La vigilance n'a pas pu être notée");
+        } finally {
+            setSending(false);
+        }
+    };
+
+    if (!open) {
+        return <Button variant="outline" size="sm" onClick={() => setOpen(true)}><CircleAlert/> Noter une vigilance</Button>;
+    }
+    return (
+        <div className="space-y-3 rounded-md border p-3">
+            <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">Motif</legend>
+                <div className="flex flex-wrap gap-2">
+                    {categories.map(c => (
+                        <Button key={c} type="button" size="sm" variant={category === c ? "default" : "outline"}
+                                aria-pressed={category === c} onClick={() => setCategory(c)}>
+                            {c}
+                        </Button>
+                    ))}
+                </div>
+            </fieldset>
+            <div className="space-y-1.5">
+                <Label htmlFor="vigilance-note">Précisions{noteRequired ? "" : " (facultatif)"}</Label>
+                <Textarea id="vigilance-note" value={note} maxLength={500} rows={2} onChange={e => setNote(e.target.value)}
+                          placeholder="Ce qui s'est passé, pour les prochains bénévoles"/>
+                <p className="text-xs text-muted-foreground">
+                    Visible des bénévoles qui reçoivent cette personne dans ses prochaines écoutes, et noté dans le transcript.
+                </p>
+            </div>
+            <div className="flex justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={sending}>Annuler</Button>
+                <Button size="sm" onClick={save} disabled={!category || (noteRequired && !note.trim()) || sending}>
+                    {sending && <Loader2 className="animate-spin"/>} Noter
+                </Button>
+            </div>
+        </div>
     );
 }
 
@@ -94,6 +162,8 @@ function TicketInfoContent({channelId, info, failed}: { channelId: string; info:
     const [reason, setReason] = useState("");
     const [sending, setSending] = useState(false);
     const [discordId, setDiscordId] = useState<string | null>(null);
+    // Vigilances noted here, shown at once (the next load returns them too)
+    const [added, setAdded] = useState<TicketInfo["vigilances"]>([]);
 
     const reveal = async () => {
         setSending(true);
@@ -117,11 +187,11 @@ function TicketInfoContent({channelId, info, failed}: { channelId: string; info:
     return (
         <div className="space-y-6">
             <Section icon={CircleAlert} title="Vigilances">
-                {info.vigilances.length === 0 ? (
+                {info.vigilances.length + added.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Aucune vigilance pour cette personne.</p>
                 ) : (
                     <ul className="space-y-2">
-                        {info.vigilances.map(v => (
+                        {[...added, ...info.vigilances.filter(v => !added.some(a => a.id === v.id))].map(v => (
                             <li key={v.id} className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
                                 <div className="flex flex-wrap items-center gap-2">
                                     <Badge variant="outline" className="border-amber-600/50 text-amber-800 dark:text-amber-300">{v.category}</Badge>
@@ -131,6 +201,10 @@ function TicketInfoContent({channelId, info, failed}: { channelId: string; info:
                             </li>
                         ))}
                     </ul>
+                )}
+                {info.vigilanceCategories && (
+                    <AddVigilance channelId={channelId} categories={info.vigilanceCategories}
+                                  onAdded={v => setAdded(list => [v, ...list])}/>
                 )}
             </Section>
 

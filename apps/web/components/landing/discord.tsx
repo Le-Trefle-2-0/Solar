@@ -3,19 +3,14 @@ import {Card, CardContent} from "@/components/ui/card";
 import {Check, ExternalLink, MessageCircle} from "lucide-react";
 import {ScrollReveal} from "./scroll-reveal";
 import {DiscordInviteLink} from "./discord-invite-link";
+import {Bubble} from "./bubble";
 
 export function DiscordSection() {
     return (
-        <section className="relative py-20 md:py-32 w-full overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-b from-muted/30 via-[#5865F2]/5 to-background -z-10"/>
-
-            {/* Soft decorative blurs for glassmorphism effect */}
-            <div className="absolute top-1/4 -left-24 -z-10 opacity-10 dark:opacity-20 blur-[100px]">
-                <div className="w-[400px] h-[400px] bg-[#5865F2] rounded-full"/>
-            </div>
-            <div className="absolute bottom-1/4 -right-24 -z-10 opacity-5 dark:opacity-10 blur-[100px]">
-                <div className="w-[400px] h-[400px] bg-primary rounded-full"/>
-            </div>
+        <section className="relative py-20 md:py-32 w-full overflow-x-clip">
+            {/* Discord's own blue, here only */}
+            <Bubble color="discord" className="top-[10%] -left-48 size-[640px]"/>
+            <Bubble color="green" className="bottom-[5%] right-[1%] size-[400px]"/>
 
             <div className="px-4 md:px-8 w-full relative z-10">
                 <div className="grid gap-12 lg:grid-cols-2 items-center">

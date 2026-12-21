@@ -50,6 +50,7 @@ next-env.d.ts
 /apps/mobile/.next/
 /apps/mobile/node_modules/
 /apps/mobile/out/
+/apps/mobile/modules/*/android/build/
 apps/storage/dist
 apps/voice/dist/
 apps/ws/dist/

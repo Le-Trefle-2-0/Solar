@@ -67,6 +67,11 @@ export interface BotBridgeDeps {
     /** Delivered (with the Discord message it became) or undeliverable. */
     markRelayed: (id: number, failed: boolean, discordMessageId: string | null) => Promise<void>;
     reactionsOf: (messageId: number) => Promise<{id: string; emoji: string; userID: string}[]>;
+    /** The person changed or deleted one of their private messages (#76): their message in Solar follows. */
+    editUserMessage?: (messageId: number, content: string) => Promise<void>;
+    deleteUserMessage?: (messageId: number) => Promise<void>;
+    /** The person's own message of the écoute (never a volunteer's) that is this Discord message. */
+    findUserMessage?: (channelId: string, discordMessageId: string) => Promise<{id: number} | null>;
     addReaction: (messageId: number, userId: string, emoji: string) => Promise<{id: string; emoji: string; userID: string; messageID: number}>;
     removeReaction: (reactionId: string) => Promise<void>;
     close: (ticket: BotTicket) => Promise<void>;
@@ -340,6 +345,29 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
         return reply.status(201).send({id: saved.id, refused});
     });
 
+    // The person edited or deleted one of their private messages (#76). Only their own messages
+    // of the écoute: a volunteer's is changed from Solar.
+    app.post('/v1/bot/tickets/:channelId/messages/:discordMessageId/:change', {bodyLimit: 16 * 1024}, async (req, reply) => {
+        if (!await requireBot(req, reply)) return;
+        const {discordMessageId, change} = req.params as {discordMessageId: string; change: string};
+        if (!DISCORD_ID.test(discordMessageId) || !['edit', 'delete'].includes(change)) return reply.status(404).send({error: 'not_found'});
+        const content = change === 'edit' ? z.object({content: z.string().trim().min(1).max(2000)}).safeParse(req.body ?? {}) : null;
+        if (content && !content.success) return reply.status(400).send({error: 'invalid_body'});
+        const ticket = await openTicketOf(req, reply);
+        if (!ticket) return;
+        const message = await (deps.findUserMessage ?? findUserMessage)(ticket.channelId, discordMessageId);
+        if (!message) return reply.status(404).send({error: 'unknown_message'});
+        if (content) {
+            const text = neutralizeHtml(content.data!.content);
+            await (deps.editUserMessage ?? editUserMessage)(message.id, text);
+            await deps.notify(ticket.channelId, 'messageEdit', {messageID: message.id, content: text, edited: true});
+        } else {
+            await (deps.deleteUserMessage ?? deleteUserMessage)(message.id);
+            await deps.notify(ticket.channelId, 'messageDelete', {messageID: message.id});
+        }
+        return reply.send({success: true});
+    });
+
     // Volunteers' messages not delivered yet, oldest first (#298)
     app.get('/v1/bot/tickets/:channelId/pending', async (req, reply) => {
         if (!await requireBot(req, reply)) return;
@@ -422,3 +450,15 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
         return reply.send({success: true});
     });
 }
+
+const findUserMessage = (channelId: string, discordMessageId: string) =>
+    prisma.message.findFirst({where: {channelId, discordID: discordMessageId, userId: null, internal: false}, select: {id: true}});
+
+const editUserMessage = async (id: number, content: string) => {
+    await prisma.message.update({where: {id}, data: {content: Buffer.from(content, 'utf8'), edited: true}});
+};
+
+// Its images lose their message and are erased with the other unsent uploads (attachments.ts)
+const deleteUserMessage = async (id: number) => {
+    await prisma.$transaction([prisma.reaction.deleteMany({where: {messageID: id}}), prisma.message.delete({where: {id}})]);
+};

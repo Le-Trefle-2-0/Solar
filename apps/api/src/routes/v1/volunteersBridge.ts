@@ -161,4 +161,27 @@ export async function registerVolunteersBridgeRoutes(app: FastifyInstance) {
         }
         return reply.send({success: true, id: message.id});
     });
+
+    // A message of the bridged channel edited or deleted on Discord (#76): Solar follows. Edits
+    // only reach messages written on Discord; a deletion there (by its author or a moderator)
+    // also removes a Solar member's message relayed through the webhook.
+    app.post('/v1/bot/volunteers/messages/:discordMessageId/:change', {bodyLimit: 16 * 1024}, async (req, reply) => {
+        if (!await bot(req, reply)) return;
+        const {discordMessageId, change} = req.params as {discordMessageId: string; change: string};
+        if (!/^\d{15,22}$/.test(discordMessageId) || !['edit', 'delete'].includes(change)) return reply.status(404).send({error: 'not_found'});
+        const parsed = change === 'edit' ? z.object({content: z.string().trim().min(1).max(2000)}).safeParse(req.body ?? {}) : null;
+        if (parsed && !parsed.success) return reply.status(400).send({error: 'invalid'});
+        if (!bridgeActive(await readBridge())) return reply.status(409).send({error: 'bridge_off'});
+        const message = await prisma.message.findFirst({where: {channelId: VOLUNTEERS_CHANNEL_ID, discordID: discordMessageId}, select: {id: true}});
+        if (!message) return reply.status(404).send({error: 'unknown_message'});
+        if (parsed) {
+            const content = neutralizeHtml(parsed.data!.content);
+            await prisma.message.update({where: {id: message.id}, data: {content: Buffer.from(content, 'utf8'), edited: true}});
+            await broadcast(VOLUNTEERS_CHANNEL_ID, 'messageEdit', {messageID: message.id, content, edited: true});
+        } else {
+            await prisma.$transaction([prisma.reaction.deleteMany({where: {messageID: message.id}}), prisma.message.delete({where: {id: message.id}})]);
+            await broadcast(VOLUNTEERS_CHANNEL_ID, 'messageDelete', {messageID: message.id});
+        }
+        return reply.send({success: true});
+    });
 }

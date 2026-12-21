@@ -209,3 +209,94 @@ Ce qui garantit que rien de personnel ne part (`scripts/newrelic/`) :
 
 Le code de Solar n'appelle pas l'API de New Relic (un test le vérifie) : un nom de transaction ou un attribut
 ajouté à la main pourrait contenir ce qu'on lui donne.
+
+## Page de statut (Statuspage)
+
+Une page publique dit si Solar fonctionne (« est-ce que c'est moi ou c'est Solar ? »), annonce les maintenances et
+garde l'historique des pannes (#346). Statuspage (Atlassian, offre gratuite) l'affiche ; ce qui la tient à jour
+tourne **hors du serveur**, pour qu'une panne du serveur n'arrête pas la surveillance.
+
+- **La surveillance** : le workflow GitHub *Page de statut* ([`.github/workflows/status.yml`](../../.github/workflows/status.yml),
+  script [`scripts/status/check.mjs`](../status/check.mjs)) vérifie toutes les 5 minutes le site, l'API, le temps réel,
+  le vocal, la base de données et le bot Discord (ces deux derniers par `GET /v1/status` de l'API, public, qui ne dit
+  que `ok` ou non). Un échec passe le composant en « dégradé », un second de suite en « panne majeure » ; une
+  vérification réussie le remet en « opérationnel ». GitHub ne lance les workflows programmés que depuis `stable`.
+- **Les déploiements** : `solar-deploy` annonce une maintenance (composants « en maintenance ») juste avant d'arrêter
+  les services, et la termine à la fin, que le déploiement réussisse ou non. Si Statuspage ne répond pas, le
+  déploiement continue.
+- **Les liens** : pied du site public (« État des services ») et menu du profil dans Solar (« État de Solar »), dès que
+  `NEXT_PUBLIC_STATUS_URL` est défini.
+
+### Mise en place (une fois)
+
+1. Créer la page sur [statuspage.io](https://www.atlassian.com/software/statuspage) (offre gratuite), avec les
+   composants : Site, API, Temps réel, Vocal, Base de données, Bot Discord. Domaine `status.letrefle.org` : un CNAME
+   vers l'adresse que donne Statuspage (*Your page › Domain*).
+2. Dans Statuspage, *API info* : la clé de l'API et l'identifiant de la page ; l'identifiant de chaque composant est dans
+   son adresse (*Components › modifier*).
+3. GitHub (*Settings › Secrets and variables › Actions*) :
+   - secret `STATUSPAGE_API_KEY` ;
+   - variable `STATUSPAGE_PAGE_ID` ;
+   - variable `STATUS_COMPONENTS`, par exemple
+     `{"site":"…","api":"…","realtime":"…","voice":"…","database":"…","bot":"…"}` (un composant absent n'est pas
+     vérifié) ;
+   - au besoin `STATUS_SITE_URL`, `STATUS_API_URL`, `STATUS_WS_URL`, `STATUS_VOICE_URL` (par défaut `https://letrefle.org/`,
+     `https://api.letrefle.org`, `https://ws.letrefle.org`, `https://voice.letrefle.org`).
+4. Sur le serveur, dans `~/solar/deploy.conf` (jamais dans le dépôt) :
+   ```sh
+   STATUSPAGE_API_KEY="…"
+   STATUSPAGE_PAGE_ID="…"
+   STATUSPAGE_MAINTENANCE_COMPONENTS="<id site> <id API> <id temps réel> <id vocal>"
+   ```
+5. `NEXT_PUBLIC_STATUS_URL="https://status.letrefle.org"` dans `shared/.env` **et** dans la variable
+   `PRODUCTION_PUBLIC_ENV` de GitHub (le site la lit à la compilation), puis un déploiement.
+
+### Au quotidien
+
+- **Un incident à la main** (une panne que la surveillance ne voit pas, un problème annoncé) : Statuspage › *Incidents ›
+  Create incident*, en choisissant les composants touchés ; le mettre à jour puis le résoudre au même endroit. Les
+  abonnés reçoivent un e-mail.
+- **Une maintenance prévue** : *Maintenances › Schedule maintenance* ; pendant ce temps, la surveillance ne touche pas
+  aux composants « en maintenance ».
+- **Accès** : l'offre gratuite donne 2 comptes d'équipe Statuspage ; la clé de l'API ne sert qu'au workflow et au
+  serveur. Une maintenance laissée ouverte (« maintenance à terminer à la main » dans le journal du déploiement) se
+  termine dans *Maintenances*.
+
+## GitHub : signalements, feuille de route et nouveautés
+
+Solar suit le dépôt GitHub (public) pour trois choses :
+
+- **Les signalements** : dans *Administration › Système › Problèmes signalés*, un signalement validé devient une
+  issue (« Créer une issue », depuis un brouillon où l'on écrit soi-même : rien de ce qu'a écrit le membre, ni son nom,
+  ni ses captures, ni ses journaux ne part sur GitHub), ou se lie à une issue existante. Toutes les 5 minutes, l'API relit
+  les issues liées : le statut suit l'issue quand elle s'ouvre ou se ferme (fermée comme faite : « Résolu », corrigé dans
+  la version de son jalon ; fermée comme non prévue : « Refusé / plus tard »), et le membre le voit dans *Paramètres ›
+  Signaler un problème › Mes signalements*, avec une notification sur son téléphone quand le signalement est pris en
+  compte puis corrigé.
+- **La feuille de route** (`/app/feuille-de-route`, menu du profil) : une frise par version, comme les vues « Release »
+  du projet GitHub (github.com/orgs/Le-Trefle-2-0/projects/1) : chaque fonctionnalité (issue parente) et ses tâches, une
+  barre de leur *Start date* à leur *Target date*, colorée par leur *Status*, avec la date du jalon et aujourd'hui. Les
+  versions sont les jalons (« Release 1.1.0 ») des issues du projet, à partir de celle en service. Sans accès au projet,
+  la page montre les jalons ouverts avec leur avancement.
+- **Les nouveautés** (`changelog/<version>.md`, voir `scripts/changelog.mjs`) : affichées une fois à chaque membre après
+  la mise à jour, toutes dans `/app/nouveautes`, et en tête de la release sur GitHub. Le workflow Release crée le modèle
+  en préparant la version ; la pull request vers stable est refusée tant qu'il n'est pas écrit
+  (`scripts/release-check.mjs`, qui signale aussi les issues encore ouvertes dans le jalon de la version).
+
+### Mise en place (une fois)
+
+1. Un jeton GitHub à accès restreint (*Settings › Developer settings › Fine-grained tokens*), avec l'organisation
+   `Le-Trefle-2-0` comme propriétaire : dépôt `Le-Trefle-2-0/Solar` seul avec *Issues : Read and write*, et dans les
+   permissions de l'organisation *Projects : Read-only* (la frise ; l'API des projets demande un jeton même pour un
+   projet public). Rien d'autre.
+2. Dans `shared/.env` sur le serveur :
+   ```
+   GITHUB_ISSUES_TOKEN="github_pat_…"
+   ```
+   (`GITHUB_REPO="propriétaire/dépôt"` pour un autre dépôt que `Le-Trefle-2-0/Solar`, `GITHUB_PROJECT="organisation/numéro"`
+   pour un autre projet que `Le-Trefle-2-0/1`, `GITHUB_PROJECT_TOKEN` pour lire le projet avec un autre jeton.) Sans
+   jeton, le suivi des issues marche quand même (dans la limite de GitHub sans compte), la feuille de route montre les
+   jalons au lieu de la frise, et « Créer une issue » reste grisé.
+3. Dans le projet, une *Start date* et une *Target date* sur les tâches à placer sur la frise, et l'issue parente pour
+   les grouper par fonctionnalité.
+4. Les labels `signalement`, `bug` et `enhancement` sont mis par Solar ; `roadmap` ne sert qu'à la vue sans jeton.

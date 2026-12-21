@@ -8,7 +8,7 @@ const SENT_PREFIX = "trefle-gads-donation:";
 /**
  * Reports a donation that HelloAsso confirmed to Google Ads, once: not again when the page is
  * reloaded (sessionStorage, and Google Ads also counts one conversion per transaction id). Waits
- * for the tag, which loads only once the visitor has accepted, maybe on this very page.
+ * for gtag.js to load; sent whatever the visitor chose (without consent, gtag sends it without cookies).
  */
 export function DonationConversion({transactionId, value}: { transactionId: string; value: number }) {
     useEffect(() => {

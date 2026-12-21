@@ -210,18 +210,21 @@ export default async function ConfidentialitePage() {
                             </ul>
                             <AudienceOptOut/>
 
-                            <h3 className="text-xl font-semibold mb-3">Balise Google Ads (avec votre accord)</h3>
+                            <h3 className="text-xl font-semibold mb-3">Balise Google Ads</h3>
                             <p className="mb-4">
                                 L’association diffuse des annonces sur Google. Pour mesurer leur efficacité pour les dons,
-                                le recrutement de bénévoles et l’arrivée sur notre serveur Discord, les pages publiques peuvent charger la balise Google Ads,
-                                uniquement si vous l’acceptez dans le bandeau « Cookies de mesure ».
+                                le recrutement de bénévoles et l’arrivée sur notre serveur Discord, les pages publiques
+                                chargent la balise Google Ads. Elle ne dépose et ne lit de cookie que si vous l’acceptez
+                                dans le bandeau « Cookies de mesure ».
                             </p>
                             <ul className="list-disc pl-6 mb-6 space-y-2">
                                 <li>
-                                    <strong>Ce qui est mesuré :</strong> quatre événements seulement, un don confirmé par
+                                    <strong>Ce qui est mesuré :</strong> quatre événements, un don confirmé par
                                     HelloAsso (avec son montant et le numéro de la commande), une candidature bénévole
                                     envoyée, une inscription à la liste d’attente d’un recrutement et un clic sur un
-                                    lien d’invitation à notre serveur Discord. Les pages vues ne sont pas transmises.
+                                    lien d’invitation à notre serveur Discord, ainsi que les pages publiques consultées (leur
+                                    adresse sans paramètres, sauf l’identifiant de clic d’une annonce Google : « gclid »,
+                                    « gbraid » ou « wbraid »).
                                 </li>
                                 <li>
                                     <strong>Ce qui n’est jamais transmis :</strong> aucune donnée de conversation
@@ -244,14 +247,23 @@ export default async function ConfidentialitePage() {
                                     pendant 6 mois au plus, puis vous est demandé à nouveau.
                                 </li>
                                 <li>
+                                    <strong>Sans votre accord :</strong> des signaux techniques anonymes, sans cookie, sont
+                                    tout de même envoyés à Google Ads pour mesurer les campagnes (le mode de consentement
+                                    « avancé » de Google) : la page vue ou l’événement, l’heure, le type de navigateur et
+                                    l’indication que vous n’avez pas consenti. Google ne les rattache à aucun cookie ni
+                                    identifiant publicitaire, et s’en sert seulement pour estimer, de façon globale, le
+                                    nombre de conversions dues aux annonces.
+                                </li>
+                                <li>
                                     <strong>Retirer votre consentement :</strong> à tout moment, avec le lien « Gérer les
-                                    cookies » en bas de chaque page publique. La balise cesse alors d’envoyer quoi que ce
-                                    soit et les cookies Google présents sur notre site sont effacés.
+                                    cookies » en bas de chaque page publique. La balise cesse alors d’utiliser des cookies,
+                                    les cookies Google présents sur notre site sont effacés et seuls les signaux anonymes
+                                    décrits ci-dessus continuent d’être envoyés.
                                 </li>
                             </ul>
                             <p className="mb-8">
-                                Sans votre accord, la balise Google Ads n’est pas chargée et aucune requête n’est envoyée à
-                                Google.
+                                Dès que la fenêtre de chat est ouverte, la balise est coupée jusqu’au prochain chargement
+                                de la page : plus rien n’est envoyé à Google, pas même ces signaux anonymes.
                             </p>
 
                             <h2 className="text-2xl font-bold mb-4">Article 4 : Sécurité et hébergement</h2>
@@ -289,7 +301,7 @@ export default async function ConfidentialitePage() {
                             <p className="">
                                 Toute modification significative sera portée à la connaissance des utilisateurs via une
                                 annonce sur le site et dans l’application.<br/>
-                                La présente politique, éditée le 1er mars 2025, a été mise à jour le 9 décembre 2026.
+                                La présente politique, éditée le 1er mars 2025, a été mise à jour le 21 décembre 2026.
                             </p>
                         </div>
                     </div>

@@ -17,6 +17,7 @@ import {TourProvider} from "@/components/tour/tour-provider";
 import {DesktopAppOffer} from "@/components/desktop-app-offer";
 import {InAppNotifications} from "@/components/in-app-notifications";
 import {RestReminder} from "@/components/rest-reminder";
+import {WhatsNew} from "@/components/whats-new/whats-new";
 import {VoiceSupportAlerts} from "@/components/voice/voice-support-alerts";
 import {ClientLogRecorder} from "@/components/client-log-recorder";
 import {AudienceForget} from "@/components/audience-forget";
@@ -167,6 +168,8 @@ export default async function RootLayout({
                     <InAppNotifications userId={access.userId}/>
                     {/* Two weeks on Solar every day: a kind word, for the member only */}
                     <RestReminder/>
+                    {/* After an update, once: what is new (changelog/<version>.md), after the dialogs above */}
+                    <WhatsNew held={showTour || showDocDialog || mustSign}/>
                     {/* A volunteer in a voice écoute asks for support: those who may listen in */}
                     <VoiceSupportAlerts/>
                     <AppSidebar

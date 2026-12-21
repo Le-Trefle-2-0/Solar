@@ -107,6 +107,10 @@ jobs:
   lint:
     name: Lint et versions
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The « Release x.y.z » milestone, read by scripts/release-check.mjs
+      issues: read
     steps:
       - uses: actions/checkout@v7
 
@@ -124,13 +128,21 @@ jobs:
       - name: Même version partout
         run: npm run version:check
 
-      # Vers stable : un avertissement (jamais un échec) si la version n'est pas au-dessus de celle de stable
-      - name: Version incrémentée par rapport à stable
+      # Les nouveautés pour les bénévoles (changelog/<version>.md) : bien formées dès qu'elles existent
+      - name: Nouveautés bien formées
+        run: node scripts/changelog.mjs check-all
+
+      # Vers stable : la version est-elle prête ? Version au-dessus de stable et nouveautés écrites
+      # (bloquant), issues encore ouvertes dans le jalon « Release x.y.z » (avertissement) ; la liste
+      # s'affiche dans le résumé du job (scripts/release-check.mjs)
+      - name: Prête pour la release
         if: github.base_ref == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --no-tags --depth=1 origin stable
           base=$(git show FETCH_HEAD:package.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).version))")
-          node scripts/version.mjs --newer-than "$base"
+          node scripts/release-check.mjs --base "$base"
 
   typecheck:
     name: Typecheck

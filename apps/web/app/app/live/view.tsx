@@ -3,7 +3,7 @@
 import {createContext, memo, useCallback, useContext, useEffect, useRef, useState} from "react";
 import Link from "next/link";
 import {
-    AlertTriangle, Archive, BarChart3, Bell, CalendarClock, ChevronDown, Clock, Columns3, Ear, GripVertical, History, Hourglass, LayoutGrid, LayoutTemplate,
+    AlertTriangle, Archive, BarChart3, ClipboardList, Bell, CalendarClock, ChevronDown, Clock, Columns3, Ear, GripVertical, History, Hourglass, LayoutGrid, LayoutTemplate,
     Headphones, Info, LifeBuoy, ListChecks, LogOut, Maximize2, Megaphone, MessageSquareText, MessagesSquare, Minus, MoreHorizontal, NotebookPen, PauseCircle,
     MessageCircleOff, Phone, PhoneCall, PhoneOff, PlayCircle, Power, ShieldCheck, ShieldOff, StickyNote, Timer, TrendingUp, UserCheck, UserRoundPlus, Users,
 } from "lucide-react";
@@ -33,6 +33,7 @@ import {WatchWidget} from "./watch";
 import {ChatSwitcher, type DirectTarget} from "./chat-switcher";
 import {useReinforcementChoice} from "./reinforcement-dialog";
 import {directPath} from "@/lib/direct-channel";
+import {openDirectMessageAction} from "@/app/actions/direct-messages";
 import {DEMO_CHAT, demoBoard} from "./demo";
 import {
     type Alert, AlertsWidget, ClockWidget, type Counter, Empty, EveningWidget, NotesWidget, ResourcesWidget, ScheduleWidget, span,
@@ -107,6 +108,9 @@ export type Reception = {
     canResume: boolean;
     /** Absent from an older server */
     canClose?: boolean;
+    /** The permanence closed early, which may run again until its planned end (absent from an older server) */
+    closed?: { id: string; title: string; closedAt: string; plannedEnd: string } | null;
+    canReopen?: boolean;
 };
 
 const TICK_MS = 15_000;
@@ -193,6 +197,65 @@ type Candidate = { id: string; name: string; until?: string | null };
 const DemoCandidates = createContext<Candidate[] | null>(null);
 /** The board's confirmation dialog, for the warning before assigning */
 const BoardConfirm = createContext<ReturnType<typeof useConfirm>[0] | null>(null);
+
+/**
+ * A debrief asked of the volunteer of an écoute, written or by voice: a message in the referent's
+ * private conversation with them (notified like any), which then opens in the chat panel; the call
+ * is made from there. Null on the fictional board.
+ */
+type DebriefKind = "written" | "voice";
+const BoardDebrief = createContext<((ticket: BoardTicket, kind: DebriefKind) => void) | null>(null);
+
+function debriefText(ticket: Pick<BoardTicket, "reference" | "statusName" | "endedAt">, kind: DebriefKind) {
+    const ended = ticket.statusName === "closed" || !!ticket.endedAt;
+    const when = ended ? "Dès que tu peux" : "Quand l'écoute sera terminée";
+    return kind === "voice"
+        ? `🎧 Débrief vocal demandé pour l'écoute n°${ticket.reference}. ${when}, appelle-moi depuis cette conversation et on en parle ensemble.`
+        : `📝 Débrief écrit demandé pour l'écoute n°${ticket.reference}. ${when}, écris-moi ici comment elle s'est passée : ce qui t'a marqué, et ce dont tu aurais besoin.`;
+}
+
+/** « Demander un débrief » as menu items (in an écoute's menu) */
+function DebriefItems({ticket}: { ticket: BoardTicket }) {
+    const ask = useContext(BoardDebrief);
+    if (!ticket.volunteer) return null;
+    return (
+        <>
+            <DropdownMenuSeparator/>
+            <DropdownMenuItem disabled={!ask} onSelect={() => ask?.(ticket, "written")}>
+                <NotebookPen aria-hidden/> Demander un débrief écrit
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!ask} onSelect={() => ask?.(ticket, "voice")}>
+                <Phone aria-hidden/> Demander un débrief vocal
+            </DropdownMenuItem>
+        </>
+    );
+}
+
+/** « Débrief » as a button with its two choices (on a volunteer's row, a transmission to write) */
+function DebriefButton({ticket, compact = false}: { ticket: BoardTicket; compact?: boolean }) {
+    const ask = useContext(BoardDebrief);
+    if (!ticket.volunteer) return null;
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                {compact ? (
+                    <Button size="icon" variant="ghost" className="size-7 shrink-0" title={`Demander un débrief à ${ticket.volunteer.name}`}
+                            aria-label={`Demander un débrief à ${ticket.volunteer.name} pour l'écoute n°${ticket.reference}`}>
+                        <ClipboardList aria-hidden/>
+                    </Button>
+                ) : <Button size="sm" variant="ghost"><ClipboardList aria-hidden/> Débrief</Button>}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem disabled={!ask} onSelect={() => ask?.(ticket, "written")}>
+                    <NotebookPen aria-hidden/> Débrief écrit
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!ask} onSelect={() => ask?.(ticket, "voice")}>
+                    <Phone aria-hidden/> Débrief vocal
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
 
 /** The free volunteers for this écoute (present, not in an écoute), those already met last. */
 function useCandidates(channelId: string, refreshKey: string, enabled = true) {
@@ -504,6 +567,7 @@ function EcouteMenu({ticket, supportAsked, onChanged}: { ticket: BoardTicket; su
                             <Headphones aria-hidden/> Rejoindre l&apos;appel en soutien
                         </DropdownMenuItem>
                     ) : null}
+                    <DebriefItems ticket={ticket}/>
                     <DropdownMenuSeparator/>
                     <DropdownMenuItem variant="destructive" onSelect={() => void close()}>
                         {archive ? <Archive aria-hidden/> : <MessageCircleOff aria-hidden/>} {archive ? "Archiver l'écoute" : "Fermer l'écoute"}
@@ -559,6 +623,7 @@ function VolunteerRow({name, ticket, now, refreshKey, onChanged, preview}: {
                         </Chip>
                     )}
                     <ReassignButton ticket={ticket} refreshKey={refreshKey} onAssigned={onChanged}/>
+                    <DebriefButton ticket={ticket}/>
                     <Button asChild size="sm" variant="outline">
                         <DiveLink channelId={ticket.channelId}><MessageSquareText aria-hidden/> Ouvrir</DiveLink>
                     </Button>
@@ -800,14 +865,53 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
 
     const {permanence, team} = presence;
     if (!permanence) {
+        // Closed early by mistake, or the team is back: it runs again until its planned end
+        const closed = demo ? null : reception?.closed ?? null;
+        const reopenPermanence = async () => {
+            if (!closed) return;
+            if (!await confirm({
+                title: "Rouvrir la permanence ?",
+                description: `« ${closed.title} » reprend jusqu'à ${time(closed.plannedEnd)}, comme prévu au planning : les nouvelles écoutes sont de nouveau possibles, sur le site comme sur Discord, et l'équipe présente retrouve la permanence.`,
+                action: "Rouvrir",
+            })) return;
+            setSwitching(true);
+            try {
+                await apiFetch("/v1/permanence/reopen", {method: "POST", body: JSON.stringify({eventId: closed.id})});
+                toast.success("La permanence est rouverte");
+                void load();
+            } catch (e) {
+                toast.error((e as Error).message === "not_closed"
+                    ? "Cette permanence ne peut plus être rouverte : son heure de fin prévue est passée, ou une autre a commencé."
+                    : "La permanence n'a pas pu être rouverte.");
+                void load();
+            } finally {
+                setSwitching(false);
+            }
+        };
         return (
-            <Card>
-                <CardHeader>
-                    <CardTitle>Aucune permanence en cours</CardTitle>
-                    <CardDescription>Le tableau de bord se remplit pendant les permanences.</CardDescription>
-                </CardHeader>
-                {arrangeOffline && <CardContent>{arrangeOffline}</CardContent>}
-            </Card>
+            <>
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{closed ? "Permanence fermée" : "Aucune permanence en cours"}</CardTitle>
+                        <CardDescription>
+                            {closed
+                                ? `« ${closed.title} » a été fermée à ${time(closed.closedAt)}, avant la fin prévue à ${time(closed.plannedEnd)}.${closed && reception?.canReopen ? " Vous pouvez la rouvrir jusque-là." : ""}`
+                                : "Le tableau de bord se remplit pendant les permanences."}
+                        </CardDescription>
+                    </CardHeader>
+                    {(closed && reception?.canReopen || arrangeOffline) && (
+                        <CardContent className="space-y-4">
+                            {closed && reception?.canReopen && (
+                                <Button disabled={switching} onClick={() => void reopenPermanence()}>
+                                    <PlayCircle aria-hidden/> Rouvrir la permanence
+                                </Button>
+                            )}
+                            {arrangeOffline}
+                        </CardContent>
+                    )}
+                </Card>
+                {confirmDialog}
+            </>
         );
     }
 
@@ -905,7 +1009,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     const closePermanence = async () => {
         const ok = await confirm({
             title: "Fermer la permanence maintenant ?",
-            description: `Elle devait se terminer à ${time(permanence.end)}. Elle se termine maintenant : plus aucune nouvelle écoute, sur le site comme sur Discord, jusqu'à la prochaine permanence. ${started.length ? `${plural(started.length, "écoute en cours continue", "écoutes en cours continuent")} jusqu'à leur fin` : "Les écoutes en cours continuent"}${waiting.length ? ` ; ${plural(waiting.length, "écoute en attente reste", "écoutes en attente restent")} à attribuer, comme après chaque permanence` : ""}. Sur Discord, le message d'information est affiché jusqu'à ${time(permanence.end)}. Cela ne peut pas être annulé.`,
+            description: `Elle devait se terminer à ${time(permanence.end)}. Elle se termine maintenant : plus aucune nouvelle écoute, sur le site comme sur Discord, jusqu'à la prochaine permanence. ${started.length ? `${plural(started.length, "écoute en cours continue", "écoutes en cours continuent")} jusqu'à ${started.length > 1 ? "leur" : "sa"} fin` : "Les écoutes en cours continuent"}${waiting.length ? ` ; ${plural(waiting.length, "écoute en attente reste", "écoutes en attente restent")} à attribuer, comme après chaque permanence` : ""}. Sur Discord, le message d'information est affiché jusqu'à ${time(permanence.end)}. Vous pourrez la rouvrir depuis cette page jusqu'à cette heure-là.`,
             action: "Fermer la permanence",
             destructive: true,
         });
@@ -919,6 +1023,23 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
             toast.error((e as Error).message === "no_permanence" ? "La permanence n'est plus en cours." : "La permanence n'a pas pu être fermée.");
         } finally {
             setSwitching(false);
+        }
+    };
+    // A debrief asked of an écoute's volunteer: in our private conversation, opened in the chat panel
+    const requestDebrief = async (ticket: BoardTicket, kind: DebriefKind) => {
+        const volunteer = ticket.volunteer;
+        if (!volunteer) return;
+        try {
+            const res = await openDirectMessageAction(volunteer.id);
+            if (!res.channelId) return void toast.error(res.error || "La conversation n'a pas pu être ouverte.");
+            const sent = await apiFetch("/v1/messages", {method: "POST", body: JSON.stringify({channelId: res.channelId, content: debriefText(ticket, kind)})});
+            if (!sent?.success) throw new Error(sent?.error || "refused");
+            toast.success(`Débrief ${kind === "voice" ? "vocal" : "écrit"} demandé à ${volunteer.name}`);
+            setDirect({channelId: res.channelId, name: volunteer.name});
+            // The chat panel hidden: shown, so the answer is seen
+            if (screen.chat.hidden) change(s => ({...s, chat: {...s.chat, hidden: false}}));
+        } catch {
+            toast.error("La demande de débrief n'a pas pu être envoyée.");
         }
     };
     // The rare actions, in « ⋯ »
@@ -1101,8 +1222,8 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                     {transmissions.map(t => {
                         const late = !!t.endedAt && since(t.endedAt, now) >= LATE_TRANSMISSION_MS;
                         return (
-                            <li key={t.id} data-dive-target={t.channelId}>
-                                <DiveLink channelId={t.channelId} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
+                            <li key={t.id} data-dive-target={t.channelId} className="flex items-center gap-1">
+                                <DiveLink channelId={t.channelId} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
                                     <NotebookPen className="size-4 shrink-0 text-sky-700 dark:text-sky-400" aria-hidden/>
                                     <span className="min-w-0 flex-1 truncate">{t.volunteer?.name ?? "Bénévole"} <span className="text-xs text-muted-foreground">n°{t.reference}</span></span>
                                     {t.endedAt && (
@@ -1112,6 +1233,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                                         </span>
                                     )}
                                 </DiveLink>
+                                <DebriefButton ticket={t} compact/>
                             </li>
                         );
                     })}
@@ -1376,7 +1498,9 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                      style={{gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridAutoRows: `minmax(${ROW_PX}px, auto)`, gap: GAP_PX, gridAutoFlow: "row dense"}}>
                     <DemoCandidates.Provider value={demoData?.candidates ?? null}>
                         <BoardConfirm.Provider value={demo ? null : confirm}>
-                            {tiles.map(renderTile)}
+                            <BoardDebrief.Provider value={demo ? null : requestDebrief}>
+                                {tiles.map(renderTile)}
+                            </BoardDebrief.Provider>
                         </BoardConfirm.Provider>
                     </DemoCandidates.Provider>
                     {tiles.length === 0 && (
