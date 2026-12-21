@@ -138,6 +138,9 @@ export default function ParametresScreen() {
         <ListItem onPress={confirmSignOut} colors={{ contentColor: colors.danger }}>
           <Text>Se déconnecter</Text>
         </ListItem>
+        <ListItem onPress={() => router.push('/supprimer-compte')} supportingText="Effacer vos données et fermer votre accès" colors={{ contentColor: colors.danger }}>
+          <Text>Supprimer mon compte</Text>
+        </ListItem>
       </List>
     </Host>
   );

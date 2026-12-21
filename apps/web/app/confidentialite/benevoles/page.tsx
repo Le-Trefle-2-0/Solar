@@ -110,8 +110,8 @@ export default async function VolunteerPrivacyPage() {
 
                             <h2 className="text-2xl font-bold mb-4">5. Combien de temps</h2>
                             <ul className="list-disc pl-6 mb-6 space-y-2">
-                                <li>Votre compte et votre activité : tant que vous êtes bénévole. Quand vous quittez l&apos;association, un
-                                    responsable supprime votre compte : vos données personnelles, documents d&apos;identité et accès sont effacés aussitôt ; vos
+                                <li>Votre compte et votre activité : tant que vous êtes bénévole. Quand vous quittez l&apos;association, vous
+                                    supprimez votre compte (ou un responsable le fait) : vos données personnelles, documents d&apos;identité et accès sont effacés aussitôt ; vos
                                     messages restent dans l&apos;historique des écoutes, sans votre nom, selon la durée de conservation des écoutes.</li>
                                 <li>Vos documents d&apos;adhésion : seulement les derniers en date ; un document remplacé est supprimé.</li>
                                 <li>Le registre des anciens bénévoles et vos signatures (date, nom saisi, adresse IP, navigateur, document et
@@ -128,7 +128,8 @@ export default async function VolunteerPrivacyPage() {
                                 Une partie de vos données se corrige directement dans les paramètres de votre compte.
                             </p>
                             <p className="mb-6">
-                                Si vous quittez l&apos;association, prévenez un responsable, qui supprime votre compte. Le registre des
+                                Vous pouvez supprimer votre compte vous-même, à tout moment : dans l&apos;application, Paramètres › Supprimer mon
+                                compte ; sur le site, Paramètres › Sécurité. Un responsable peut aussi le faire pour vous. Le registre des
                                 anciens bénévoles et vos signatures sont alors conservés 5 ans : pendant ce délai, une demande d&apos;effacement ne peut pas les viser, car ils servent à établir ou défendre
                                 les droits de l&apos;association (article 17.3.e du RGPD). Vous pouvez toujours les consulter sur demande.
                             </p>

@@ -18,6 +18,7 @@ import {purgeDocuments} from "@/lib/security/documentRetention";
 import {listMissing, membershipFields, missingMembershipItems, normalizePhoneNumber} from "@/lib/membership";
 import {addYears} from "date-fns";
 import {pendingAgreements} from "@/lib/agreements";
+import {isBotAccount} from "@/lib/accountStanding";
 
 const inviteSchema = z.object({
     name: z.string().min(1),
@@ -517,6 +518,36 @@ export async function deleteUserAction(userId: string) {
     }
 
     return closeAccount(userId, access.userId);
+}
+
+/** What the member types to confirm, on the website and in the app */
+const DELETE_OWN_ACCOUNT_WORD = "SUPPRIMER";
+
+/**
+ * A member closes their own account (Paramètres › Sécurité on the website, Paramètres in the app:
+ * App Store guideline 5.1.1(v)), as a manager would (closeAccount): personal data, documents,
+ * sessions and phones go at once; the register of former volunteers keeps who they were for
+ * 5 years. Asked with the session alone, so that a member whose access is held back (documents,
+ * second factor) can still leave. Not for the owner of the application nor the bot account.
+ */
+async function deleteOwnAccount(userId: string, confirmation: unknown) {
+    if (typeof confirmation !== "string" || confirmation.trim().toUpperCase() !== DELETE_OWN_ACCOUNT_WORD) {
+        return {error: `Tapez ${DELETE_OWN_ACCOUNT_WORD} pour confirmer.`};
+    }
+    if (userId === await getOwnerId()) {
+        return {error: "Le compte du propriétaire de l'application ne peut pas être supprimé ainsi : transférez d'abord la propriété."};
+    }
+    if (isBotAccount(userId)) return {error: "Le compte du bot ne peut pas être supprimé ainsi."};
+    const user = await prisma.user.findUnique({where: {id: userId}, select: {banned: true, email: true}});
+    if (!user || user.email.endsWith(DELETED_EMAIL_DOMAIN)) return {error: "Compte introuvable."};
+    return closeAccount(userId, userId);
+}
+
+/** Exported, so reachable from any page: it acts only on the account of the session that calls it */
+export async function deleteOwnAccountAction(confirmation: string) {
+    const session = await auth.api.getSession({headers: await headers()});
+    if (!session) return {error: "Unauthorized"};
+    return deleteOwnAccount(session.user.id, confirmation);
 }
 
 /** At most this many accounts per bulk action: a slip of the "select all" stays bounded. */
