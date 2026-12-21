@@ -1,7 +1,7 @@
 import {config} from 'dotenv';
 import path from 'path';
 import {fileURLToPath} from 'url';
-import {createRemoteJWKSet, jwtVerify} from 'jose';
+import {createRemoteJWKSet, decodeProtectedHeader, jwtVerify} from 'jose';
 import * as mediasoup from 'mediasoup';
 import {createVoiceServer, type Grant, type RouterLike} from './server.js';
 
@@ -58,7 +58,11 @@ worker.on('died', () => {
 
 async function createRouter(): Promise<RouterLike> {
     const router = await worker.createRouter({
-        mediaCodecs: [{kind: 'audio', mimeType: 'audio/opus', clockRate: 48000, channels: 2}],
+        mediaCodecs: [
+            {kind: 'audio', mimeType: 'audio/opus', clockRate: 48000, channels: 2},
+            // Cameras, in an interview's call
+            {kind: 'video', mimeType: 'video/VP8', clockRate: 90000, parameters: {'x-google-start-bitrate': 600}},
+        ],
     });
     const listen = (protocol: 'udp' | 'tcp') => ({
         protocol, ip: '0.0.0.0', announcedAddress: ANNOUNCED, portRange: {min: MIN_PORT, max: MAX_PORT},
@@ -88,6 +92,8 @@ async function createRouter(): Promise<RouterLike> {
 const {httpServer} = createVoiceServer({
     verifyJwt: async (token) => {
         try {
+            // An AI client's OAuth access token (MCP) never joins a call
+            if (decodeProtectedHeader(token).typ?.toLowerCase() === 'at+jwt') return null;
             return (await jwtVerify(token, JWKS, {issuer: APP_URL, audience: APP_URL})).payload;
         } catch {
             return null;
@@ -103,6 +109,8 @@ const {httpServer} = createVoiceServer({
     // call's state goes to the team only (audience "staff"), never to the person's widget: it
     // tells who listens in.
     publishState: async (state) => {
+        // An interview's call: nobody follows it from a channel
+        if (state.type === 'interview') return;
         const room = state.type === 'permanence' ? null : state.channelId;
         await post(`${WS_BASE}/broadcast`, {
             room, event: 'voiceState', data: state, ...(state.type === 'ticket' ? {audience: 'staff'} : {}),

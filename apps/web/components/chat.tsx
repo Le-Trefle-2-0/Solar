@@ -18,9 +18,10 @@ import {
     ArrowLeft,
 } from "lucide-react";
 import {diveOut} from "@/lib/dive";
+import {AttachButton, AttachmentDraftStrip, MAX_ATTACHMENTS, useAttachmentDrafts} from "@/components/attachment-drafts";
 import * as LucideIcons from "lucide-react";
 import React, {FormEvent, useEffect, useMemo, useRef, useState} from "react";
-import {EventData, formVolunteer, Msg, MsgWithID} from "@/lib/interface";
+import {EventData, formVolunteer, MessageAttachment, Msg, MsgWithID} from "@/lib/interface";
 import {format} from "date-fns";
 import {slotHours} from "@/lib/planning";
 import {TicketInfoDialog, TicketInfoPanel, useTicketInfo} from "@/components/ticket-info-dialog";
@@ -147,6 +148,13 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
     /** The volunteers' chat: no permanence tools; sent through the API too (it copies it to Discord when bridged) */
     const isVolunteers = channelID === VOLUNTEERS_CHANNEL_ID;
     const viaApi = isDirect || isVolunteers;
+    /**
+     * Images: in the volunteers' chats, the permanences' and direct conversations (the API checks
+     * again), never in an écoute
+     */
+    const takesImages = status === 0;
+    const attachmentDrafts = useAttachmentDrafts(takesImages);
+    const [dragOver, setDragOver] = useState(false);
     // Dialogs closed by hand once their request succeeded (a closing button must not be the
     // submit button: it removes the form before the browser submits it)
     const [assignOpen, setAssignOpen] = useState(false);
@@ -240,7 +248,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
 
 
     /** True once saved; on failure the user is told and nothing is lost (see sendForm). */
-    const sendMessage = async (content: string): Promise<boolean> => {
+    const sendMessage = async (content: string, attachmentIds: string[] = []): Promise<boolean> => {
         // The next keystroke says "typing" again at once
         lastTypingSentRef.current = 0;
         const msg: Msg = {
@@ -264,20 +272,23 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
             // The server takes the author from the session and returns the stored (sanitised) content.
             // A direct message goes through the API, which sends it to the room and tells the other
             // member (sidebar, desktop notification, phone)
-            const savedMessage: {id: number; content: string} = viaApi
+            // With images too: the API stores them with it and sends it to the room
+            const throughApi = viaApi || attachmentIds.length > 0;
+            const savedMessage: {id: number; content: string; attachments?: MessageAttachment[]} = throughApi
                 ? await apiFetch("/v1/messages", {
                     method: "POST",
-                    body: JSON.stringify({channelId: channelID, content, replyID: msg.replyID ?? null}),
-                }).then((res: {message: {id: number; content: string}}) => res.message)
+                    body: JSON.stringify({channelId: channelID, content, replyID: msg.replyID ?? null, ...(attachmentIds.length ? {attachmentIds} : {})}),
+                }).then((res: {message: {id: number; content: string; attachments?: MessageAttachment[]}}) => res.message)
                 : await saveMessage({channelId: channelID, content, replyID: msg.replyID ?? null});
             const msgWithID: MsgWithID = {
                 ...msg,
                 content: savedMessage.content,
                 id: savedMessage.id,
                 replyID: msg.replyID ?? null,
+                attachments: savedMessage.attachments,
             };
 
-            if (!viaApi) socket?.emit("sendMessage", msgWithID);
+            if (!throughApi) socket?.emit("sendMessage", msgWithID);
             isAtBottomRef.current = true;
             setChat((pre) => {
                 if (savedMessage.id && pre.some(m => m.id === savedMessage.id)) return pre;
@@ -308,8 +319,10 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
 
     const sendDraft = async (draft: string) => {
         const reply = replyTo;
+        // The images stay shown until the message is saved: they come back with the text if not
+        const imageIds = attachmentDrafts.ids;
         clearComposer();
-        const sent = await sendMessage(prepareContent(draft));
+        const sent = await sendMessage(prepareContent(draft), imageIds);
         // Not saved: the text and the reply come back, so nothing typed is lost
         if (!sent) {
             setCurrentMsg(current => current || draft);
@@ -317,6 +330,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
         } else {
             setPickedMentions(new Map());
             setPickedChannels(new Map());
+            attachmentDrafts.clear();
         }
     };
 
@@ -361,15 +375,20 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
 
     const sendForm = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
+        if (attachmentDrafts.uploading) return toast.info("Les images sont encore en cours d'envoi, un instant.");
+        // Images alone make a message
+        const withImages = attachmentDrafts.ids.length > 0;
 
-        try {
-            messageSchema.parse(currentMsg);
-        } catch (error) {
-            if (error instanceof ZodError) {
-                return toast.error(error.issues[0].message);
+        if (!withImages || currentMsg.trim()) {
+            try {
+                messageSchema.parse(currentMsg);
+            } catch (error) {
+                if (error instanceof ZodError) {
+                    return toast.error(error.issues[0].message);
+                }
             }
         }
-        if (currentMsg === "") return;
+        if (currentMsg === "" && !withImages) return;
         const quiet = quietMentionsIn(currentMsg);
         if (quiet.length) return setQuietMentions(quiet);
         await sendDraft(currentMsg);
@@ -1340,7 +1359,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                                     <Skeleton className="h-4 w-1/3"/>
                                 </div>
                             )}
-                            {chat.map(({author, content, timestamp, reactions, id, replyID, edited, undelivered, internal, system}, key) => {
+                            {chat.map(({author, content, timestamp, reactions, id, replyID, edited, undelivered, internal, system, attachments}, key) => {
                                 // Notice from Solar (a trainee observing…): a line of the chat, nobody's message
                                 if (system) {
                                     return (
@@ -1411,6 +1430,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                                             authorColor={colorOf(author.role) ?? undefined}
                                             authorId={author.id}
                                             content={content}
+                                            attachments={attachments}
                                             userID={session?.user.id as string}
                                             id={id as number}
                                             channelId={channelID}
@@ -1856,8 +1876,22 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                             Vous observez cette écoute en lecture seule : vous ne pouvez pas écrire ni réagir.
                         </p>
                     ) : (
+                    <>
+                    {takesImages && <AttachmentDraftStrip drafts={attachmentDrafts.drafts} onRemove={attachmentDrafts.remove}/>}
                     <form ref={formRef} onSubmit={(e) => sendForm(e)}
-                          className='flex flex-row w-full gap-2 items-center'>
+                          onDragOver={takesImages ? (e) => {
+                              if (![...e.dataTransfer.types].includes("Files")) return;
+                              e.preventDefault();
+                              setDragOver(true);
+                          } : undefined}
+                          onDragLeave={takesImages ? () => setDragOver(false) : undefined}
+                          onDrop={takesImages ? (e) => {
+                              if (!e.dataTransfer.files.length) return;
+                              e.preventDefault();
+                              setDragOver(false);
+                              attachmentDrafts.add(e.dataTransfer.files);
+                          } : undefined}
+                          className={cn('flex flex-row w-full gap-2 items-center rounded-lg', dragOver && 'ring-2 ring-primary ring-offset-2')}>
                         {/* min-w-0: the box sizes itself to its text (field-sizing), placeholder included; without
                             it, a long placeholder widened the row until WebKit laid it out again on hover */}
                         <div className="relative flex-1 min-w-0">
@@ -1971,6 +2005,12 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                                     : mention && mentionCandidates[mention.index] ? "mention-" + mentionCandidates[mention.index].id : undefined}
                                 disabled={status == 3 || status == 4}
                                 ref={textRef}
+                                onPaste={takesImages ? (e) => {
+                                    // An image pasted (a screenshot, a copied picture) is attached; text pastes as usual
+                                    if (!e.clipboardData.files.length) return;
+                                    e.preventDefault();
+                                    attachmentDrafts.add(e.clipboardData.files);
+                                } : undefined}
                                 onKeyDown={(e) => {
                                     // Backspace right after a picked "@Name" or "#Salon": the whole block goes, as on Discord
                                     if (e.key === "Backspace" && !e.nativeEvent.isComposing && !e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -2122,13 +2162,17 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                             </PopoverContent>
                         </Popover>
 
+                        {takesImages && (
+                            <AttachButton onFiles={attachmentDrafts.add} disabled={attachmentDrafts.drafts.length >= MAX_ATTACHMENTS}/>
+                        )}
                         {canSchedule && (
-                            <ScheduleButton disabled={!currentMsg.trim()} onSchedule={scheduleDraft}/>
+                            <ScheduleButton disabled={!currentMsg.trim() || attachmentDrafts.drafts.length > 0} onSchedule={scheduleDraft}/>
                         )}
                         <Button type="submit" variant="ghost" size="icon" aria-label="Envoyer le message" disabled={status == 3 || status == 4}>
                             <Send aria-hidden/>
                         </Button>
                     </form>
+                    </>
                     )}
                     {canSchedule && <ScheduledList list={scheduled.list} cancel={id => void scheduled.cancel(id)} names={memberNames}/>}
                     <MentionWarningDialog targets={quietMentions} canSchedule={canSchedule}

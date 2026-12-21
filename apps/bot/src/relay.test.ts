@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import type {DiscordFile} from './media.js';
 import assert from 'node:assert/strict';
 import type {MessageCreateOptions} from 'discord.js';
 import {TicketRelay} from './relay.js';
@@ -17,22 +18,28 @@ function fakeSolar(overrides: Partial<SolarApi> = {}) {
         relayed: [] as number[],
         undelivered: [] as number[],
         posted: [] as string[],
+        files: [] as DiscordFile[][],
         replies: [] as (string | null)[],
         relayedAs: [] as (string | undefined)[],
         userReactions: [] as string[],
         reactionState: null as ReactionState | null,
         closed: [] as {channelId: string; withdraw: boolean}[],
+        changes: [] as string[],
         open: {kind: 'opened', ticket: ref, waitingAhead: 0} as OpenResult,
     };
     const api: SolarApi = {
+        reportHealth: async () => undefined,
         permanence: async () => ({open: true, closesAt: new Date(0).toISOString()}),
         activeTickets: async () => state.active,
         openTicket: async () => state.open,
-        postUserMessage: async (_c, id, _content, replyTo) => {
+        postUserMessage: async (_c, id, content, replyTo, files = []) => {
             if (state.posted.includes(id)) return 'duplicate';
+            const refused = files.filter(f => !f.url.endsWith('.png')).length;
+            if (!content && files.length && refused === files.length) return 'refused';
             state.posted.push(id);
+            state.files.push(files);
             state.replies.push(replyTo ?? null);
-            return 'saved';
+            return refused ? 'partly' : 'saved';
         },
         pending: async (channelId) => state.active.some(t => t.channelId === channelId)
             ? state.pending.filter(m => !state.relayed.includes(m.id) && !state.undelivered.includes(m.id))
@@ -44,6 +51,7 @@ function fakeSolar(overrides: Partial<SolarApi> = {}) {
         userReaction: async (channelId, messageId, emoji, added) => void state.userReactions.push(`${channelId}:${messageId}:${added ? '+' : '-'}${emoji}`),
         reactionState: async () => state.reactionState,
         markUndelivered: async (id) => void state.undelivered.push(id),
+        userMessageChanged: async (channelId, id, change) => void state.changes.push(`${channelId}:${id}:${change === 'deleted' ? 'deleted' : change.content}`),
         close: async (channelId, withdraw = false) => {
             state.closed.push({channelId, withdraw});
             return true;
@@ -58,9 +66,15 @@ type Outcome = 'sent' | 'unreachable';
 function fakeDiscord(result: () => Outcome | Promise<Outcome> = () => 'sent') {
     const sent: {userId: string; text: string; id: string; replyTo?: string}[] = [];
     const synced: {messageId: string; emojis: string[]}[] = [];
+    const deleted: string[] = [];
+    const cleared: string[] = [];
+    const edited: {messageId: string; text: string}[] = [];
     return {
+        edited,
         sent,
         synced,
+        deleted,
+        cleared,
         port: {
             sendDm: async (userId: string, payload: MessageCreateOptions) => {
                 const r = await result();
@@ -72,6 +86,10 @@ function fakeDiscord(result: () => Outcome | Promise<Outcome> = () => 'sent') {
             },
             typing: async () => undefined,
             syncReactions: async (_userId: string, messageId: string, emojis: string[]) => void synced.push({messageId, emojis}),
+            editDm: async (_userId: string, messageId: string, payload: MessageCreateOptions) =>
+                void edited.push({messageId, text: (payload.embeds?.[0] as {data?: {description?: string}} | undefined)?.data?.description ?? ''}),
+            deleteDm: async (_userId: string, messageId: string) => void deleted.push(messageId),
+            clearDm: async (userId: string) => void cleared.push(userId),
         },
     };
 }
@@ -112,16 +130,26 @@ test('opening outside a permanence or twice is refused by Solar', async () => {
     assert.deepEqual(await relay.open(USER), {kind: 'already_open'});
 });
 
-test('user messages: relayed once, text only, nothing without an écoute', async () => {
+const png = {url: 'https://cdn.discordapp.com/attachments/1/2/photo.png', name: 'photo.png'};
+const pdf = {url: 'https://cdn.discordapp.com/attachments/1/2/doc.pdf', name: 'doc.pdf'};
+
+test('user messages: relayed once with their images, other files refused, nothing without an écoute', async () => {
     const {api, state} = fakeSolar();
     const relay = new TicketRelay(api, fakeDiscord().port, fakeRooms().port, links, quiet);
-    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir', attachments: 0}), 'no_ticket');
+    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir'}), 'no_ticket');
     await relay.open(USER);
-    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir', attachments: 0}), 'relayed');
-    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir', attachments: 0}), 'duplicate');
-    assert.equal(await relay.onUserMessage(USER, {id: '2', content: '', attachments: 1}), 'unsupported');
-    assert.equal(await relay.onUserMessage(USER, {id: '3', content: 'Regarde', attachments: 1}), 'unsupported');
-    assert.deepEqual(state.posted, ['1', '3']);
+    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir'}), 'relayed');
+    assert.equal(await relay.onUserMessage(USER, {id: '1', content: 'Bonsoir'}), 'duplicate');
+    // Nothing at all (a Lottie sticker alone): nothing asked of Solar
+    assert.equal(await relay.onUserMessage(USER, {id: '2', content: '', files: []}), 'unsupported');
+    // An image alone: passed on (Solar checks and copies it)
+    assert.equal(await relay.onUserMessage(USER, {id: '3', content: '', files: [png]}), 'relayed');
+    // A PDF with the text: the text passes, the user is told the file did not
+    assert.equal(await relay.onUserMessage(USER, {id: '4', content: 'Regarde', files: [pdf]}), 'unsupported');
+    // A PDF alone: refused by Solar
+    assert.equal(await relay.onUserMessage(USER, {id: '5', content: '', files: [pdf]}), 'unsupported');
+    assert.deepEqual(state.posted, ['1', '3', '4']);
+    assert.deepEqual(state.files, [[], [png], [pdf]]);
 });
 
 test('volunteer messages: delivered in order, marked, never twice; visitor echoes ignored', async () => {
@@ -218,6 +246,8 @@ test('closing: by the user (told once), by the volunteer (told), or while the bo
     assert.equal(await relay.closeByUser(USER), true);
     await relay.onTicketClosed('chan42', 'user');
     assert.deepEqual(discord.sent, []);
+    // The bot's messages of the écoute leave the private conversation
+    assert.deepEqual(discord.cleared, [USER]);
     assert.equal(rooms.followed.size, 0);
     assert.equal(await relay.closeByUser(USER), false);
 
@@ -262,4 +292,99 @@ test('volunteer messages: sent but not recorded (Solar unreachable) is recorded 
     await relay.resync();
     assert.equal(discord.sent.length, 1);
     assert.deepEqual(state.relayed, [9]);
+});
+
+test('Activity: a notice without the message, replaced by the next one; back to private messages, the unread ones are sent', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER, activity: true}];
+    const discord = fakeDiscord();
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+
+    state.pending = [{id: 1, content: 'Bonsoir, je suis là', timestamp: 1}];
+    await relay.onSolarMessage('chan42', 'volunteer');
+    assert.equal(discord.sent.length, 1);
+    assert.match(discord.sent[0].text, /t'a répondu/);
+    assert.doesNotMatch(discord.sent[0].text, /je suis là/);
+    // Left unread for the Activity
+    assert.deepEqual(state.relayed, []);
+
+    // Nothing new: no second notice
+    await relay.onSolarMessage('chan42', 'volunteer');
+    assert.equal(discord.sent.length, 1);
+
+    // A new answer: a new notice, the previous one deleted
+    state.pending.push({id: 2, content: 'Comment vas-tu ?', timestamp: 2});
+    await relay.onSolarMessage('chan42', 'volunteer');
+    assert.equal(discord.sent.length, 2);
+    assert.deepEqual(discord.deleted, ['d1']);
+
+    // Back to private messages: the notice goes, the messages come
+    await relay.onModeChange('chan42', false);
+    assert.deepEqual(discord.deleted, ['d1', 'd2']);
+    assert.deepEqual(discord.sent.slice(2).map(m => m.text), ['Bonsoir, je suis là', 'Comment vas-tu ?']);
+    assert.deepEqual(state.relayed, [1, 2]);
+});
+
+test('Activity: the mode Solar reports at a resync is applied', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER}];
+    const discord = fakeDiscord();
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+    state.active = [{...ref, discordUserId: USER, activity: true}];
+    state.pending = [{id: 1, content: 'Bonsoir', timestamp: 1}];
+    await relay.resync();
+    await new Promise(r => setTimeout(r, 0));
+    await relay.flush('chan42');
+    assert.equal(discord.sent.length, 1);
+    assert.match(discord.sent[0].text, /t'a répondu/);
+});
+
+test('Activity: the volunteer typing shows nothing in the private messages (the Activity shows it)', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER, activity: true}];
+    const discord = fakeDiscord();
+    let typed = 0;
+    discord.port.typing = async () => {
+        typed++;
+    };
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+    await relay.onVolunteerTyping('chan42', 'volunteer');
+    assert.equal(typed, 0);
+});
+
+test('Activity: a call is announced without its link (joined from the Activity)', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER, activity: true}];
+    const discord = fakeDiscord();
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+    await relay.onVoiceInvite('chan42', 'https://solar.test/vocal/chan42?t=secret', 99);
+    assert.equal(discord.sent.length, 1);
+    assert.match(discord.sent[0].text, /appel/);
+    assert.doesNotMatch(discord.sent[0].text, /secret/);
+});
+
+test('edits and deletions (#76): the person\'s go to Solar, the volunteers\' ones change the private message', async () => {
+    const {api, state} = fakeSolar();
+    state.active = [{...ref, discordUserId: USER}];
+    const discord = fakeDiscord();
+    const relay = new TicketRelay(api, discord.port, fakeRooms().port, links, quiet);
+    await relay.resync();
+
+    await relay.onUserMessageChange(USER, '523456789012345678', {content: ' Pardon, je voulais dire demain '});
+    await relay.onUserMessageChange(USER, '523456789012345678', 'deleted');
+    await relay.onUserMessageChange(USER, '523456789012345678', {content: '   '});
+    await relay.onUserMessageChange('999999999999999999', '523456789012345678', 'deleted');
+    assert.deepEqual(state.changes, ['chan42:523456789012345678:Pardon, je voulais dire demain', 'chan42:523456789012345678:deleted']);
+
+    await relay.onSolarMessageChange('chan42', {discordMessageId: '623456789012345678', content: 'Bonsoir, corrigé', timestamp: 1});
+    await relay.onSolarMessageChange('chan42', {discordMessageId: '623456789012345678', deleted: true});
+    // Not delivered on Discord, or another écoute: nothing
+    await relay.onSolarMessageChange('chan42', {content: 'Sans message Discord'});
+    await relay.onSolarMessageChange('other', {discordMessageId: '723456789012345678', deleted: true});
+    assert.deepEqual(discord.edited, [{messageId: '623456789012345678', text: 'Bonsoir, corrigé'}]);
+    assert.deepEqual(discord.deleted, ['623456789012345678']);
 });

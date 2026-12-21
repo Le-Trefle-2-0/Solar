@@ -1,10 +1,47 @@
 import { memo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 
 import { colors, SOLAR_GREEN } from '@/constants/colors';
 import { formatTime } from '@/lib/format';
-import { authorLabel, isVisitor, type Message } from '@/lib/types';
+import { authorLabel, isVisitor, type Message, type MessageAttachment } from '@/lib/types';
 import { mentionSegments, mentionsToText } from '@/lib/mentions';
+import { API_URL } from '@/lib/config';
+
+/** A GIF sent from the picker of the site (KLIPY), from Tenor or Discord: shown, not as a link */
+const GIF_URL = /^https:\/\/(?:static[0-9]?\.klipy\.com\/[A-Za-z0-9_/.-]+\.(?:gif|webp)|media\.tenor\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.gif)$/;
+const IMAGE_SIDE = 220;
+
+/** The images of a message (and a GIF sent as its only content), a tap opens the whole image */
+function Images({ attachments, gif }: { attachments: MessageAttachment[]; gif: string | null }) {
+  const items = [
+    ...(gif ? [{ key: gif, uri: gif, name: 'GIF', ratio: 1 }] : []),
+    ...attachments.map(a => ({
+      key: a.id,
+      uri: /^https?:/.test(a.url) ? a.url : `${API_URL}${a.url}`,
+      name: a.name,
+      ratio: a.width && a.height ? a.width / a.height : 1,
+    })),
+  ];
+  if (!items.length) return null;
+  return (
+    <View style={styles.images}>
+      {items.map(i => (
+        <Pressable key={i.key} onPress={() => void Linking.openURL(i.uri)} accessibilityRole="imagebutton" accessibilityLabel={`Image ${i.name}, ouvrir`}>
+          <Image
+            source={{ uri: i.uri }}
+            style={[styles.image, items.length === 1
+              ? { width: Math.min(IMAGE_SIDE, IMAGE_SIDE * i.ratio), aspectRatio: i.ratio }
+              : { width: IMAGE_SIDE / 2 - 2, aspectRatio: 1 }]}
+            contentFit="cover"
+            transition={150}
+            autoplay
+          />
+        </Pressable>
+      ))}
+    </View>
+  );
+}
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
@@ -82,6 +119,7 @@ export const MessageBubble = memo(function MessageBubble({ message, mine, showAu
 
   const author = visitor ? 'Personne écoutée' : message.author?.name ?? 'Bénévole';
   const quoted = message.replyID ? replyTo : null;
+  const gif = GIF_URL.test(message.content.trim()) ? message.content.trim() : null;
   return (
     <View style={[styles.row, mine ? styles.rowMine : styles.rowOther]}>
       {showAuthor && !mine && (
@@ -103,11 +141,14 @@ export const MessageBubble = memo(function MessageBubble({ message, mine, showAu
             </Text>
           </View>
         ) : null}
-        <Text style={[styles.text, mine && styles.textMine]}>
-          {segments.map((s, i) => (s.mentionId
-            ? <Text key={i} style={[styles.mention, mine ? styles.mentionInMine : s.mentionId === myId && styles.mentionOfMe]}>{s.text}</Text>
-            : s.text))}
-        </Text>
+        {gif ? null : message.content ? (
+          <Text style={[styles.text, mine && styles.textMine]}>
+            {segments.map((s, i) => (s.mentionId
+              ? <Text key={i} style={[styles.mention, mine ? styles.mentionInMine : s.mentionId === myId && styles.mentionOfMe]}>{s.text}</Text>
+              : s.text))}
+          </Text>
+        ) : null}
+        <Images attachments={message.attachments ?? []} gif={gif} />
         <Text style={[styles.time, mine && styles.timeMine]}>
           {formatTime(message.timestamp)}{message.edited ? ' · modifié' : ''}
         </Text>
@@ -119,6 +160,17 @@ export const MessageBubble = memo(function MessageBubble({ message, mine, showAu
 });
 
 const styles = StyleSheet.create({
+  images: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+    marginTop: 4,
+    maxWidth: IMAGE_SIDE,
+  },
+  image: {
+    borderRadius: 10,
+    backgroundColor: 'rgba(127,127,127,0.15)',
+  },
   row: {
     paddingHorizontal: 12,
     marginVertical: 2,

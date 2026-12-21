@@ -9,6 +9,7 @@ import {
     listGuilds,
     looksLikeToken,
     snowflakeDate,
+    userInstallUrl,
     type DiscordGet,
 } from './discordSetup.js';
 import {open, seal} from './secretBox.js';
@@ -48,12 +49,20 @@ test('token: shape checked before asking Discord, refused tokens explained', asy
 test('invite link: the bot application with the permissions it uses', () => {
     const url = new URL(inviteUrl('1100000000000000000', '818807139295297546'));
     assert.equal(url.searchParams.get('client_id'), '1100000000000000000');
-    assert.equal(url.searchParams.get('scope'), 'bot');
+    assert.equal(url.searchParams.get('scope'), 'bot applications.commands');
     assert.equal(url.searchParams.get('guild_id'), '818807139295297546');
     const permissions = BigInt(url.searchParams.get('permissions')!);
     assert.equal(permissions & (1n << 3n), 0n, 'never administrator');
     assert.notEqual(permissions & (1n << 11n), 0n, 'send messages');
     assert.equal(permissions & ((1n << 4n) | (1n << 28n)), 0n, 'no channel or role management');
+});
+
+test('account link: the application on one\'s own account, its commands only', () => {
+    const url = new URL(userInstallUrl('1100000000000000000'));
+    assert.equal(url.searchParams.get('client_id'), '1100000000000000000');
+    assert.equal(url.searchParams.get('integration_type'), '1');
+    assert.equal(url.searchParams.get('scope'), 'applications.commands');
+    assert.equal(url.searchParams.get('permissions'), null);
 });
 
 test('servers and channels: names, categories and Discord order', async () => {

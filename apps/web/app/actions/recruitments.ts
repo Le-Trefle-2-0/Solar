@@ -7,12 +7,15 @@ import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
 import {revalidatePath} from "next/cache";
 
-import {recruitmentSchema} from "@/lib/recruitments";
+import {applicantName, applicantOf, recruitmentSchema, removedStagesInUse, stagesOf, templatesOf} from "@/lib/recruitments";
+import {getReviewerCandidates} from "@/lib/recruitmentQueries";
 import {renderEmailTemplate} from "@/lib/email-template";
+import {applicationFileUrl, appUrl, mailApplicant, mailRecruitment} from "@/lib/recruitmentMail";
+import {RECRUITMENT_WORKFLOW_KEY, usesSolarApplications} from "@/lib/recruitmentWorkflow";
+import {mailApplicationAnswers, postApplicationAnswersToDiscord} from "@/lib/recruitmentLegacy";
 import {allowPublicAction, TOO_MANY_REQUESTS} from "@/lib/security/actionRateLimit";
 import {emailSubject, escapeDiscord, escapeHtml} from "@/lib/security/escape";
-
-const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
+import {GROQ_CHAT_URL, groqModel} from "@/lib/groq";
 
 async function summarizeDescription(title: string, description: string) {
     if (!process.env.GROQ_API_KEY) {
@@ -25,9 +28,9 @@ async function summarizeDescription(title: string, description: string) {
 Ta tâche est de fournir un résumé court (maximum 2 phrases, environ 30-40 mots) qui donne envie de postuler et explique l'essentiel de la mission.
 Réponds UNIQUEMENT avec un objet JSON au format: {"summary": "ton résumé ici"}.`;
 
-        const model = 'qwen/qwen3.6-27b';
+        const model = await groqModel();
 
-        const response = await fetch(GROQ_API_URL, {
+        const response = await fetch(GROQ_CHAT_URL, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${process.env.GROQ_API_KEY}`,
@@ -50,7 +53,7 @@ Réponds UNIQUEMENT avec un objet JSON au format: {"summary": "ton résumé ici"
 
         if (!response.ok) {
             const error = await response.text();
-            console.error(`Groq API error (${response.status}):`, error);
+            console.error(`Groq API error (${response.status}, ${model}):`, error);
             return null;
         }
 
@@ -74,68 +77,32 @@ Réponds UNIQUEMENT avec un objet JSON au format: {"summary": "ton résumé ici"
     }
 }
 
-/** At most this many characters per answer, and of Discord messages per application. */
+/** At most this many characters per answer. */
 const MAX_ANSWER_LENGTH = 10_000;
-const MAX_DISCORD_MESSAGES = 6;
+
 
 /**
- * Posts an application to the recruitment's Discord webhook: answers shown as typed (no
- * formatting, link or mention), split over a bounded number of messages (#265).
+ * Tells the recruitment's Discord channel that an application arrived: the recruitment and a link
+ * to it in Solar, never the person's name or answers (they stay in Solar).
  */
-async function sendApplicationToDiscord(webhook: string, title: string, answers: { label: string; value: string }[]) {
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://letrefle.org";
-    const fields: { name: string; value: string; inline: boolean }[] = [];
-    for (const {label, value} of answers) {
-        const text = escapeDiscord(value || "Non renseigné");
-        const name = escapeDiscord(label).slice(0, 200);
-        // Discord: 1024 characters per field value
-        for (let i = 0, part = 1; i < text.length; i += 1000, part++) {
-            fields.push({name: part === 1 ? name : `${name} (suite ${part})`, value: text.slice(i, i + 1000), inline: false});
-        }
-    }
-
-    const messages: typeof fields[] = [];
-    let current: typeof fields = [];
-    let length = 0;
-    for (const field of fields) {
-        const size = field.name.length + field.value.length;
-        if (current.length >= 15 || length + size > 5000) {
-            messages.push(current);
-            current = [];
-            length = 0;
-        }
-        current.push(field);
-        length += size;
-    }
-    if (current.length) messages.push(current);
-
-    const safeTitle = escapeDiscord(title).slice(0, 200);
-    for (const [index, chunk] of messages.slice(0, MAX_DISCORD_MESSAGES).entries()) {
-        const first = index === 0;
-        const response = await fetch(webhook, {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({
-                username: "Recrutement - Le Trèfle",
-                avatar_url: `${appUrl}/Logomark1024_marges.png`,
-                // Never ping anyone, whatever the text says
-                allowed_mentions: {parse: []},
-                embeds: [{
-                    title: first ? `Nouvelle candidature : ${safeTitle}` : `Suite candidature : ${safeTitle}`,
-                    color: 0x5865F2,
-                    fields: chunk,
-                    footer: first ? {text: `Candidature envoyée le ${new Date().toLocaleString("fr-FR")}`} : undefined,
-                    timestamp: first ? new Date().toISOString() : undefined,
-                }],
-            }),
-        });
-        if (!response.ok) console.error(`Discord webhook error (${response.status}):`, await response.text());
-        // Small delay to avoid rate limits
-        await new Promise(resolve => setTimeout(resolve, 500));
-    }
-    if (messages.length > MAX_DISCORD_MESSAGES) {
-        console.warn(`[recruitments] application cut on Discord after ${MAX_DISCORD_MESSAGES} messages; the e-mail has it all`);
-    }
+async function announceApplicationOnDiscord(webhook: string, title: string, applicationId: string) {
+    const response = await fetch(webhook, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            username: "Recrutement - Le Trèfle",
+            avatar_url: `${appUrl()}/Logomark1024_marges.png`,
+            // Never ping anyone, whatever the title says
+            allowed_mentions: {parse: []},
+            embeds: [{
+                title: `Nouvelle candidature : ${escapeDiscord(title).slice(0, 200)}`,
+                description: `[Ouvrir la candidature dans Solar](${applicationFileUrl(applicationId)})`,
+                color: 0x5865F2,
+                timestamp: new Date().toISOString(),
+            }],
+        }),
+    });
+    if (!response.ok) console.error(`Discord webhook error (${response.status}):`, await response.text());
 }
 
 export async function applyToRecruitment(recruitmentId: string, data: Record<string, any>) {
@@ -148,8 +115,6 @@ export async function applyToRecruitment(recruitmentId: string, data: Record<str
         return {error: "Ce recrutement n'est plus disponible."};
     }
 
-    const {getResendClient} = await import("@/lib/resend");
-    const resend = getResendClient();
 
     // Only the fields of this recruitment, each bounded: never keys chosen by the sender (#265)
     const recruitmentFields = (recruitment.fields as any[]).filter(f => f && typeof f.name === "string");
@@ -183,56 +148,70 @@ export async function applyToRecruitment(recruitmentId: string, data: Record<str
         answers.push({label: String(field.label ?? field.name).slice(0, 200), value});
     }
 
-    const answer = (name: string) => {
-        const raw = data?.[name];
-        return typeof raw === "string" ? raw.trim().slice(0, 200) : "";
-    };
-    const email = answer("email");
-    const applicantEmail = z.string().email().safeParse(email).success ? email : "noreply@solar.letrefle.org";
-    const applicantName = `${answer("firstName")} ${answer("lastName")}`.trim() || "Candidat";
+    const applicant = applicantOf(data);
 
-    const fieldsHtml = answers
-        .map(({label, value}) => `<p><strong>${escapeHtml(label)} :</strong> ${escapeHtml(value || "Non renseigné", {lineBreaks: true})}</p>`)
-        .join("");
-
-    const {html} = renderEmailTemplate({
-        title: `Nouvelle candidature : ${escapeHtml(recruitment.title)}`,
-        content: `
-            <div style="margin-bottom: 20px;">
-                ${fieldsHtml}
-            </div>
-        `,
-        footer: `Candidature envoyée le ${new Date().toLocaleString("fr-FR")}`
-    });
-
-    try {
-        const {error} = await resend.emails.send({
-            from: "Le Trèfle 2.0 <noreply@solar.letrefle.org>",
-            to: recruitment.contactEmail || "contact@letrefle.org",
-            replyTo: applicantEmail,
-            subject: emailSubject(`[Recrutement] ${recruitment.title} - ${applicantName}`),
-            html,
-        });
-
-        if (error) {
-            console.error("Resend error:", error);
+    // As before Solar kept applications (until the switch in Recrutement): every answer by e-mail and on Discord
+    if (!await usesSolarApplications()) {
+        if (!await mailApplicationAnswers(recruitment, answers, {name: applicantName(applicant) || "Candidat", email: applicant.email})) {
             // Technical details stay in the server logs (#275)
             return {error: "Votre candidature n'a pas pu être envoyée. Réessayez plus tard."};
         }
-
         if (recruitment.discordWebhook) {
             try {
-                await sendApplicationToDiscord(recruitment.discordWebhook, recruitment.title, answers);
+                await postApplicationAnswersToDiscord(recruitment.discordWebhook, recruitment.title, answers);
             } catch (discordErr) {
                 console.error("Failed to send to Discord webhook:", discordErr);
             }
         }
-
         return {success: true};
-    } catch (err) {
-        console.error("Failed to send application email:", err);
-        return {error: "Une erreur est survenue lors de l'envoi de votre candidature."};
     }
+
+    // Kept in Solar first: the e-mails and Discord only say it arrived
+    const stages = stagesOf(recruitment.stages);
+    let applicationId: string;
+    try {
+        const application = await prisma.recruitmentApplication.create({
+            data: {
+                recruitmentId,
+                firstName: applicant.firstName,
+                lastName: applicant.lastName,
+                email: applicant.email ?? "",
+                answers,
+                stage: stages[0].id,
+                events: {create: {kind: "received"}},
+            },
+            select: {id: true},
+        });
+        applicationId = application.id;
+    } catch (err) {
+        console.error("[recruitments] application not saved:", err);
+        return {error: "Une erreur est survenue lors de l'envoi de votre candidature. Réessayez plus tard."};
+    }
+
+    const name = applicantName(applicant);
+    const safeTitle = escapeHtml(recruitment.title);
+
+    // The recruitment's inbox: who applied, and where to read it
+    await mailRecruitment(recruitment.contactEmail, applicationId, `[Recrutement] ${recruitment.title} - ${name}`,
+        `<strong>${escapeHtml(name)}</strong> a candidaté au recrutement « ${safeTitle} ».`, applicant.email);
+
+    // The person: their application arrived, and their private link
+    if (applicant.email) {
+        await mailApplicant(applicant.email, applicationId, `Votre candidature : ${recruitment.title}`, "Votre candidature est bien arrivée", `
+            <p>Bonjour ${escapeHtml(applicant.firstName)},</p>
+            <p>Merci pour votre candidature au poste « ${safeTitle} » au Trèfle 2.0. Elle est bien arrivée, et l'équipe de recrutement va la lire.</p>
+            <p>Vous pouvez suivre où elle en est, et nous écrire, avec le lien ci-dessous.</p>`, {replyTo: recruitment.contactEmail});
+    }
+
+    if (recruitment.discordWebhook) {
+        try {
+            await announceApplicationOnDiscord(recruitment.discordWebhook, recruitment.title, applicationId);
+        } catch (discordErr) {
+            console.error("Failed to send to Discord webhook:", discordErr);
+        }
+    }
+
+    return {success: true};
 }
 
 /**
@@ -287,6 +266,44 @@ async function notifyWaitlist(id: string, title: string) {
     }
 }
 
+/** The responsables kept from a form: only members who may handle applications. Not exported (it would be an action). */
+async function allowedResponsables(ids: string[]): Promise<string[]> {
+    const allowed = new Set((await getReviewerCandidates()).map(c => c.id));
+    return [...new Set(ids)].filter(id => allowed.has(id));
+}
+
+/** The interviewers kept from a form: members who may handle applications, each once. */
+async function allowedInterviewers(list: {userId: string; required: boolean}[]) {
+    const allowed = new Set(await allowedResponsables(list.map(i => i.userId)));
+    const seen = new Set<string>();
+    return list.filter(i => allowed.has(i.userId) && !seen.has(i.userId) && seen.add(i.userId));
+}
+
+/** A pôle that exists, or none. */
+async function existingCategory(id: string | null): Promise<string | null> {
+    if (!id) return null;
+    return (await prisma.recruitmentCategory.findUnique({where: {id}, select: {id: true}}))?.id ?? null;
+}
+
+/** What the admin list shows of a recruitment after it is saved. */
+async function recruitmentRow(id: string) {
+    const r = await prisma.recruitment.findUniqueOrThrow({
+        where: {id},
+        include: {
+            _count: {select: {waitlist: true, applications: true}},
+            interviewers: {select: {userId: true, required: true}, orderBy: {createdAt: "asc"}},
+        },
+    });
+    const {_count, ...recruitment} = r;
+    return {
+        ...recruitment,
+        stages: stagesOf(recruitment.stages),
+        messageTemplates: templatesOf(recruitment.messageTemplates),
+        waitingCount: _count.waitlist,
+        applicationCount: _count.applications,
+    };
+}
+
 export async function createRecruitment(data: z.infer<typeof recruitmentSchema>) {
     const session = await auth.api.getSession({
         headers: await headers(),
@@ -319,11 +336,18 @@ export async function createRecruitment(data: z.infer<typeof recruitmentSchema>)
             discordWebhook: validated.discordWebhook,
             fields: validated.fields as any,
             enabled: validated.enabled,
+            stages: validated.stages,
+            messageTemplates: validated.messageTemplates,
+            memberRole: validated.memberRole || null,
+            categoryId: await existingCategory(validated.categoryId),
+            interviewDurationMin: validated.interviewDurationMin,
+            interviewMinPeople: validated.interviewMinPeople,
+            interviewers: {create: await allowedInterviewers(validated.interviewers)},
         },
     });
 
     revalidatePath("/app/recruitments");
-    return {...recruitment, waitingCount: 0};
+    return recruitmentRow(recruitment.id);
 }
 
 export async function updateRecruitment(id: string, data: z.infer<typeof recruitmentSchema>) {
@@ -342,11 +366,21 @@ export async function updateRecruitment(id: string, data: z.infer<typeof recruit
 
     const oldRecruitment = await prisma.recruitment.findUnique({
         where: {id},
-        select: {enabled: true, title: true, description: true, shortDescription: true},
+        select: {enabled: true, title: true, description: true, shortDescription: true, stages: true},
     });
 
     if (!oldRecruitment) {
         throw new Error("Recrutement introuvable");
+    }
+
+    // A step still holding applications stays: they would no longer be anywhere
+    const counts = Object.fromEntries((await prisma.recruitmentApplication.groupBy({
+        by: ["stage"], where: {recruitmentId: id}, _count: {_all: true},
+    })).map(g => [g.stage, g._count._all]));
+    const inUse = removedStagesInUse(stagesOf(oldRecruitment.stages), validated.stages, counts);
+    if (inUse.length) {
+        // Returned, not thrown: a thrown message never reaches the page in production
+        return {error: `Des candidatures sont encore à l'étape « ${inUse[0].label} » : déplacez-les avant de la retirer.`};
     }
 
     let shortDescription = validated.shortDescription;
@@ -373,6 +407,13 @@ export async function updateRecruitment(id: string, data: z.infer<typeof recruit
             discordWebhook: validated.discordWebhook,
             fields: validated.fields as any,
             enabled: validated.enabled,
+            stages: validated.stages,
+            messageTemplates: validated.messageTemplates,
+            memberRole: validated.memberRole || null,
+            categoryId: await existingCategory(validated.categoryId),
+            interviewDurationMin: validated.interviewDurationMin,
+            interviewMinPeople: validated.interviewMinPeople,
+            interviewers: {deleteMany: {}, create: await allowedInterviewers(validated.interviewers)},
         },
     });
 
@@ -381,7 +422,7 @@ export async function updateRecruitment(id: string, data: z.infer<typeof recruit
 
     revalidatePath("/app/recruitments");
     revalidatePath(`/benevoles/${id}`);
-    return {...recruitment, waitingCount: await prisma.recruitmentWaitlist.count({where: {recruitmentId: id}})};
+    return recruitmentRow(id);
 }
 
 export async function deleteRecruitment(id: string) {
@@ -435,7 +476,7 @@ export async function toggleRecruitment(id: string, enabled: boolean) {
 
     revalidatePath("/app/recruitments");
     revalidatePath(`/benevoles/${id}`);
-    return {...recruitment, waitingCount: await prisma.recruitmentWaitlist.count({where: {recruitmentId: id}})};
+    return recruitmentRow(id);
 }
 
 /** Puts the recruitments in this order, in the admin as on the public page (closed ones still after open ones). */
@@ -497,4 +538,60 @@ export async function joinWaitlist(recruitmentId: string, email: string) {
         console.error("Failed to join waitlist:", err);
         return {error: "Une erreur est survenue lors de l'inscription à la liste d'attente."};
     }
+}
+
+/**
+ * The switch between the two ways applications go (lib/recruitmentWorkflow.ts), for every
+ * recruitment at once: by e-mail as before, or kept and handled in Solar.
+ */
+export async function setRecruitmentWorkflow(solar: boolean): Promise<{success: true} | {error: string}> {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "recruitments.manage")) return {error: "Non autorisé"};
+    const value = solar ? "solar" : "email";
+    await prisma.settings.upsert({where: {key: RECRUITMENT_WORKFLOW_KEY}, create: {key: RECRUITMENT_WORKFLOW_KEY, value}, update: {value}});
+    revalidatePath("/app/recruitments", "layout");
+    return {success: true};
+}
+
+// ---- Pôles: who handles the applications of their recruitments ----
+
+const categorySchema = z.object({
+    name: z.string().trim().min(1, "Le nom est obligatoire").max(100),
+    memberIds: z.array(z.string().min(1).max(64)).max(20),
+});
+
+async function managesRecruitments() {
+    const access = await getAccess();
+    return !!access && can(access.permissions, "recruitments.manage");
+}
+
+/** Creates a pôle, or renames one and sets its responsables. */
+export async function saveCategory(id: string | null, input: z.input<typeof categorySchema>): Promise<{success: true} | {error: string}> {
+    if (!await managesRecruitments()) return {error: "Non autorisé"};
+    const parsed = categorySchema.safeParse(input);
+    if (!parsed.success) return {error: parsed.error.issues[0]?.message ?? "Pôle invalide"};
+    const memberIds = await allowedResponsables(parsed.data.memberIds);
+    if (id) {
+        const found = await prisma.recruitmentCategory.findUnique({where: {id}, select: {id: true}});
+        if (!found) return {error: "Ce pôle n'existe plus."};
+        await prisma.recruitmentCategory.update({
+            where: {id},
+            data: {name: parsed.data.name, members: {deleteMany: {}, create: memberIds.map(userId => ({userId}))}},
+        });
+    } else {
+        const last = await prisma.recruitmentCategory.aggregate({_max: {order: true}});
+        await prisma.recruitmentCategory.create({
+            data: {name: parsed.data.name, order: (last._max.order ?? 0) + 1, members: {create: memberIds.map(userId => ({userId}))}},
+        });
+    }
+    revalidatePath("/app/recruitments", "layout");
+    return {success: true};
+}
+
+/** Deletes a pôle: its recruitments keep going, without responsables until given another. */
+export async function deleteCategory(id: string): Promise<{success: true} | {error: string}> {
+    if (!await managesRecruitments()) return {error: "Non autorisé"};
+    await prisma.recruitmentCategory.deleteMany({where: {id: String(id)}});
+    revalidatePath("/app/recruitments", "layout");
+    return {success: true};
 }

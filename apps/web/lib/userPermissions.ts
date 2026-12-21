@@ -73,8 +73,16 @@ export interface Access {
 export async function getAccess(): Promise<Access | null> {
     const session = await auth.api.getSession({headers: await headers()});
     if (!session) return null;
+    return getAccessFor(session.user.id);
+}
+
+/**
+ * The same, for a member known otherwise than by their session cookie: an AI client acting for
+ * them (MCP, app/api/mcp), whose token was checked.
+ */
+export async function getAccessFor(userId: string): Promise<Access | null> {
     const user = await prisma.user.findUnique({
-        where: {id: session.user.id},
+        where: {id: userId},
         select: {id: true, role: true, ...STANDING_SELECT},
     });
     if (!user || isBanned(user)) return null;

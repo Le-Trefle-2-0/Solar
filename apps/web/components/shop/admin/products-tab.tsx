@@ -1,6 +1,7 @@
 "use client";
 
 import {useRef, useState} from "react";
+import {usePointerReorder} from "@/hooks/use-pointer-reorder";
 import Link from "next/link";
 import {toast} from "sonner";
 import {ArrowLeft, ArrowRight, Edit, ExternalLink, GripVertical, ImagePlus, Loader2, Plus, Trash2, X} from "lucide-react";
@@ -30,7 +31,6 @@ type Setter = (update: (products: AdminProduct[]) => AdminProduct[]) => void;
 
 export function ProductsTab({products, setProducts}: {products: AdminProduct[]; setProducts: Setter}) {
     const [editing, setEditing] = useState<AdminProduct | "new" | null>(null);
-    const [dragged, setDragged] = useState<number | null>(null);
     const [confirm, confirmDialog] = useConfirm();
 
     const saveOrder = async (list: AdminProduct[]) => {
@@ -42,13 +42,22 @@ export function ProductsTab({products, setProducts}: {products: AdminProduct[]; 
     };
 
     const moveTo = (from: number, to: number) => {
-        if (to < 0 || to >= products.length || from === to) return null;
+        if (from < 0 || to < 0 || to >= products.length || from === to) return null;
         const list = [...products];
         const [moved] = list.splice(from, 1);
         list.splice(to, 0, moved);
         setProducts(() => list);
         return list;
     };
+
+    // Dragged by the handle (mouse, pen or finger): the article under it takes the dragged one's place
+    const reorder = usePointerReorder({
+        onOver: (from, to) => {
+            const target = products.findIndex(p => p.id === to);
+            return moveTo(products.findIndex(p => p.id === from), target) ? from : null;
+        },
+        onEnd: moved => { if (moved) saveOrder(products); },
+    });
 
     /** Keyboard alternative to dragging (Alt + ↑ / ↓ on the article): one place up or down. */
     const step = (index: number, delta: -1 | 1) => {
@@ -81,7 +90,7 @@ export function ProductsTab({products, setProducts}: {products: AdminProduct[]; 
             ) : (
                 <>
                     <p className="text-sm text-muted-foreground">
-                        Glissez les articles pour choisir leur ordre dans la boutique (au clavier : Alt + ↑ / ↓).
+                        Glissez les articles par leur poignée pour choisir leur ordre dans la boutique (au clavier : Alt + ↑ / ↓).
                         Les trois premiers en vente s&apos;affichent sur la page d&apos;accueil.
                     </p>
                     <ul className="flex max-w-4xl flex-col gap-2">
@@ -90,24 +99,11 @@ export function ProductsTab({products, setProducts}: {products: AdminProduct[]; 
                             const stock = p.variants.every(v => v.stock === null) ? null
                                 : p.variants.reduce((s, v) => s + Math.max(0, v.stock ?? 0), 0);
                             return (
-                                <li key={p.id} draggable
-                                    onDragStart={e => {
-                                        setDragged(index);
-                                        e.dataTransfer.effectAllowed = "move";
-                                    }}
-                                    onDragOver={e => {
-                                        e.preventDefault();
-                                        if (dragged === null || dragged === index) return;
-                                        moveTo(dragged, index);
-                                        setDragged(index);
-                                    }}
-                                    onDragEnd={() => {
-                                        if (dragged !== null) saveOrder(products);
-                                        setDragged(null);
-                                    }}
+                                <li key={p.id} {...reorder.item(p.id)}
                                     className={cn("flex items-center gap-3 rounded-xl border bg-card p-2 pr-3 transition",
-                                        dragged === index && "border-dashed border-primary opacity-40")}>
-                                    <button type="button" className="cursor-grab rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"
+                                        reorder.dragged === p.id && "border-dashed border-primary opacity-40")}>
+                                    <button type="button" className="cursor-grab touch-none select-none rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"
+                                            {...reorder.handle(p.id)}
                                             aria-label={`Déplacer « ${p.name} » (Alt + flèche haut ou bas)`}
                                             onKeyDown={e => {
                                                 if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;

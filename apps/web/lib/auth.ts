@@ -35,6 +35,16 @@ const AVATAR_DATA_URL = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=
 const OWNER_SETTING_KEY = "owner_user_id";
 import {passkey} from "@better-auth/passkey";
 import {expo} from "@better-auth/expo";
+import {mcp} from "@better-auth/mcp";
+import {cimd} from "@better-auth/cimd";
+import {fetchClientMetadataResource} from "@better-auth/cimd/node";
+import {MCP_CONSENT_PAGE, MCP_RESOURCE, MCP_SCOPES} from "./mcp/config";
+
+/** OAuth provider endpoints no screen uses (the /admin/oauth2/… ones fall under /admin/ below) */
+const MCP_CLOSED_ENDPOINTS = new Set([
+    "/oauth2/create-client", "/oauth2/get-client", "/oauth2/get-clients", "/oauth2/update-client",
+    "/oauth2/delete-client", "/oauth2/client/rotate-secret", "/oauth2/update-consent",
+]);
 
 // No sign-in by e-mail code: the app never offered it, and it bypassed the second factor and
 // could send codes to any address (#251, #252).
@@ -90,6 +100,25 @@ const pluginList: any[] = [
     // After expo(): what a session alone may not do (recent sign-in to add a way in or change the
     // address), and the mobile Discord sign-in kept to the app that began it
     accountGuards(),
+    // AI clients (Claude, ChatGPT…) through the MCP server (/api/mcp): an OAuth 2.1 provider
+    // whose tokens are signed by the jwt plugin above and bound to that endpoint only. A member
+    // signs in as usual, then allows the client on the consent page (app/oauth/consent).
+    mcp({
+        resource: MCP_RESOURCE,
+        loginPage: MCP_CONSENT_PAGE,
+        consentPage: MCP_CONSENT_PAGE,
+        scopes: ["openid", "profile", "email", "offline_access", ...MCP_SCOPES],
+        // Clients register themselves: by their own metadata document (CIMD, below), or the
+        // older way, by posting it (most clients still do). A registration gives nothing by
+        // itself: a member has to allow the client, and its tokens carry that member's rights
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultScopes: ["openid", "profile", "offline_access", "solar:read"],
+        clientRegistrationAllowedScopes: ["openid", "profile", "email", "offline_access", ...MCP_SCOPES],
+        // Some MCP clients leave application_type out
+        clientRegistrationDefaultApplicationType: "infer",
+    }),
+    cimd({fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28"}),
 ];
 
 // The OpenAPI reference loads a third-party script: development only (#282)
@@ -239,6 +268,12 @@ export const auth = betterAuth({
                 || ((endpoint === "/sign-in/username" || endpoint === "/is-username-available")
                     && process.env.AUTH_USERNAME_SIGN_IN !== "true")
                 || (endpoint.startsWith("/organization/") && process.env.AUTH_ORGANIZATIONS !== "true")) {
+                throw new APIError("NOT_FOUND", {message: "Not available"});
+            }
+            // AI clients (mcp plugin): they register themselves (/oauth2/register); members only
+            // allow them, list them and take their access back (/oauth2/get-consents, settings).
+            // Clients made, read or changed by hand, and consents widened, are not for anyone
+            if (MCP_CLOSED_ENDPOINTS.has(endpoint)) {
                 throw new APIError("NOT_FOUND", {message: "Not available"});
             }
             // Verification e-mails only follow a change of address from the settings page: nobody

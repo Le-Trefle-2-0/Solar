@@ -800,3 +800,100 @@ html[data-dive="out"]::view-transition-old(.dive-msg),
 html[data-dive="out"]::view-transition-new(.dive-msg) {
     animation-duration: 560ms;
 }
+
+/*
+ * Home page background. The sections paint none of their own: the green of the top eases out over a long way
+ * (many stops, so that its end draws no line), soft patches of colour sit behind the sections (Bubble), and a
+ * fine grain over them breaks the steps a gradient this pale would show on a screen.
+ */
+.home-top-glow {
+    --glow: var(--primary);
+    background: linear-gradient(to bottom,
+        color-mix(in oklab, var(--glow) 11%, transparent) 0%,
+        color-mix(in oklab, var(--glow) 9%, transparent) 20%,
+        color-mix(in oklab, var(--glow) 6.5%, transparent) 38%,
+        color-mix(in oklab, var(--glow) 4%, transparent) 55%,
+        color-mix(in oklab, var(--glow) 2%, transparent) 72%,
+        color-mix(in oklab, var(--glow) 0.7%, transparent) 87%,
+        transparent 100%);
+}
+
+.dark .home-top-glow {
+    --glow: color-mix(in oklab, var(--primary) 50%, transparent);
+}
+
+.home-bubble {
+    --bubble-alpha: 18%;
+    background: radial-gradient(closest-side,
+        color-mix(in oklab, var(--bubble) var(--bubble-alpha), transparent) 0%,
+        color-mix(in oklab, var(--bubble) calc(var(--bubble-alpha) * 0.78), transparent) 25%,
+        color-mix(in oklab, var(--bubble) calc(var(--bubble-alpha) * 0.48), transparent) 50%,
+        color-mix(in oklab, var(--bubble) calc(var(--bubble-alpha) * 0.2), transparent) 72%,
+        color-mix(in oklab, var(--bubble) calc(var(--bubble-alpha) * 0.06), transparent) 88%,
+        transparent 100%);
+}
+
+.home-bubble-green {
+    --bubble: var(--primary);
+}
+
+.home-bubble-discord {
+    --bubble: #5865F2;
+    --bubble-alpha: 15%;
+}
+
+.dark .home-bubble-green {
+    --bubble-alpha: 8%;
+}
+
+.dark .home-bubble-discord {
+    --bubble-alpha: 18%;
+}
+
+.home-grain {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    opacity: 0.06;
+}
+
+/* The press cards lean a little in the strip, more around the message, float there, and straighten when pointed at */
+.press-card {
+    rotate: calc(var(--press-rotate) * 0.4);
+    transition: rotate 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), scale 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s, filter 0.35s;
+}
+
+.press-card > a {
+    transition: box-shadow 0.35s;
+}
+
+.press-card:hover > a {
+    box-shadow: 0 20px 40px rgb(32 32 32 / 0.18);
+}
+
+@keyframes press-float {
+    0%, 100% { translate: 0 0; }
+    50% { translate: 0 -6px; }
+}
+
+@media (min-width: 80rem) {
+    .press-card {
+        rotate: var(--press-rotate);
+        animation: press-float 7s ease-in-out infinite;
+        animation-delay: var(--press-delay);
+    }
+
+    .press-card:hover,
+    .press-card:focus-within {
+        rotate: 0deg;
+        scale: 1.06;
+        z-index: 10;
+        opacity: 1;
+        filter: none;
+        animation-play-state: paused;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .press-card {
+        animation: none;
+    }
+}

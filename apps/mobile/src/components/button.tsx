@@ -2,12 +2,13 @@ import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 
 import { colors, SOLAR_GREEN } from '@/constants/colors';
 
-/** The main action of a screen, in Solar's green. */
-export function PrimaryButton({ title, onPress, loading = false, disabled = false }: {
+/** The main action of a screen, in Solar's green; in red when it refuses or removes something. */
+export function PrimaryButton({ title, onPress, loading = false, disabled = false, destructive = false }: {
   title: string;
   onPress: () => void;
   loading?: boolean;
   disabled?: boolean;
+  destructive?: boolean;
 }) {
   const inactive = disabled || loading;
   return (
@@ -16,8 +17,8 @@ export function PrimaryButton({ title, onPress, loading = false, disabled = fals
       accessibilityState={{ disabled: inactive, busy: loading }}
       disabled={inactive}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { opacity: inactive ? 0.5 : pressed ? 0.8 : 1 }]}>
-      {loading ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.title}>{title}</Text>}
+      style={({ pressed }) => [styles.button, destructive && { backgroundColor: colors.danger }, { opacity: inactive ? 0.5 : pressed ? 0.8 : 1 }]}>
+      {loading ? <ActivityIndicator color={destructive ? 'white' : colors.onAccent} /> : <Text style={[styles.title, destructive && { color: 'white' }]}>{title}</Text>}
     </Pressable>
   );
 }

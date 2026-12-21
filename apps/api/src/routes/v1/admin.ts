@@ -5,7 +5,7 @@ import {authenticate} from '../../auth.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {getActor, hasPermission, OWNER_SETTING_KEY} from '../../lib/permissions.js';
 import {registerRolesRoutes} from './roles.js';
-import {parseStatsRange} from '../../lib/statsRange.js';
+import {attended, parseStatsRange, permanenceHalf} from '../../lib/statsRange.js';
 import {z} from 'zod';
 import {DISCORD_ID, DiscordProfileError, downloadAvatar, fetchDiscordProfile} from '../../lib/discordProfiles.js';
 import {syncTeamPerson} from '../../lib/teamDiscordSync.js';
@@ -558,7 +558,7 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         });
 
         // 4. Time-series data
-        const timeSeries: Record<string, { date: string, volume: number, duration: number, volunteer: number }> = {};
+        const timeSeries: Record<string, StatsPoint> = {};
 
         // Group key, in the server's local time throughout. The day used to come from toISOString
         // (UTC) while the points started at local midnight: away from UTC, every day and week moved
@@ -590,7 +590,7 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         while (current <= endDate) {
             const key = getGroupKey(current);
             if (!timeSeries[key]) {
-                timeSeries[key] = {date: key, volume: 0, duration: 0, volunteer: 0};
+                timeSeries[key] = {date: key, volume: 0, duration: 0, volunteer: 0, unattended: 0, volunteers: 0, firstHalf: 0, secondHalf: 0};
             }
 
             if (interval === 'month') {
@@ -602,6 +602,13 @@ export async function registerAdminRoutes(app: FastifyInstance) {
             }
         }
 
+        // The permanences of the period, to place each écoute in the first or second half of its own (#14)
+        const permanences = await prisma.event.findMany({
+            where: {cancelledAt: null, start: {lte: endDate}, end: {gte: new Date(startDate.getTime() - 24 * 3600_000)}},
+            select: {start: true, end: true},
+            orderBy: {start: 'asc'},
+        });
+
         // Fill ticket data
         tickets.forEach(ticket => {
             const key = getGroupKey(ticket.createdAt);
@@ -609,8 +616,28 @@ export async function registerAdminRoutes(app: FastifyInstance) {
                 timeSeries[key].volume += 1;
                 const duration = (ticket as any).calculatedDuration || 0;
                 timeSeries[key].duration += duration;
+                // Never taken in charge (NPEC): the person left before a volunteer answered
+                if (!attended(ticket)) timeSeries[key].unattended += 1;
+                const half = permanenceHalf(ticket.createdAt, permanences);
+                if (half === 1) timeSeries[key].firstHalf += 1;
+                else if (half === 2) timeSeries[key].secondHalf += 1;
             }
         });
+
+        // Volunteers available: those who joined a permanence (« Rejoindre la permanence »),
+        // each counted once per day, week or month
+        const presences = await prisma.permanencePresence.findMany({
+            where: {joinedAt: {gte: startDate, lte: endDate}},
+            select: {userId: true, joinedAt: true},
+        });
+        const present = new Map<string, Set<string>>();
+        for (const p of presences) {
+            const key = getGroupKey(p.joinedAt);
+            if (!timeSeries[key]) continue;
+            if (!present.has(key)) present.set(key, new Set());
+            present.get(key)!.add(p.userId);
+        }
+        for (const [key, users] of present) timeSeries[key].volunteers = users.size;
 
         // Fill volunteer data
         registrations.forEach(reg => {
@@ -625,6 +652,7 @@ export async function registerAdminRoutes(app: FastifyInstance) {
 
         return reply.send({
             volume,
+            unattended: tickets.filter(t => !attended(t)).length,
             totalDuration,
             totalVolunteerSeconds,
             categoryCounts,
@@ -635,3 +663,18 @@ export async function registerAdminRoutes(app: FastifyInstance) {
         });
     });
 }
+
+type StatsPoint = {
+    date: string;
+    volume: number;
+    duration: number;
+    volunteer: number;
+    /** Écoutes never taken in charge (NPEC) */
+    unattended: number;
+    /** Distinct volunteers who joined a permanence */
+    volunteers: number;
+    /** Écoutes opened in the first or second half of their permanence */
+    firstHalf: number;
+    secondHalf: number;
+};
+

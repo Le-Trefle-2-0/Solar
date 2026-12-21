@@ -1,12 +1,10 @@
 generator client {
-  provider      = "prisma-client-js"
-  output        = "../generated/prisma"
-  binaryTargets = ["native", "windows", "debian-openssl-3.0.x", "linux-musl"]
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
 }
 
 datasource db {
   provider = "mysql"
-  url      = env("DATABASE_URL")
 }
 
 model Newsletter {
@@ -36,62 +34,62 @@ model NewsletterSubscriber {
 }
 
 model User {
-  id                     String                  @id
-  name                   String                  @db.Text
-  email                  String                  @unique
+  id                     String                            @id
+  name                   String                            @db.Text
+  email                  String                            @unique
   emailVerified          Boolean
-  image                  String?                 @db.LongText
+  image                  String?                           @db.LongText
   createdAt              DateTime
   updatedAt              DateTime
   banExpires             DateTime?
-  banReason              String?                 @db.Text
+  banReason              String?                           @db.Text
   banned                 Boolean?
-  role                   String?                 @db.Text
+  role                   String?                           @db.Text
   twoFactorEnabled       Boolean?
-  displayUsername        String?                 @db.Text
-  username               String?                 @unique
+  displayUsername        String?                           @db.Text
+  username               String?                           @unique
   documentsRenewalAt     DateTime?
   /// Last sign-in (any method), to spot volunteers who no longer come
   lastLoginAt            DateTime?
   /// Last "we miss you" e-mail sent from the Bénévoles page
   lastReminderAt         DateTime?
   documentsSentAt        DateTime?
-  documentsStatus        String?                 @default("missing")
-  documentsText          String?                 @db.Text
+  documentsStatus        String?                           @default("missing")
+  documentsText          String?                           @db.Text
   documentsValidatedAt   DateTime?
-  addressCity            String?                 @db.Text
-  addressNumber          String?                 @db.Text
-  addressPostalCode      String?                 @db.Text
-  addressStreet          String?                 @db.Text
+  addressCity            String?                           @db.Text
+  addressNumber          String?                           @db.Text
+  addressPostalCode      String?                           @db.Text
+  addressStreet          String?                           @db.Text
   birthDate              DateTime?
   /// Given with the membership documents, to reach the volunteer
-  phoneNumber            String?                 @db.VarChar(40)
+  phoneNumber            String?                           @db.VarChar(40)
   casierFileId           String?
-  casierRejectReason     String?                 @db.Text
-  casierStatus           String?                 @default("missing")
-  firstName              String?                 @db.Text
+  casierRejectReason     String?                           @db.Text
+  casierStatus           String?                           @default("missing")
+  firstName              String?                           @db.Text
   idCardFileId           String?
-  idCardRejectReason     String?                 @db.Text
-  idCardStatus           String?                 @default("missing")
-  lastName               String?                 @db.Text
-  newsletterSubscription Boolean                 @default(false)
+  idCardRejectReason     String?                           @db.Text
+  idCardStatus           String?                           @default("missing")
+  lastName               String?                           @db.Text
+  newsletterSubscription Boolean                           @default(false)
   onboardedAt            DateTime?
   /// Pseudo (displayUsername), photo and banner follow the linked Discord account. Read from
   /// Discord only: nothing of Solar (full name, membership details) is ever sent there
-  discordSync            Boolean                 @default(false)
+  discordSync            Boolean                           @default(false)
   /// Per field, while discordSync is on: false once the member set it themself (kept until
   /// « Resynchroniser »)
-  discordSyncName        Boolean                 @default(true)
-  discordSyncImage       Boolean                 @default(true)
-  discordSyncBanner      Boolean                 @default(true)
+  discordSyncName        Boolean                           @default(true)
+  discordSyncImage       Boolean                           @default(true)
+  discordSyncBanner      Boolean                           @default(true)
   /// Profile banner (from Discord when synced), as a data URL
-  banner                 String?                 @db.LongText
+  banner                 String?                           @db.LongText
   discordAvatarHash      String?
   discordBannerHash      String?
   discordSyncedAt        DateTime?
-  discordSyncError       String?                 @db.Text
+  discordSyncError       String?                           @db.Text
   /// Status shown to other members: "idle" or "dnd"; null when online
-  presence               String?                 @db.VarChar(8)
+  presence               String?                           @db.VarChar(8)
   /// When that status ends (back to online); null: until changed
   presenceUntil          DateTime?
   accounts               Account[]
@@ -105,11 +103,16 @@ model User {
   passkeys               Passkey[]
   reactions              Reaction[]
   sessions               Session[]
+  oauthClients           OauthClient[]
+  oauthRefreshTokens     OauthRefreshToken[]
+  oauthAccessTokens      OauthAccessToken[]
+  oauthConsents          OauthConsent[]
   tickets                Ticket[]
   twofactors             TwoFactor[]
   channelReads           UserChannelRead[]
   vigilances             Vigilance[]
   permanencePresences    PermanencePresence[]
+  permanenceLatenesses   PermanenceLateness[]
   permanenceManagers     PermanenceManager[]
   spectateRequests       SpectateRequest[]
   notificationPreference NotificationPreference?
@@ -118,6 +121,11 @@ model User {
   liveActivities         LiveActivityToken[]
   activeDays             ActiveDay[]
   scheduledMessages      ScheduledMessage[]
+  recruitmentPoles       RecruitmentCategoryMember[]
+  recruitmentEvents      RecruitmentApplicationEvent[]
+  interviews             RecruitmentInterviewParticipant[]
+  interviewerOf          RecruitmentInterviewer[]
+  interviewAvailability  RecruitmentAvailability[]
 
   @@map("user")
 }
@@ -136,33 +144,61 @@ model Role {
   @@map("role")
 }
 
-model File {
-  id           String   @id @default(uuid())
-  filename     String   @db.Text
-  content      Bytes
-  mime         String   @db.Text
+/// An image sent in a chat: uploaded by a member (POST /v1/attachments, re-encoded without its
+/// metadata), or received from Discord (the volunteers' chat, a Discord écoute) and copied here.
+/// Uploaded before its message is sent (messageId null for a while); one whose message is gone,
+/// or never sent, is erased with its file within the hour (apps/api/src/lib/attachments.ts).
+model MessageAttachment {
+  id           String   @id @default(cuid())
+  messageId    Int?
+  fileId       String   @unique
+  /// The member who sent it; null when it came from Discord
+  uploadedById String?
+  name         String   @db.VarChar(255)
+  mime         String   @db.VarChar(64)
   size         Int
+  width        Int?
+  height       Int?
   createdAt    DateTime @default(now())
+  message      Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  file         File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([uploadedById, createdAt])
+  @@map("message_attachment")
+}
+
+model File {
+  id           String             @id @default(uuid())
+  filename     String             @db.Text
+  content      Bytes
+  mime         String             @db.Text
+  size         Int
+  createdAt    DateTime           @default(now())
   /// User who uploaded the file, checked before it can be read or linked (#211)
   uploadedById String?
+  /// An image sent in a chat (message_attachment)
+  attachment   MessageAttachment?
 
   @@index([uploadedById])
   @@map("file")
 }
 
 model Session {
-  id                   String   @id
+  id                   String              @id
   expiresAt            DateTime
-  token                String   @unique
+  token                String              @unique
   createdAt            DateTime
   updatedAt            DateTime
-  ipAddress            String?  @db.Text
-  userAgent            String?  @db.Text
+  ipAddress            String?             @db.Text
+  userAgent            String?             @db.Text
   userId               String
-  activeOrganizationId String?  @db.Text
-  impersonatedBy       String?  @db.Text
-  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeOrganizationId String?             @db.Text
+  impersonatedBy       String?             @db.Text
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   pushDevices          PushDevice[]
+  oauthRefreshTokens   OauthRefreshToken[]
+  oauthAccessTokens    OauthAccessToken[]
 
   @@index([userId], map: "session_userId_fkey")
   @@map("session")
@@ -313,30 +349,31 @@ model UserChannelRead {
 }
 
 model Message {
-  id             Int              @id @default(autoincrement())
+  id             Int                 @id @default(autoincrement())
   createdAt      DateTime
   userId         String?
   channelId      String
   content        Bytes
   discordID      String?
-  edited         Boolean          @default(false)
+  edited         Boolean             @default(false)
   replyID        Int?
   ticketId       Int?
   /// Discord écoutes: when the bot delivered this volunteer message to the user (#298)
   relayedAt      DateTime?
   /// Discord écoutes: the user could not be reached (DMs closed, account gone)
-  relayFailed    Boolean          @default(false)
+  relayFailed    Boolean             @default(false)
   /// Note of the team in the transcript (e.g. an identity revealed): never shown to the
   /// visitor nor sent to the Discord user
-  internal       Boolean          @default(false)
+  internal       Boolean             @default(false)
   /// Written on Discord by someone with no linked Solar account (volunteers' chat bridge):
   /// {name, avatarUrl, discordUserId}, shown as its author
   externalAuthor Json?
-  channel        Channel          @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  ticket         Ticket?          @relation(fields: [ticketId], references: [id])
-  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel        Channel             @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  ticket         Ticket?             @relation(fields: [ticketId], references: [id])
+  user           User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
   reactions      Reaction[]
   mentions       MessageMention[]
+  attachments    MessageAttachment[]
 
   @@index([channelId], map: "message_channelId_fkey")
   @@index([ticketId], map: "message_ticketId_fkey")
@@ -397,6 +434,7 @@ model Event {
   registrations    EventRegistration[]
   roleSlots        RoleSlot[]
   presences        PermanencePresence[]
+  latenesses       PermanenceLateness[]
   managers         PermanenceManager[]
   spectateRequests SpectateRequest[]
   liveActivities   LiveActivityToken[]
@@ -420,6 +458,26 @@ model PermanencePresence {
   @@index([eventId, leftAt])
   @@index([userId])
   @@map("permanence_presence")
+}
+
+/// A volunteer registered on a permanence who had not joined it ("Rejoindre la permanence") 10
+/// minutes after it started (#40): recorded then by the API, one per permanence and volunteer.
+/// arrivedAt is when they joined after all (null: they never did). An administrator may excuse one
+/// (forgot to join, warned beforehand): it then no longer counts. Kept 12 months.
+model PermanenceLateness {
+  id          String    @id @default(cuid())
+  eventId     String
+  userId      String
+  recordedAt  DateTime  @default(now())
+  arrivedAt   DateTime?
+  excusedAt   DateTime?
+  excusedById String?
+  event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId, recordedAt])
+  @@map("permanence_lateness")
 }
 
 /// The active manager of a permanence (#334): the one who runs it, usually one person, two while
@@ -619,22 +677,184 @@ model Passkey {
 }
 
 model Recruitment {
-  id               String                @id @default(cuid())
-  title            String
-  description      String                @db.LongText
-  shortDescription String?               @db.Text
-  icon             String?
-  fields           Json
-  enabled          Boolean               @default(true)
+  id                   String                   @id @default(cuid())
+  title                String
+  description          String                   @db.LongText
+  shortDescription     String?                  @db.Text
+  icon                 String?
+  fields               Json
+  enabled              Boolean                  @default(true)
   /// Place in the lists, chosen in the admin (closed ones always after open ones)
-  order            Int                   @default(0)
-  createdAt        DateTime              @default(now())
-  updatedAt        DateTime              @updatedAt
-  contactEmail     String?
-  discordWebhook   String?               @db.Text
-  waitlist         RecruitmentWaitlist[]
+  order                Int                      @default(0)
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+  contactEmail         String?
+  discordWebhook       String?                  @db.Text
+  /// The steps an application goes through (lib/recruitments.ts, RecruitmentStage[]); null: the default ones
+  stages               Json?
+  /// Message templates by step id ({[stageId]: text}), offered when writing to a person at that step
+  messageTemplates     Json?
+  /// The role given to a retained person invited to Solar (« Inviter dans Solar »); null: chosen at invitation
+  memberRole           String?                  @db.VarChar(191)
+  /// The pôle whose responsables handle its applications and hold its interviews
+  categoryId           String?
+  /// How long one of its interviews lasts, in minutes
+  interviewDurationMin Int                      @default(30)
+  /// How many of its interviewers must be free together for a time to be offered (at least its required ones)
+  interviewMinPeople   Int                      @default(1)
+  category             RecruitmentCategory?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  waitlist             RecruitmentWaitlist[]
+  applications         RecruitmentApplication[]
+  interviews           RecruitmentInterview[]
+  /// Who may hold its interviews; none: the pôle's responsables, any one of them
+  interviewers         RecruitmentInterviewer[]
 
+  @@index([categoryId])
   @@map("recruitment")
+}
+
+/// A pôle of the association, for its recruitments: its responsables handle their applications
+model RecruitmentCategory {
+  id           String                      @id @default(cuid())
+  name         String                      @db.VarChar(100)
+  order        Int                         @default(0)
+  createdAt    DateTime                    @default(now())
+  updatedAt    DateTime                    @updatedAt
+  members      RecruitmentCategoryMember[]
+  recruitments Recruitment[]
+
+  @@map("recruitment_category")
+}
+
+/// A responsable of a pôle (permission recruitments.review): reads its applications, holds its interviews
+model RecruitmentCategoryMember {
+  categoryId String
+  userId     String
+  createdAt  DateTime            @default(now())
+  category   RecruitmentCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([categoryId, userId])
+  @@index([userId])
+  @@map("recruitment_category_member")
+}
+
+/// A time a responsable is free for interviews (any of their pôles'); the person picks a start inside it
+model RecruitmentAvailability {
+  id        String   @id @default(cuid())
+  userId    String
+  startsAt  DateTime
+  endsAt    DateTime
+  /// Given together as a repeated availability (every Monday…): removable at once
+  seriesId  String?  @db.VarChar(64)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startsAt])
+  @@index([endsAt])
+  @@index([seriesId])
+  @@map("recruitment_availability")
+}
+
+/// Someone who may hold a recruitment's interviews: required (every interview has them) or optional
+model RecruitmentInterviewer {
+  recruitmentId String
+  userId        String
+  required      Boolean     @default(false)
+  createdAt     DateTime    @default(now())
+  recruitment   Recruitment @relation(fields: [recruitmentId], references: [id], onDelete: Cascade)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([recruitmentId, userId])
+  @@index([userId])
+  @@map("recruitment_interviewer")
+}
+
+/// A member holding an interview, with the others chosen for it
+model RecruitmentInterviewParticipant {
+  interviewId String
+  userId      String
+  interview   RecruitmentInterview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([interviewId, userId])
+  @@index([userId])
+  @@map("recruitment_interview_participant")
+}
+
+/// An application to a recruitment: the answers as sent, and the step it is at
+model RecruitmentApplication {
+  id            String                        @id @default(cuid())
+  recruitmentId String
+  firstName     String                        @db.VarChar(200)
+  lastName      String                        @db.VarChar(200)
+  email         String                        @db.VarChar(320)
+  /// [{label, value}]: the questions as they were worded when the person applied
+  answers       Json
+  /// The id of one of the recruitment's stages
+  stage         String                        @db.VarChar(64)
+  createdAt     DateTime                      @default(now())
+  updatedAt     DateTime                      @updatedAt
+  /// Last exchange with the person: the application is erased 2 years later if not retained (privacy policy)
+  lastContactAt DateTime                      @default(now())
+  /// The person withdrew their application (from their private link)
+  withdrawnAt   DateTime?
+  /// Invited to create a Solar account (« Inviter dans Solar »)
+  invitedAt     DateTime?
+  recruitment   Recruitment                   @relation(fields: [recruitmentId], references: [id], onDelete: Cascade)
+  events        RecruitmentApplicationEvent[]
+  interview     RecruitmentInterview?
+
+  @@index([recruitmentId, stage])
+  @@index([lastContactAt])
+  @@map("recruitment_application")
+}
+
+/// What happened to an application: received, moved to another stage, a reviewers' note
+model RecruitmentApplicationEvent {
+  id            String                 @id @default(cuid())
+  applicationId String
+  /// "received" | "stage" | "note" | "message_out" (to the person) | "message_in" (from them) | "withdrawn"
+  /// | "booked" | "cancelled" (an interview slot, by the person or a recruiter) | "invited"
+  kind          String                 @db.VarChar(16)
+  /// Null: the person themself, or a member whose account was deleted
+  authorId      String?
+  content       String?                @db.Text
+  fromStage     String?                @db.VarChar(64)
+  toStage       String?                @db.VarChar(64)
+  createdAt     DateTime               @default(now())
+  application   RecruitmentApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  author        User?                  @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId, createdAt])
+  @@index([authorId])
+  @@map("recruitment_application_event")
+}
+
+/// A time a recruiter offers for an interview; the person whose application is at an interview step books it
+/// An interview booked by the person, inside an interviewer's availability
+model RecruitmentInterview {
+  id             String                            @id @default(cuid())
+  recruitmentId  String
+  applicationId  String                            @unique
+  startsAt       DateTime
+  durationMin    Int
+  /// The day-before reminder went out (to the person and the team)
+  reminderSentAt DateTime?
+  /// Held on Microsoft Teams (Recrutement › Entretiens): the meeting's link, sent by Solar's own e-mails
+  teamsJoinUrl   String?                           @db.Text
+  /// The Outlook event that carries the Teams meeting (no attendees: Microsoft sends nothing), and whose calendar it is in
+  teamsEventId   String?                           @db.VarChar(512)
+  teamsOrganizer String?                           @db.VarChar(320)
+  createdAt      DateTime                          @default(now())
+  recruitment    Recruitment                       @relation(fields: [recruitmentId], references: [id], onDelete: Cascade)
+  application    RecruitmentApplication            @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  /// Who holds it: the required interviewers, and enough of the others free then
+  participants   RecruitmentInterviewParticipant[]
+
+  @@index([recruitmentId, startsAt])
+  @@index([startsAt])
+  @@map("recruitment_interview")
 }
 
 model RecruitmentWaitlist {
@@ -751,6 +971,8 @@ model NotificationPreference {
   daysOff                  String    @default("") @db.VarChar(20)
   /// The private « pense à te reposer » message after two weeks active every day
   restReminder             Boolean   @default(true)
+  /// A problem they reported was taken up (a GitHub issue), fixed or put aside
+  bugReports               Boolean   @default(true)
   /// When it was last shown (once every 30 days at most)
   restReminderAt           DateTime?
   /// The desktop app last said it was open: the phone is not sent what the desktop app shows
@@ -1177,33 +1399,47 @@ model DocumentCounter {
 /// screenshots (stored files) and, if they agreed, what the app logged in their browser. Read by
 /// the system administrators in Administration › Système › Problèmes signalés.
 model BugReport {
-  id           String    @id @default(cuid())
+  id           String            @id @default(cuid())
   /// Who reported it (no relation: the report stays if the account goes)
   userId       String?
-  description  String    @db.Text
+  description  String            @db.Text
   /// The page they were on before opening the settings
-  page         String?   @db.VarChar(500)
+  page         String?           @db.VarChar(500)
   /// Versions, browser, screen… (JSON)
-  context      String?   @db.Text
+  context      String?           @db.Text
   /// Stored files (ids), the screenshots
   screenshots  Json
   /// The app's last log lines in their browser (JSON), when they agreed to send them
-  clientLogs   String?   @db.LongText
+  clientLogs   String?           @db.LongText
   /// What the member chose; null on the reports sent before the question was asked
   kind         BugReportKind?
   urgency      BugReportUrgency?
-  status       BugReportStatus  @default(NEW)
+  status       BugReportStatus   @default(NEW)
   /// Higher first in the admin list: bugPriority(kind, urgency) in apps/web/lib/bug-reports.ts.
   /// 22 is the priority of a report without type nor urgency.
-  priority     Int              @default(22)
+  priority     Int               @default(22)
   /// When it went to RESOLVED, and who moved it there
   resolvedAt   DateTime?
   resolvedById String?
-  createdAt    DateTime  @default(now())
+  /// The GitHub issue it became or was linked to (Le-Trefle-2-0/Solar, public: only what the
+  /// developer wrote there). The fields below are what Solar last read of it (lib/bugReportSync.ts
+  /// in the API), shown to the member in Paramètres › Signaler un problème.
+  githubIssue     Int?
+  githubTitle     String?   @db.VarChar(300)
+  /// open or closed
+  githubState     String?   @db.VarChar(20)
+  /// Its milestone, « Release 1.1.0 »
+  githubMilestone String?   @db.VarChar(100)
+  /// When Solar last read it; null until the first time (the member is then told it was taken up)
+  githubCheckedAt DateTime?
+  /// The version that fixes it (from the milestone), once the issue is closed as done
+  fixedIn         String?   @db.VarChar(20)
+  createdAt    DateTime          @default(now())
 
   @@index([createdAt])
   @@index([userId])
   @@index([status, priority])
+  @@index([githubIssue])
   @@map("bug_report")
 }
 
@@ -1270,26 +1506,26 @@ model ScheduledMessage {
 /// and what the browser tells any site (where it came from, the kind of device, its time zone).
 /// Erased 25 months after it began (apps/api/src/lib/retention.ts).
 model SiteVisit {
-  id           String          @id @db.VarChar(40)
+  id           String         @id @db.VarChar(40)
   startedAt    DateTime
   lastAt       DateTime
-  pageCount    Int             @default(1)
-  entryPath    String          @db.VarChar(255)
+  pageCount    Int            @default(1)
+  entryPath    String         @db.VarChar(255)
   /// direct, search, ai, social, site, email, ads, campaign
-  source       String          @db.VarChar(16)
+  source       String         @db.VarChar(16)
   /// The site it came from (host only, "www." removed), never the page nor its address
-  referrerHost String?         @db.VarChar(100)
-  utmSource    String?         @db.VarChar(100)
-  utmMedium    String?         @db.VarChar(100)
-  utmCampaign  String?         @db.VarChar(100)
+  referrerHost String?        @db.VarChar(100)
+  utmSource    String?        @db.VarChar(100)
+  utmMedium    String?        @db.VarChar(100)
+  utmCampaign  String?        @db.VarChar(100)
   /// mobile, tablet, desktop
-  device       String          @db.VarChar(10)
-  browser      String?         @db.VarChar(30)
-  os           String?         @db.VarChar(30)
+  device       String         @db.VarChar(10)
+  browser      String?        @db.VarChar(30)
+  os           String?        @db.VarChar(30)
   /// The country of the browser's time zone (ISO code), or its continent when unknown; never from the IP address
-  region       String?         @db.VarChar(20)
+  region       String?        @db.VarChar(20)
   /// The browser's language, two letters
-  language     String?         @db.VarChar(5)
+  language     String?        @db.VarChar(5)
   pages        SitePageView[]
 
   @@index([startedAt])
@@ -1335,4 +1571,179 @@ model SiteHistoryTotal {
 
   @@id([dimension, key])
   @@map("site_history_total")
+}
+
+// AI clients (MCP) signing in with a member's account: OAuth 2.1 provider of better-auth
+// (@better-auth/mcp, lib/auth.ts). Lists and JSON are stored as text, MySQL having no arrays.
+
+/// An application a member allowed to act for them (Claude, ChatGPT…), registered by itself
+model OauthClient {
+  id                               String                @id
+  clientId                         String                @unique @db.VarChar(255)
+  clientSecret                     String?               @db.Text
+  clientDiscoveryId                String?               @db.Text
+  disabled                         Boolean?              @default(false)
+  skipConsent                      Boolean?
+  enableEndSession                 Boolean?
+  subjectType                      String?               @db.Text
+  scopes                           String?               @db.Text
+  clientCredentialsScopes          String?               @db.Text
+  userId                           String?
+  createdAt                        DateTime?
+  updatedAt                        DateTime?
+  name                             String?               @db.Text
+  uri                              String?               @db.Text
+  icon                             String?               @db.Text
+  contacts                         String?               @db.Text
+  tos                              String?               @db.Text
+  policy                           String?               @db.Text
+  softwareId                       String?               @db.Text
+  softwareVersion                  String?               @db.Text
+  softwareStatement                String?               @db.Text
+  redirectUris                     String                @db.Text
+  postLogoutRedirectUris           String?               @db.Text
+  backchannelLogoutUri             String?               @db.Text
+  backchannelLogoutSessionRequired Boolean?
+  tokenEndpointAuthMethod          String?               @db.Text
+  applicationType                  String?               @db.Text
+  jwks                             String?               @db.Text
+  jwksUri                          String?               @db.Text
+  grantTypes                       String?               @db.Text
+  responseTypes                    String?               @db.Text
+  requirePKCE                      Boolean?
+  dpopBoundAccessTokens            Boolean?              @default(false)
+  referenceId                      String?               @db.Text
+  metadata                         String?               @db.Text
+  user                             User?                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resources                        OauthClientResource[]
+  refreshTokens                    OauthRefreshToken[]
+  accessTokens                     OauthAccessToken[]
+  consents                         OauthConsent[]
+
+  @@index([userId])
+  @@map("oauth_client")
+}
+
+/// A protected resource tokens are issued for: the MCP endpoint (/api/mcp)
+model OauthResource {
+  id                            String                @id
+  identifier                    String                @unique @db.VarChar(191)
+  name                          String                @db.Text
+  accessTokenTtl                Int?
+  refreshTokenTtl               Int?
+  signingAlgorithm              String?               @db.Text
+  signingKeyId                  String?               @db.Text
+  allowedScopes                 String?               @db.Text
+  customClaims                  String?               @db.Text
+  dpopBoundAccessTokensRequired Boolean?              @default(false)
+  disabled                      Boolean?              @default(false)
+  createdAt                     DateTime?
+  updatedAt                     DateTime?
+  policyVersion                 Int?                  @default(1)
+  metadata                      String?               @db.Text
+  clients                       OauthClientResource[]
+
+  @@map("oauth_resource")
+}
+
+model OauthClientResource {
+  id         String        @id
+  clientId   String        @db.VarChar(255)
+  resourceId String        @db.VarChar(191)
+  metadata   String?       @db.Text
+  createdAt  DateTime?
+  client     OauthClient   @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  resource   OauthResource @relation(fields: [resourceId], references: [identifier], onDelete: Cascade)
+
+  @@unique([clientId, resourceId])
+  @@index([resourceId])
+  @@map("oauth_client_resource")
+}
+
+model OauthRefreshToken {
+  id                      String             @id
+  token                   String             @unique @db.VarChar(191)
+  clientId                String             @db.VarChar(255)
+  sessionId               String?
+  userId                  String
+  referenceId             String?            @db.Text
+  authorizationCodeId     String?            @db.VarChar(191)
+  resources               String?            @db.Text
+  requestedUserInfoClaims String?            @db.Text
+  expiresAt               DateTime
+  createdAt               DateTime
+  revoked                 DateTime?
+  rotatedAt               DateTime?
+  rotationReplayResponse  String?            @db.Text
+  rotationReplayExpiresAt DateTime?
+  authTime                DateTime?
+  confirmation            String?            @db.Text
+  scopes                  String             @db.Text
+  client                  OauthClient        @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  session                 Session?           @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  user                    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessTokens            OauthAccessToken[]
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@map("oauth_refresh_token")
+}
+
+/// Opaque access tokens only (requests without a resource); those for /api/mcp are signed JWTs
+model OauthAccessToken {
+  id                      String             @id
+  token                   String?            @unique @db.VarChar(191)
+  clientId                String             @db.VarChar(255)
+  sessionId               String?
+  userId                  String?
+  referenceId             String?            @db.Text
+  authorizationCodeId     String?            @db.VarChar(191)
+  resources               String?            @db.Text
+  requestedUserInfoClaims String?            @db.Text
+  refreshId               String?
+  expiresAt               DateTime
+  createdAt               DateTime
+  revoked                 DateTime?
+  confirmation            String?            @db.Text
+  scopes                  String             @db.Text
+  client                  OauthClient        @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  session                 Session?           @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  user                    User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refresh                 OauthRefreshToken? @relation(fields: [refreshId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@index([refreshId])
+  @@map("oauth_access_token")
+}
+
+/// What a member allowed an application to do
+model OauthConsent {
+  id                      String      @id
+  clientId                String      @db.VarChar(255)
+  userId                  String?
+  referenceId             String?     @db.Text
+  resources               String?     @db.Text
+  requestedUserInfoClaims String?     @db.Text
+  scopes                  String      @db.Text
+  createdAt               DateTime
+  updatedAt               DateTime
+  client                  OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  user                    User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([userId])
+  @@map("oauth_consent")
+}
+
+/// Client assertions already used (private_key_jwt), refused when replayed
+model OauthClientAssertion {
+  id        String   @id
+  expiresAt DateTime
+
+  @@map("oauth_client_assertion")
 }

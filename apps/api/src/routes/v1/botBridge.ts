@@ -6,6 +6,8 @@ import {getUserPermissions, hasPermission} from '../../lib/permissions.js';
 import {isBotAccount} from '../../lib/accountStanding.js';
 import {broadcast} from '../../lib/broadcast.js';
 import {pushTicketMessage, pushTicketOpened} from '../../lib/push.js';
+import {copyDiscordAttachments, linkAttachments} from '../../lib/attachments.js';
+import {recordBotReport} from '../../lib/botHealth.js';
 import {neutralizeHtml} from '../../lib/sanitize.js';
 import {getPermanenceStatus, type PermanenceStatus} from '../../lib/permanenceStatus.js';
 import {closeTicket} from '../../lib/ticketClosing.js';
@@ -30,7 +32,9 @@ import {
 const OPEN = ['waiting', 'started'];
 const DISCORD_ID = /^\d{15,22}$/;
 
-export type BotTicket = {ticketId: number; channelId: string; discordUserId: string; createdAt: Date};
+/** `activity`: the person follows the écoute in the Discord Activity (Solar's page inside Discord):
+ * the bot then sends them a notice without the message, not the message itself. */
+export type BotTicket = {ticketId: number; channelId: string; discordUserId: string; createdAt: Date; activity: boolean};
 
 export interface BotBridgeDeps {
     authenticate: (req: FastifyRequest) => Promise<string | null | undefined>;
@@ -48,7 +52,9 @@ export interface BotBridgeDeps {
     activeTickets: () => Promise<BotTicket[]>;
     findOpenTicketByChannel: (channelId: string) => Promise<BotTicket | null>;
     findOpenTicketByUser: (discordUserId: string) => Promise<BotTicket | null>;
-    createTicket: (discordUserId: string) => Promise<BotTicket>;
+    createTicket: (discordUserId: string, activity?: boolean) => Promise<BotTicket>;
+    /** The écoute followed in the Discord Activity (true) or in private messages (false). */
+    setActivityMode: (ticket: BotTicket, activity: boolean) => Promise<BotTicket>;
     /** Other écoutes waiting for a volunteer. */
     countWaiting: (exceptTicketId: number) => Promise<number>;
     /** Stores the user's message once per Discord message; returns null if already stored. */
@@ -61,20 +67,32 @@ export interface BotBridgeDeps {
     /** Delivered (with the Discord message it became) or undeliverable. */
     markRelayed: (id: number, failed: boolean, discordMessageId: string | null) => Promise<void>;
     reactionsOf: (messageId: number) => Promise<{id: string; emoji: string; userID: string}[]>;
+    /** The person changed or deleted one of their private messages (#76): their message in Solar follows. */
+    editUserMessage?: (messageId: number, content: string) => Promise<void>;
+    deleteUserMessage?: (messageId: number) => Promise<void>;
+    /** The person's own message of the écoute (never a volunteer's) that is this Discord message. */
+    findUserMessage?: (channelId: string, discordMessageId: string) => Promise<{id: number} | null>;
     addReaction: (messageId: number, userId: string, emoji: string) => Promise<{id: string; emoji: string; userID: string; messageID: number}>;
     removeReaction: (reactionId: string) => Promise<void>;
     close: (ticket: BotTicket) => Promise<void>;
+    /** Copies the images the user sent into Solar (lib/attachments.ts); attaches them to their message */
+    copyAttachments?: typeof copyDiscordAttachments;
+    recordHealth?: typeof recordBotReport;
+    linkAttachments?: typeof linkAttachments;
     /** Deletes an écoute nobody wrote in (the user's private messages were closed). False if it has messages. */
     withdraw: (ticket: BotTicket) => Promise<boolean>;
     notify: (room: string | null, event: string, data: unknown) => Promise<void>;
 }
 
-const toBotTicket = (t: {id: number; channelId: string | null; discordUserID: string; createdAt: Date}): BotTicket =>
-    ({ticketId: t.id, channelId: t.channelId!, discordUserId: t.discordUserID, createdAt: t.createdAt});
+const isActivity = (metadata: unknown) =>
+    !!metadata && typeof metadata === 'object' && (metadata as {discordActivity?: unknown}).discordActivity === true;
+
+const toBotTicket = (t: {id: number; channelId: string | null; discordUserID: string; createdAt: Date; metadata?: unknown}): BotTicket =>
+    ({ticketId: t.id, channelId: t.channelId!, discordUserId: t.discordUserID, createdAt: t.createdAt, activity: isActivity(t.metadata)});
 
 const openDiscordTicket = {source: 'discord', statusName: {in: OPEN}, channelId: {not: null}} as const;
 
-const defaultDeps: BotBridgeDeps = {
+export const defaultBotBridgeDeps: BotBridgeDeps = {
     authenticate,
     getPermissions: getUserPermissions,
     permanence: () => getPermanenceStatus(),
@@ -91,14 +109,14 @@ const defaultDeps: BotBridgeDeps = {
         const t = await prisma.ticket.findFirst({where: {...openDiscordTicket, discordUserID: discordUserId}});
         return t ? toBotTicket(t) : null;
     },
-    createTicket: async (discordUserId) => {
+    createTicket: async (discordUserId, activity = false) => {
         const status = await prisma.ticketStatus.findUnique({where: {name: 'waiting'}});
         if (!status) throw new Error('status_missing');
         return prisma.$transaction(async (tx) => {
             const now = new Date();
             const ticket = await tx.ticket.create({
                 data: {
-                    discordUserID: discordUserId, source: 'discord', metadata: {}, createdAt: now, updatedAt: now,
+                    discordUserID: discordUserId, source: 'discord', metadata: activity ? {discordActivity: true} : {}, createdAt: now, updatedAt: now,
                     statusName: status.name, statusLabel: status.label,
                 },
             });
@@ -109,6 +127,15 @@ const defaultDeps: BotBridgeDeps = {
             });
             return toBotTicket(updated);
         });
+    },
+    setActivityMode: async (ticket, activity) => {
+        const row = await prisma.ticket.findUnique({where: {id: ticket.ticketId}, select: {metadata: true}});
+        const metadata = row?.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? row.metadata : {};
+        const updated = await prisma.ticket.update({
+            where: {id: ticket.ticketId},
+            data: {metadata: {...metadata, discordActivity: activity}, updatedAt: new Date()},
+        });
+        return toBotTicket(updated);
     },
     countWaiting: (exceptTicketId) => prisma.ticket.count({where: {statusName: 'waiting', id: {not: exceptTicketId}}}),
     saveUserMessage: async (ticket, discordMessageId, content, replyID) => {
@@ -183,7 +210,7 @@ const defaultDeps: BotBridgeDeps = {
     },
 };
 
-export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBridgeDeps = defaultDeps) {
+export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBridgeDeps = defaultBotBridgeDeps) {
     /** Only the bot account, with its API key. */
     async function requireBot(req: FastifyRequest, reply: FastifyReply): Promise<string | null> {
         const userId = await deps.authenticate(req);
@@ -236,7 +263,7 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
     app.get('/v1/bot/tickets/active', async (req, reply) => {
         if (!await requireBot(req, reply)) return;
         const tickets = await deps.activeTickets();
-        return reply.send({tickets: tickets.map(t => ({...publicTicket(t), discordUserId: t.discordUserId}))});
+        return reply.send({tickets: tickets.map(t => ({...publicTicket(t), discordUserId: t.discordUserId, activity: t.activity}))});
     });
 
     // Opening an écoute from Discord (#296, #300): one per person, only during a permanence
@@ -254,11 +281,21 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
             return reply.status(403).send({error: 'permanence_closed', nextOpening: permanence.nextOpening, ...(notice ? {notice} : {})});
         }
 
-        const ticket = await deps.createTicket(discordUserId);
+        // Followed in the Activity from the start: no volunteer message ever goes to Discord
+        const ticket = await deps.createTicket(discordUserId, true);
         await deps.notify(null, 'updateRequest', {channelId: ticket.channelId});
         // A new écoute waits for a volunteer: the desktop app tells those who may assign it
         await deps.notify(null, 'ticketOpened', {ticketId: ticket.ticketId, channelId: ticket.channelId});
         return reply.status(201).send({ticket: publicTicket(ticket), waitingAhead: await deps.countWaiting(ticket.ticketId)});
+    });
+
+    // The bot's connection to Discord, every minute and when it changes (#305): an outage is e-mailed
+    app.post('/v1/bot/health', {bodyLimit: 1024}, async (req, reply) => {
+        if (!await requireBot(req, reply)) return;
+        const parsed = z.object({discord: z.enum(['ready', 'reconnecting']), ping: z.number().int().min(-1).max(600_000).nullish()}).safeParse(req.body ?? {});
+        if (!parsed.success) return reply.status(400).send({error: 'invalid_body'});
+        await (deps.recordHealth ?? recordBotReport)({discord: parsed.data.discord, ping: parsed.data.ping ?? null});
+        return reply.send({ok: true});
     });
 
     // The user's message, from their DMs to the écoute (#297)
@@ -266,20 +303,34 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
         if (!await requireBot(req, reply)) return;
         const parsed = z.object({
             discordMessageId: z.string().regex(DISCORD_ID),
-            content: z.string().trim().min(1).max(2000),
+            // Empty when the message only carries images
+            content: z.string().trim().max(2000),
             /** The Discord message the user answered (Discord "Répondre"). */
             replyToDiscordId: z.string().regex(DISCORD_ID).nullish(),
+            /** The files the user sent, on Discord's own addresses (#301): images are checked and copied */
+            attachments: z.array(z.object({url: z.string().url().max(2000), name: z.string().max(255).nullish()})).max(10).optional(),
         }).safeParse(req.body ?? {});
         if (!parsed.success) return reply.status(400).send({error: 'invalid_body'});
         const ticket = await openTicketOf(req, reply);
         if (!ticket) return;
 
         const content = neutralizeHtml(parsed.data.content);
+        // Already stored (the bot retried): nothing copied a second time
+        if (await deps.findByDiscordId(ticket.channelId, parsed.data.discordMessageId)) return reply.send({duplicate: true});
+        // Images only (checked from their bytes, re-encoded without their metadata); anything
+        // else is refused and the bot tells the user: a link to it would show the volunteer a
+        // file nobody checked
+        const copied = parsed.data.attachments?.length
+            ? await (deps.copyAttachments ?? copyDiscordAttachments)(parsed.data.attachments)
+            : {ids: [], links: [], refused: []};
+        const refused = copied.refused.map(r => ({name: r.name, reason: r.reason}));
+        if (!content && !copied.ids.length) return reply.status(422).send({error: 'nothing_to_send', refused});
         // A reply to a message Solar does not know (sent before the écoute) is a plain message
         const answered = parsed.data.replyToDiscordId ? await deps.findByDiscordId(ticket.channelId, parsed.data.replyToDiscordId) : null;
         const replyID = answered?.id ?? null;
         const saved = await deps.saveUserMessage(ticket, parsed.data.discordMessageId, content, replyID);
         if (!saved) return reply.send({duplicate: true});
+        const attachments = await (deps.linkAttachments ?? linkAttachments)(copied.ids, saved.id);
         // Same shape as the widget's visitor messages
         await deps.notify(ticket.channelId, 'message', {
             id: saved.id,
@@ -289,8 +340,32 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
             channel: {id: ticket.channelId},
             reactions: [],
             replyID,
+            attachments,
         });
-        return reply.status(201).send({id: saved.id});
+        return reply.status(201).send({id: saved.id, refused});
+    });
+
+    // The person edited or deleted one of their private messages (#76). Only their own messages
+    // of the écoute: a volunteer's is changed from Solar.
+    app.post('/v1/bot/tickets/:channelId/messages/:discordMessageId/:change', {bodyLimit: 16 * 1024}, async (req, reply) => {
+        if (!await requireBot(req, reply)) return;
+        const {discordMessageId, change} = req.params as {discordMessageId: string; change: string};
+        if (!DISCORD_ID.test(discordMessageId) || !['edit', 'delete'].includes(change)) return reply.status(404).send({error: 'not_found'});
+        const content = change === 'edit' ? z.object({content: z.string().trim().min(1).max(2000)}).safeParse(req.body ?? {}) : null;
+        if (content && !content.success) return reply.status(400).send({error: 'invalid_body'});
+        const ticket = await openTicketOf(req, reply);
+        if (!ticket) return;
+        const message = await (deps.findUserMessage ?? findUserMessage)(ticket.channelId, discordMessageId);
+        if (!message) return reply.status(404).send({error: 'unknown_message'});
+        if (content) {
+            const text = neutralizeHtml(content.data!.content);
+            await (deps.editUserMessage ?? editUserMessage)(message.id, text);
+            await deps.notify(ticket.channelId, 'messageEdit', {messageID: message.id, content: text, edited: true});
+        } else {
+            await (deps.deleteUserMessage ?? deleteUserMessage)(message.id);
+            await deps.notify(ticket.channelId, 'messageDelete', {messageID: message.id});
+        }
+        return reply.send({success: true});
     });
 
     // Volunteers' messages not delivered yet, oldest first (#298)
@@ -375,3 +450,15 @@ export async function registerBotBridgeRoutes(app: FastifyInstance, deps: BotBri
         return reply.send({success: true});
     });
 }
+
+const findUserMessage = (channelId: string, discordMessageId: string) =>
+    prisma.message.findFirst({where: {channelId, discordID: discordMessageId, userId: null, internal: false}, select: {id: true}});
+
+const editUserMessage = async (id: number, content: string) => {
+    await prisma.message.update({where: {id}, data: {content: Buffer.from(content, 'utf8'), edited: true}});
+};
+
+// Its images lose their message and are erased with the other unsent uploads (attachments.ts)
+const deleteUserMessage = async (id: number) => {
+    await prisma.$transaction([prisma.reaction.deleteMany({where: {messageID: id}}), prisma.message.delete({where: {id}})]);
+};

@@ -1,13 +1,14 @@
 name: Deploy
 
-# Puts stable in service on the production server (letrefle.org), at each merge. The server
-# does the work (scripts/deploy/solar-deploy.sh): a new release folder built next to the one in
-# service, then the switch, then a check, and back to the previous version if the site does not
-# answer. GitHub's key may only ask for "deploy <commit>", "rollback" or "status"
-# (scripts/deploy/README.md).
+# Puts stable in service on the production server (letrefle.org), at each merge. GitHub compiles
+# (job "Build"), so that the server never does: it only installs the dependencies, puts the build in
+# place and switches (scripts/deploy/solar-deploy.sh), then checks, and goes back to the previous
+# version if the site does not answer. GitHub's key may only ask for "deploy-build <commit> <run>",
+# "deploy <commit>", "rollback" or "status"; with deploy-build, the server downloads the build itself,
+# from this run only (scripts/deploy/README.md).
 #
-# By hand: Actions > Deploy > Run workflow, to deploy a commit or branch again, roll back, or see
-# the server's state.
+# By hand: Actions > Deploy > Run workflow, to deploy a commit or branch again, compile on the
+# server instead (if GitHub's build fails), roll back, or see the server's state.
 
 on:
   push:
@@ -21,10 +22,11 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy, rollback (version précédente) ou status"
+        description: "deploy (compilé par GitHub), deploy-on-server (compilé sur le serveur), rollback (version précédente) ou status"
         type: choice
         options:
           - deploy
+          - deploy-on-server
           - rollback
           - status
         default: deploy
@@ -38,10 +40,105 @@ concurrency:
 
 permissions:
   contents: read
+  # The server downloads this run's build with the run's own token (given for the deploy only)
+  actions: read
 
 jobs:
+  build:
+    name: Build
+    if: (inputs.action || 'deploy') == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+    env:
+      # The site's public values, the same as the server's shared/.env (the server refuses a build made
+      # with others): a repository variable, Settings > Secrets and variables > Actions > Variables
+      PUBLIC_ENV: ${{ vars.PRODUCTION_PUBLIC_ENV }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # The server's Node.js (scripts/deploy/install.sh)
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Configuration du build
+        run: |
+          if [ -z "$PUBLIC_ENV" ]; then
+            echo "::error::Variable PRODUCTION_PUBLIC_ENV absente (scripts/deploy/README.md) : relancez avec deploy-on-server, ou ajoutez-la"
+            exit 1
+          fi
+          # Only the NEXT_PUBLIC_* lines: the site's public values, read when it is built
+          printf '%s\n' "$PUBLIC_ENV" | tr -d '\r' | grep -E '^[[:space:]]*(export[[:space:]]+)?NEXT_PUBLIC_[A-Z0-9_]+=' > .solar-public-env || true
+          if [ ! -s .solar-public-env ]; then
+            echo "::error::PRODUCTION_PUBLIC_ENV ne contient aucune ligne NEXT_PUBLIC_…="
+            exit 1
+          fi
+          # The rest is never read by the build: stand-ins, as for the pull requests' checks
+          {
+            cat .solar-public-env
+            echo 'DATABASE_URL="mysql://user:pass@localhost:3306/solar"'
+            echo 'BETTER_AUTH_SECRET="build-only-not-used-at-runtime"'
+            echo 'BETTER_AUTH_URL="http://localhost:3000"'
+          } > .env
+
+      - name: Cache Next.js
+        uses: actions/cache@v6
+        with:
+          path: apps/web/.next/cache
+          key: nextjs-deploy-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ steps.commit.outputs.sha }}
+          restore-keys: |
+            nextjs-deploy-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
+      - name: Build de tous les services
+        env:
+          SOLAR_COMMIT: ${{ steps.commit.outputs.sha }}
+        run: npm run build:all
+
+      - name: Archive
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          # Next.js links some packages from its output with absolute paths (this machine's):
+          # made relative, they lead to the same place in the server's release folder
+          find apps/web/.next -type l | while read -r link; do
+            target=$(readlink "$link")
+            case "$target" in
+              "$PWD"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$link")" "$target")" "$link" ;;
+              /*) echo "::error::$link → $target, hors du dépôt"; exit 1 ;;
+            esac
+          done
+          echo "$SHA" > .solar-build-commit
+          # The services' compiled code and the site's build, without Next.js's cache
+          tar --exclude='apps/web/.next/cache' -czf solar-build.tar.gz \
+            .solar-build-commit .solar-public-env \
+            apps/api/dist apps/ws/dist apps/voice/dist apps/storage/dist apps/bot/dist apps/web/.next
+          ls -lh solar-build.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: solar-build-${{ steps.commit.outputs.sha }}
+          path: solar-build.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          # Already compressed
+          compression-level: 0
+
   deploy:
     name: Production
+    needs: build
+    # Also without a build (rollback, status, deploy-on-server); never after a failed one
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
@@ -76,11 +173,37 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           ACTION: ${{ inputs.action || 'deploy' }}
           REF: ${{ inputs.ref || github.sha }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          RUN_ID: ${{ github.run_id }}
+          # Valid while this run lasts; read-only (permissions above)
+          RUN_TOKEN: ${{ github.token }}
         run: |
+          server() {
+            ssh -i ~/.ssh/deploy -o BatchMode=yes -o ServerAliveInterval=30 "$DEPLOY_USER@$DEPLOY_HOST" "$1"
+          }
           case "$ACTION" in
-            deploy) request="deploy $REF" ;;
-            *) request="$ACTION" ;;
+            deploy)
+              echo "→ deploy-build $COMMIT $RUN_ID"
+              set +e
+              # The token on the input, never on the command line
+              printf '%s\n' "$RUN_TOKEN" | server "deploy-build $COMMIT $RUN_ID" 2>&1 | tee deploy.log
+              status=${PIPESTATUS[1]}
+              set -e
+              # A server still on a solar-deploy without deploy-build (the first deploy of this
+              # workflow): it compiles itself this time, and installs the new solar-deploy
+              if [ "$status" != 0 ] && grep -q "commande refusée" deploy.log && ! grep -q "deploy-build" deploy.log; then
+                echo "::notice::solar-deploy du serveur sans deploy-build : compilé sur le serveur cette fois"
+                server "deploy $COMMIT" < /dev/null
+              else
+                exit "$status"
+              fi
+              ;;
+            deploy-on-server)
+              echo "→ deploy $REF"
+              server "deploy $REF" < /dev/null
+              ;;
+            *)
+              echo "→ $ACTION"
+              server "$ACTION" < /dev/null
+              ;;
           esac
-          echo "→ $request"
-          ssh -i ~/.ssh/deploy -o BatchMode=yes -o ServerAliveInterval=30 \
-            "$DEPLOY_USER@$DEPLOY_HOST" "$request"

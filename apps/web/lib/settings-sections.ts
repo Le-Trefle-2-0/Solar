@@ -6,7 +6,7 @@ export const SETTINGS_SECTIONS = [
     {
         id: "site",
         label: "Site public",
-        description: "Le widget d'écoute du site et la page présentant l'équipe.",
+        description: "Le widget d'écoute du site, la page présentant l'équipe et le modèle d'IA qui résume les offres de recrutement.",
         permission: "settings.manage",
     },
     {

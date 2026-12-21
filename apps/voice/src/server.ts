@@ -3,8 +3,8 @@ import {Server, type Socket} from 'socket.io';
 import {timingSafeEqual, createHash} from 'crypto';
 
 /**
- * Voice service (#78). Audio always goes through this server (SFU): participants never learn
- * each other's address (#255). Two kinds of rooms:
+ * Voice service (#78). Audio (and, in a recruitment interview, video) always goes through this
+ * server (SFU): participants never learn each other's address (#255). Kinds of rooms:
  * - permanence: a multi-user voice channel tied to a permanence, open to every member;
  * - ticket: a one-to-one call between the volunteer handling a voice ticket and its visitor.
  *   When the volunteer asks for support, a manager may listen in ("support"): no microphone, and
@@ -38,7 +38,7 @@ export interface TransportLike {
     iceCandidates: unknown;
     dtlsParameters: unknown;
     connect(o: {dtlsParameters: any}): Promise<void>;
-    produce(o: {kind: 'audio'; rtpParameters: any; appData?: Record<string, unknown>}): Promise<ProducerLike>;
+    produce(o: {kind: 'audio' | 'video'; rtpParameters: any; appData?: Record<string, unknown>}): Promise<ProducerLike>;
     consume(o: {producerId: string; rtpCapabilities: any; paused: boolean}): Promise<ConsumerLike>;
     close(): void;
 }
@@ -52,8 +52,8 @@ export interface RouterLike {
     close(): void;
 }
 
-export type RoomType = 'permanence' | 'ticket' | 'direct';
-export const ROOM_TYPES: readonly RoomType[] = ['permanence', 'ticket', 'direct'];
+export type RoomType = 'permanence' | 'ticket' | 'direct' | 'interview';
+export const ROOM_TYPES: readonly RoomType[] = ['permanence', 'ticket', 'direct', 'interview'];
 const isRoomType = (v: unknown): v is RoomType => ROOM_TYPES.includes(v as RoomType);
 export type PeerRole = 'volunteer' | 'visitor' | 'support';
 export type Grant = {allowed: true; role: PeerRole; userId: string | null; name: string} | {allowed: false; reason: string};
@@ -64,6 +64,7 @@ type VoiceParticipant = {peerId: string; name: string; muted: boolean};
 export type RoomState =
     | {type: 'permanence'; channelId: string; participants: VoiceParticipant[]}
     | {type: 'direct'; channelId: string; participants: VoiceParticipant[]}
+    | {type: 'interview'; channelId: string; participants: VoiceParticipant[]}
     | {type: 'ticket'; channelId: string; volunteer: boolean; visitor: boolean; support: number};
 
 export interface VoiceDeps {
@@ -82,6 +83,10 @@ const isId = (v: unknown): v is string => typeof v === 'string' && ID_RE.test(v)
 export const MAX_PERMANENCE_PEERS = 25;
 /** A call in a private conversation: its two members */
 export const MAX_DIRECT_PEERS = 2;
+/** A recruitment interview: the person and up to four recruiters */
+export const MAX_INTERVIEW_PEERS = 5;
+/** The rooms where a camera may be turned on: a recruitment interview, face to face */
+export const VIDEO_ROOMS: readonly RoomType[] = ['interview'];
 /** Listening in on a ticket call, at the volunteer's request: a manager, two at most */
 export const MAX_SUPPORT_PEERS = 2;
 
@@ -115,6 +120,8 @@ interface Peer {
     muted: boolean;
     transports: Map<string, TransportLike>;
     producer: ProducerLike | null;
+    /** Their camera, when on (video rooms only) */
+    video: ProducerLike | null;
     consumers: Map<string, ConsumerLike>;
 }
 
@@ -158,6 +165,7 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
         name: shownName(room, peer, viewer),
         muted: peer.muted,
         producerId: peer.producer?.id ?? null,
+        videoProducerId: peer.video?.id ?? null,
         ...(peer.role === 'support' ? {support: true} : {}),
     });
 
@@ -173,6 +181,7 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
         const participants = peers.map(p => ({peerId: p.id, name: p.name, muted: p.muted}));
         return room.type === 'permanence' ? {type: 'permanence', channelId: room.channelId, participants}
             : room.type === 'direct' ? {type: 'direct', channelId: room.channelId, participants}
+            : room.type === 'interview' ? {type: 'interview', channelId: room.channelId, participants}
             : {
                 type: 'ticket', channelId: room.channelId,
                 volunteer: peers.some(p => p.role === 'volunteer'), visitor: peers.some(p => p.role === 'visitor'),
@@ -360,6 +369,9 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
             if (grant.role === 'support' && !others.some(p => p.role === 'volunteer')) return ack({error: 'no_volunteer'});
             if (type === 'permanence' && others.length >= MAX_PERMANENCE_PEERS) return ack({error: 'room_full'});
             if (type === 'direct' && others.length >= MAX_DIRECT_PEERS) return ack({error: 'room_full'});
+            // A recruitment interview: the person, and a few recruiters
+            if (type === 'interview' && (others.length >= MAX_INTERVIEW_PEERS
+                || (grant.role === 'visitor' && others.some(p => p.role === 'visitor')))) return ack({error: 'room_full'});
             if (grant.userId && others.some(p => p.userId === grant.userId)) return ack({error: 'already_connected'});
 
             let room = existing;
@@ -374,7 +386,7 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
             }
             const peer: Peer = {
                 id: socket.id, socket, role: grant.role, userId: grant.userId, name: grant.name,
-                muted: false, transports: new Map(), producer: null, consumers: new Map(),
+                muted: false, transports: new Map(), producer: null, video: null, consumers: new Map(),
             };
             room.peers.set(peer.id, peer);
             peerOf.set(socket.id, {room, peer});
@@ -411,16 +423,35 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
             const m = member();
             const t = m?.peer.transports.get(payload?.transportId);
             if (!m || !t) return ack({error: 'invalid_transport'});
-            if (payload.kind !== 'audio') return ack({error: 'audio_only'});
-            // Listening in: never a microphone
+            const video = payload.kind === 'video';
+            if (payload.kind !== 'audio' && !(video && VIDEO_ROOMS.includes(m.room.type))) return ack({error: 'audio_only'});
+            // Listening in: never a microphone, nor a camera
             if (m.peer.role === 'support') return ack({error: 'listen_only'});
-            if (m.peer.producer) return ack({error: 'already_producing'});
+            if (video ? m.peer.video : m.peer.producer) return ack({error: 'already_producing'});
             if (!payload.rtpParameters || typeof payload.rtpParameters !== 'object') return ack({error: 'invalid_parameters'});
-            const producer = await t.produce({kind: 'audio', rtpParameters: payload.rtpParameters});
-            m.peer.producer = producer;
-            await m.room.speakers?.addProducer(producer.id).catch(() => undefined);
-            socket.to(m.room.key).emit('newProducer', {peerId: m.peer.id, producerId: producer.id});
+            const producer = await t.produce({kind: video ? 'video' : 'audio', rtpParameters: payload.rtpParameters});
+            if (video) m.peer.video = producer;
+            else {
+                m.peer.producer = producer;
+                await m.room.speakers?.addProducer(producer.id).catch(() => undefined);
+            }
+            tellOthers(m.room, m.peer, 'newProducer', {peerId: m.peer.id, producerId: producer.id, kind: video ? 'video' : 'audio'});
             ack({id: producer.id});
+        });
+
+        // The camera turned off: its viewers drop it (their consumers close with it)
+        on('closeVideo', async (_payload, ack) => {
+            const m = member();
+            if (!m) return ack({error: 'not_in_room'});
+            const camera = m.peer.video;
+            m.peer.video = null;
+            try {
+                camera?.close();
+            } catch {
+                // already closed
+            }
+            tellOthers(m.room, m.peer, 'peerVideo', {peerId: m.peer.id, on: false});
+            ack({ok: true});
         });
 
         on('consume', async (payload, ack) => {
@@ -428,12 +459,14 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
             const t = m?.peer.transports.get(payload?.transportId);
             if (!m || !t) return ack({error: 'invalid_transport'});
             // Only producers of the same room, never one's own
-            const source = [...m.room.peers.values()].find(p => p !== m.peer && p.producer?.id === payload?.producerId);
-            if (!source?.producer) return ack({error: 'unknown_producer'});
-            if (!m.room.router.canConsume({producerId: source.producer.id, rtpCapabilities: payload.rtpCapabilities})) {
+            const source = [...m.room.peers.values()].find(p => p !== m.peer && sees(p, m.peer)
+                && (p.producer?.id === payload?.producerId || p.video?.id === payload?.producerId));
+            const produced = source && (source.producer?.id === payload?.producerId ? source.producer : source.video);
+            if (!source || !produced) return ack({error: 'unknown_producer'});
+            if (!m.room.router.canConsume({producerId: produced.id, rtpCapabilities: payload.rtpCapabilities})) {
                 return ack({error: 'incompatible'});
             }
-            const consumer = await t.consume({producerId: source.producer.id, rtpCapabilities: payload.rtpCapabilities, paused: true});
+            const consumer = await t.consume({producerId: produced.id, rtpCapabilities: payload.rtpCapabilities, paused: true});
             m.peer.consumers.set(consumer.id, consumer);
             const drop = () => {
                 m.peer.consumers.delete(consumer.id);
@@ -442,7 +475,7 @@ export function createVoiceServer(deps: VoiceDeps): {httpServer: HttpServer; io:
             consumer.on('producerclose', drop);
             consumer.on('transportclose', () => m.peer.consumers.delete(consumer.id));
             ack({
-                id: consumer.id, producerId: source.producer.id, peerId: source.id,
+                id: consumer.id, producerId: produced.id, peerId: source.id,
                 kind: consumer.kind, rtpParameters: consumer.rtpParameters,
             });
         });

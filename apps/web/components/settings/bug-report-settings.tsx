@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect, useId, useRef, useState} from "react";
-import {CheckCircle2, ImagePlus, Loader2, X} from "lucide-react";
+import {CheckCircle2, ExternalLink, ImagePlus, Loader2, X} from "lucide-react";
 import {useTheme} from "next-themes";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
 import {Button} from "@/components/ui/button";
@@ -9,7 +9,7 @@ import {Label} from "@/components/ui/label";
 import {Textarea} from "@/components/ui/textarea";
 import {Checkbox} from "@/components/ui/checkbox";
 import {RadioGroup, RadioGroupItem} from "@/components/ui/radio-group";
-import {sendBugReport} from "@/app/actions/bug-reports";
+import {type MyBugReport, myBugReports, sendBugReport} from "@/app/actions/bug-reports";
 import {clientLogs, lastPageBefore, MAX_SENT_CHARS} from "@/lib/client-log";
 import {
     BUG_KINDS, BUG_URGENCIES, type BugKind, type BugUrgency, DESCRIPTION_MAX, DESCRIPTION_MIN, KIND_OPTIONS,
@@ -71,6 +71,17 @@ function Choices<T extends string>({legend, hint, values, options, value, onChan
  * Système › Problèmes signalés.
  */
 export function BugReportSettings() {
+    // Sending one reloads the list under the form
+    const [sentCount, setSentCount] = useState(0);
+    return (
+        <>
+            <BugReportForm onSent={() => setSentCount(n => n + 1)}/>
+            <MyBugReports reload={sentCount}/>
+        </>
+    );
+}
+
+function BugReportForm({onSent}: {onSent: () => void}) {
     const {resolvedTheme} = useTheme();
     const [kind, setKind] = useState<BugKind | null>(null);
     const [urgency, setUrgency] = useState<BugUrgency | null>(null);
@@ -184,6 +195,7 @@ export function BugReportSettings() {
         setDescription("");
         setShots([]);
         setSent(true);
+        onSent();
     };
 
     if (sent) {
@@ -315,6 +327,87 @@ export function BugReportSettings() {
                         {uploading ? "Envoi des images…" : "Envoyer le signalement"}
                     </Button>
                 </form>
+            </CardContent>
+        </Card>
+    );
+}
+
+const TONE_STYLE: Record<MyBugReport["status"]["tone"], string> = {
+    new: "border-border bg-muted text-muted-foreground",
+    active: "border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-300",
+    done: "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
+    aside: "border-border bg-muted/50 text-muted-foreground",
+};
+
+const day = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", {day: "numeric", month: "long", year: "numeric"});
+
+/**
+ * Mes signalements: where each report of the member is (Reçu, Validé, Prévu pour la 1.1.0,
+ * Corrigé…), with its GitHub issue once the developer opened one (public: only what they wrote).
+ */
+function MyBugReports({reload}: {reload: number}) {
+    const [reports, setReports] = useState<MyBugReport[] | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        let gone = false;
+        myBugReports()
+            .then(result => {
+                if (gone) return;
+                if ("error" in result) setError(result.error);
+                else {
+                    setError(null);
+                    setReports(result.reports);
+                }
+            })
+            .catch(() => !gone && setError("Impossible de charger vos signalements."));
+        return () => {
+            gone = true;
+        };
+    }, [reload]);
+
+    if (!error && reports?.length === 0) return null;
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>Mes signalements</CardTitle>
+                <CardDescription>
+                    Où en est chacun de vos signalements. Une fois validé, il devient une tâche de l&apos;équipe
+                    technique sur GitHub, que vous pouvez suivre ; vous êtes prévenu·e quand il est corrigé.
+                </CardDescription>
+            </CardHeader>
+            <CardContent>
+                {error ? <p className="text-sm text-destructive" role="alert">{error}</p>
+                    : !reports ? <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Chargement"/>
+                        : (
+                            <ul className="divide-y rounded-md border">
+                                {reports.map(r => (
+                                    <li key={r.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-start sm:gap-4">
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                            <p className="text-sm">{r.excerpt}</p>
+                                            <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                                                <span>Le {day(r.createdAt)}</span>
+                                                {r.kind && <span>· {KIND_OPTIONS[r.kind].short}</span>}
+                                                {r.issue && (
+                                                    <a href={r.issue.url} target="_blank" rel="noopener noreferrer"
+                                                       className="inline-flex items-center gap-1 underline-offset-2 hover:underline">
+                                                        · Suivre sur GitHub (#{r.issue.number})
+                                                        <ExternalLink className="size-3" aria-hidden/>
+                                                    </a>
+                                                )}
+                                            </p>
+                                        </div>
+                                        <div className="shrink-0 space-y-1 sm:max-w-56 sm:text-right">
+                                            <span className={cn("inline-block rounded-full border px-2 py-0.5 text-xs font-medium", TONE_STYLE[r.status.tone])}>
+                                                {r.status.label}
+                                            </span>
+                                            <p className="text-xs text-muted-foreground">{r.status.hint}</p>
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
             </CardContent>
         </Card>
     );

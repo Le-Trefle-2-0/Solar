@@ -5,7 +5,7 @@ import {toast} from "sonner";
 import {getJwt} from "@/lib/api";
 import {AUDIO_PREFS_EVENT, isPushToTalkKey, readAudioPrefs} from "@/lib/audio-prefs";
 import {playEvent} from "@/lib/sounds";
-import {type VoiceParticipant, type VoiceRoomType, VoiceSession, type VoiceStatus} from "@/lib/voice/session";
+import {type VoiceParticipant, type VoiceRoomType, VoiceSession, type VoiceStatus, VOICE_ERRORS} from "@/lib/voice/session";
 
 /**
  * Volunteer voice connection, kept while navigating the app (#78). One room at a time:
@@ -32,6 +32,10 @@ interface VoiceContextValue {
     join: (room: ActiveVoiceRoom) => Promise<boolean>;
     leave: () => void;
     toggleMute: () => void;
+    /** The cameras on in the call (an interview), by participant; one's own included */
+    videos: Record<string, MediaStream>;
+    camera: boolean;
+    toggleCamera: () => Promise<void>;
 }
 
 const VoiceContext = createContext<VoiceContextValue>({
@@ -43,6 +47,9 @@ const VoiceContext = createContext<VoiceContextValue>({
     join: async () => false,
     leave: () => undefined,
     toggleMute: () => undefined,
+    videos: {},
+    camera: false,
+    toggleCamera: async () => undefined,
 });
 
 export const useVoice = () => useContext(VoiceContext);
@@ -54,6 +61,8 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
     const [participants, setParticipants] = useState<VoiceParticipant[]>([]);
     const [muted, setMuted] = useState(false);
     const [pushToTalk, setPushToTalk] = useState<{label: string; talking: boolean} | null>(null);
+    const [videos, setVideos] = useState<Record<string, MediaStream>>({});
+    const [camera, setCamera] = useState(false);
 
     const leave = useCallback(() => {
         if (sessionRef.current) playEvent("voiceLeave");
@@ -62,6 +71,8 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
         setRoom(null);
         setParticipants([]);
         setMuted(false);
+        setVideos({});
+        setCamera(false);
         setStatus("idle");
     }, []);
 
@@ -74,6 +85,8 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
             return false;
         }
         setRoom(next);
+        setVideos({});
+        setCamera(false);
         // Muted from the start when asked, and always with push-to-talk: the key opens the microphone.
         // Listening in: no microphone at all
         const prefs = readAudioPrefs();
@@ -97,7 +110,14 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
                     sessionRef.current = null;
                     setRoom(null);
                     setParticipants([]);
+                    setVideos({});
+                    setCamera(false);
                 }
+            },
+            onVideos: (all) => {
+                if (sessionRef.current !== session) return;
+                setVideos(all);
+                setCamera(session.cameraOn);
             },
             onParticipants: (list) => {
                 if (sessionRef.current !== session) return;
@@ -137,6 +157,17 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
         playEvent(next ? "voiceMute" : "voiceUnmute");
         void s.setMuted(next);
     }, [room?.support]);
+
+    const toggleCamera = useCallback(async () => {
+        const s = sessionRef.current;
+        if (!s?.canVideo) return;
+        try {
+            await (s.cameraOn ? s.stopCamera() : s.startCamera());
+        } catch {
+            toast.error(VOICE_ERRORS.camera);
+        }
+        setCamera(s.cameraOn);
+    }, []);
 
     // Push-to-talk: the microphone is on while the key is held, in this window (the desktop app's
     // window, or this tab, in front). Follows the settings during a call.
@@ -196,7 +227,7 @@ export function VoiceProvider({children}: {children: React.ReactNode}) {
     }, []);
 
     return (
-        <VoiceContext.Provider value={{room, status, participants, muted, pushToTalk, join, leave, toggleMute}}>
+        <VoiceContext.Provider value={{room, status, participants, muted, pushToTalk, join, leave, toggleMute, videos, camera, toggleCamera}}>
             {children}
         </VoiceContext.Provider>
     );

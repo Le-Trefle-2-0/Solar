@@ -157,6 +157,11 @@ export function NotificationSettings() {
                         <Switch id={`${ids}-gaps`} aria-describedby={`${ids}-gaps-description`} disabled={disabled}
                                 checked={current.planningGaps} onCheckedChange={v => save({planningGaps: v})}/>
                     </SettingRow>
+                    <SettingRow id={`${ids}-bugs`} label="Mes signalements"
+                                description="Sur l'application mobile : un problème que vous avez signalé est pris en compte, puis corrigé.">
+                        <Switch id={`${ids}-bugs`} aria-describedby={`${ids}-bugs-description`} disabled={disabled}
+                                checked={current.bugReports} onCheckedChange={v => save({bugReports: v})}/>
+                    </SettingRow>
                 </CardContent>
             </Card>
 

@@ -133,6 +133,9 @@ function voiceDeps(over: Partial<InternalVoiceDeps> = {}): InternalVoiceDeps {
         isPermanenceChannel: async (c) => c === 'perm',
         findTicket: async (c) => tickets()[c] ?? null,
         canListenIn: async (id) => id === 'rbe',
+        findInterview: async (c) => c === 'slot' ? {
+            startsAt: new Date(NOW + 10 * 60_000), durationMin: 30, applicationId: 'app', withdrawn: false, firstName: 'Léa', responsableIds: ['vol'],
+        } : null,
         secret: () => SECRET,
         now: () => NOW,
         ...over,
@@ -272,4 +275,28 @@ test('support: listening in on a call only while the volunteer asks, and only fo
     assert.deepEqual(await authorizeVoice(voiceDeps(), {room, userId: 'rbe', support: true}), {allowed: false, reason: 'no_support_request'});
     // Listening in is for members: never with a visitor's token
     assert.deepEqual(await authorizeVoice(deps, {room, token: issueVoiceToken(SECRET, 'live', NOW), support: true}), {allowed: false, reason: 'forbidden'});
+});
+
+test('interview rooms: its recruiters and the person who booked it, around its time only', async () => {
+    const room = {type: 'interview', channelId: 'slot'};
+    const recruiter = voiceDeps({getPermissions: async (id) => id === 'boss' ? ['recruitments.manage'] : ['recruitments.review']});
+    assert.deepEqual(await authorizeVoice(recruiter, {room, userId: 'vol'}), {allowed: true, role: 'volunteer', userId: 'vol', name: 'vol'});
+    assert.equal((await authorizeVoice(recruiter, {room, userId: 'boss'})).allowed, true, 'manages every recruitment');
+    assert.equal((await authorizeVoice(recruiter, {room, userId: 'other'})).allowed, false, 'reviews another recruitment');
+    assert.equal((await authorizeVoice(voiceDeps(), {room, userId: 'vol'})).allowed, false, 'no recruitment permission');
+    assert.equal((await authorizeVoice(recruiter, {room, userId: 'vol', support: true})).allowed, false);
+
+    assert.deepEqual(await authorizeVoice(recruiter, {room, token: issueVoiceToken(SECRET, 'slot', NOW)}), {allowed: true, role: 'visitor', userId: null, name: 'Léa'});
+    assert.equal((await authorizeVoice(recruiter, {room, token: issueVoiceToken(SECRET, 'other', NOW)})).allowed, false, 'another slot');
+    assert.equal((await authorizeVoice(recruiter, {room: {type: 'interview', channelId: 'nope'}, token: issueVoiceToken(SECRET, 'nope', NOW)})).allowed, false);
+
+    // Too early, withdrawn
+    const early = voiceDeps({getPermissions: async () => ['recruitments.manage'], findInterview: async () => ({
+        startsAt: new Date(NOW + 3600_000), durationMin: 30, applicationId: 'app', withdrawn: false, firstName: 'Léa', responsableIds: [],
+    })});
+    assert.deepEqual(await authorizeVoice(early, {room, userId: 'vol'}), {allowed: false, reason: 'no_voice_call'});
+    const withdrawn = voiceDeps({findInterview: async () => ({
+        startsAt: new Date(NOW), durationMin: 30, applicationId: 'app', withdrawn: true, firstName: 'Léa', responsableIds: [],
+    })});
+    assert.deepEqual(await authorizeVoice(withdrawn, {room, token: issueVoiceToken(SECRET, 'slot', NOW)}), {allowed: false, reason: 'no_voice_call'});
 });

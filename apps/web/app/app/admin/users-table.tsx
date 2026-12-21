@@ -31,7 +31,8 @@ import {
     ShieldCheck,
     Trash,
     UserPen,
-    UserPlus
+    UserPlus,
+    X
 } from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Checkbox} from "@/components/ui/checkbox";
@@ -88,10 +89,23 @@ import {
     rejectDocumentAction,
     requestAllRenewalAction,
     requestRenewalAction,
+    sendFileReminderAction,
     sendInactivityReminderAction,
     validateDocumentsAction
 } from "@/app/actions/users";
-import {BulkActions, matchesFilters, VolunteerFilters, type VolunteerFilter} from "./users-bulk";
+import {
+    BulkActions,
+    DOCUMENT_STATES,
+    DocumentsColumnFilter,
+    documentsStateOf,
+    type DocumentsState,
+    fileComplete,
+    matchesFilters,
+    RoleColumnFilter,
+    SignaturesColumnFilter,
+    VolunteerFilters,
+    type VolunteerFilter,
+} from "./users-bulk";
 import {BulkInviteDialog} from "./bulk-invite";
 import {MemberDocumentsDialog} from "./member-documents";
 import {MembershipRegisterDialog} from "./membership-register";
@@ -100,6 +114,7 @@ import {fr} from "date-fns/locale";
 import {Textarea} from "@/components/ui/textarea";
 import {AdminValidationView} from "@/components/users/admin-validation-view";
 import {HoverCard, HoverCardContent, HoverCardTrigger} from "@/components/ui/hover-card";
+import {LatenessCell, latenessCount} from "./lateness-cell";
 import {roleColorOf} from "@/lib/role-colors";
 
 const FormSchema = z.object({
@@ -415,6 +430,19 @@ function UserActionsCell({account, availableRoles, setUsers, setDialogOpen, setV
     );
 }
 
+/** The columns' names in the « Colonnes » menu */
+const COLUMN_LABELS: Record<string, string> = {
+    name: "Nom",
+    username: "Pseudo",
+    email: "E-mail",
+    lastTicketTimestamp: "Dernière écoute",
+    lastLoginAt: "Dernière connexion",
+    role: "Rôles",
+    documentsStatus: "Documents",
+    signatures: "Signatures",
+    lateness: "Retards",
+};
+
 export function UsersTable({data, availableRoles}: DataTableProps) {
     const [users, setUsers] = useState<DisplayAccount[]>(data);
     const [dialogOpen, setDialogOpen] = useState(false);
@@ -432,7 +460,19 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
     const [rowSelection, setRowSelection] = React.useState({});
     // Roles and activity: who to show (and so who can be selected)
     const [filter, setFilter] = useState<VolunteerFilter>({roles: [], activity: "all"});
+    const [roleFilterOpen, setRoleFilterOpen] = useState(false);
+    const [documentsFilterOpen, setDocumentsFilterOpen] = useState(false);
+    const [signaturesFilterOpen, setSignaturesFilterOpen] = useState(false);
     const visibleUsers = React.useMemo(() => users.filter(u => matchesFilters(u, filter)), [users, filter]);
+    // What each choice would show, given the other filters (as a spreadsheet's filter lists)
+    const fileCounts = React.useMemo(() => {
+        const documents = Object.fromEntries(DOCUMENT_STATES.map(s => [s.value, 0])) as Record<DocumentsState, number>;
+        for (const u of users) if (matchesFilters(u, {...filter, documents: []})) documents[documentsStateOf(u)]++;
+        const signatures = {done: 0, missing: 0};
+        for (const u of users) if (matchesFilters(u, {...filter, signatures: "all"})) signatures[u.pendingSignatures?.length ? "missing" : "done"]++;
+        const incomplete = users.filter(u => matchesFilters(u, {...filter, incomplete: false}) && !fileComplete(u)).length;
+        return {documents, signatures, incomplete};
+    }, [users, filter]);
 
     const getRoleIcon = (roleName: string) => {
         const role = availableRoles.find(r => r.name === roleName);
@@ -543,7 +583,13 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
         },
         {
             accessorKey: "role",
-            header: () => <div className="text-center">Rôles</div>,
+            // Filtered from its head, as in a spreadsheet
+            header: () => (
+                <div className="flex justify-center">
+                    <RoleColumnFilter roles={availableRoles} value={filter} onChange={setFilter} icon={getRoleIcon}
+                                      open={roleFilterOpen} onOpenChange={setRoleFilterOpen}/>
+                </div>
+            ),
             cell: ({row}) => {
                 const roles = visibleRoles(String(row.getValue("role") || ""));
                 return (
@@ -583,7 +629,10 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
         },
         {
             accessorKey: "documentsStatus",
-            header: "Documents",
+            header: () => (
+                <DocumentsColumnFilter value={filter} onChange={setFilter} counts={fileCounts.documents}
+                                       open={documentsFilterOpen} onOpenChange={setDocumentsFilterOpen}/>
+            ),
             cell: ({row}) => {
                 const status = row.getValue("documentsStatus") as string;
                 const user = row.original;
@@ -626,7 +675,10 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
             // The privacy notice and the documents in force: what is still to sign
             id: "signatures",
             accessorFn: (u) => u.pendingSignatures?.length ?? 0,
-            header: "Signatures",
+            header: () => (
+                <SignaturesColumnFilter value={filter} onChange={setFilter} counts={fileCounts.signatures}
+                                        open={signaturesFilterOpen} onOpenChange={setSignaturesFilterOpen}/>
+            ),
             cell: ({row}) => {
                 const pending = row.original.pendingSignatures ?? [];
                 const last = row.original.lastSignedAt;
@@ -646,6 +698,21 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     </Badge>
                 );
             },
+        },
+        {
+            // Lateness on permanences, 12 months (#40)
+            id: "lateness",
+            accessorFn: (u) => latenessCount(u.lateness),
+            header: ({column}) => (
+                <Button variant="ghost" onClick={() => column.toggleSorting(column.getIsSorted() !== "desc")}>
+                    Retards
+                    <ArrowUpDown/>
+                </Button>
+            ),
+            cell: ({row}) => (
+                <LatenessCell name={row.original.name} lateness={row.original.lateness ?? []}
+                              onChange={lateness => setUsers(prev => prev.map(u => (u.id === row.original.id ? {...u, lateness} : u)))}/>
+            ),
         },
         {
             id: "actions",
@@ -747,7 +814,13 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                         }
                         className="max-w-sm"
                     />
-                    <VolunteerFilters roles={availableRoles} value={filter} onChange={setFilter}/>
+                    <VolunteerFilters value={filter} onChange={setFilter} incompleteCount={fileCounts.incomplete}/>
+                    {/* The roles' filter lives in its column: still shown here when that column is hidden */}
+                    {filter.roles.length > 0 && columnVisibility.role === false && (
+                        <Button variant="secondary" onClick={() => setFilter(f => ({...f, roles: []}))}>
+                            Filtre sur les rôles <X/>
+                        </Button>
+                    )}
                 </div>
                 <div className="flex flex-wrap items-end gap-3">
                     <DropdownMenu>
@@ -764,13 +837,12 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                                     return (
                                         <DropdownMenuCheckboxItem
                                             key={column.id}
-                                            className="capitalize"
                                             checked={column.getIsVisible()}
                                             onCheckedChange={(value) =>
                                                 column.toggleVisibility(!!value)
                                             }
                                         >
-                                            {column.id}
+                                            {COLUMN_LABELS[column.id] ?? column.id}
                                         </DropdownMenuCheckboxItem>
                                     );
                                 })}
@@ -977,6 +1049,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                 selected={table.getSelectedRowModel().rows.map(r => r.original)}
                 onClear={() => setRowSelection({})}
                 remind={sendInactivityReminderAction}
+                remindFile={sendFileReminderAction}
                 remove={deleteUsersAction}
                 onReminded={(ids, at) => setUsers(prev => prev.map(u => ids.includes(u.id) ? {...u, lastReminderAt: at} : u))}
                 onRemoved={(ids) => {

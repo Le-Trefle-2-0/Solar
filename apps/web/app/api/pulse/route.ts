@@ -1,5 +1,6 @@
 import {NextResponse} from "next/server";
 import prisma from "@/lib/prisma";
+import {auth} from "@/lib/auth";
 import {hitSchema, recordHit, type AudienceStore} from "@/lib/audience/hit";
 import {takeToken} from "@/lib/security/actionRateLimit";
 import {clientAddressFromForwarded} from "@/lib/security/clientAddress";
@@ -39,6 +40,10 @@ const store: AudienceStore = {
     async setDuration(visitId, position, ms) {
         await prisma.sitePageView.updateMany({where: {visitId, position}, data: {durationMs: ms}});
     },
+    async deleteVisit(visitId) {
+        // Its pages go with it (cascade)
+        await prisma.siteVisit.deleteMany({where: {id: visitId}});
+    },
 };
 
 const isMember = (cookie: string | null) => /(^|;\s*)(__Secure-)?better-auth\.session_token=/.test(cookie ?? "");
@@ -58,12 +63,16 @@ export async function POST(req: Request) {
     if (!hit.success) return new NextResponse(null, {status: 400});
 
     try {
+        // Erasing a visit takes a real session, checked; counting only needs to know a member is there
+        const member = hit.data.k === "forget"
+            ? !!(await auth.api.getSession({headers: req.headers}).catch(() => null))
+            : isMember(req.headers.get("cookie"));
         await recordHit(hit.data, {
             userAgent: req.headers.get("user-agent"),
             mobileHint: req.headers.get("sec-ch-ua-mobile"),
             acceptLanguage: req.headers.get("accept-language"),
             fetchSite: req.headers.get("sec-fetch-site"),
-            member: isMember(req.headers.get("cookie")),
+            member,
             // Global Privacy Control: the browser asks every site not to follow its user
             optedOut: req.headers.get("sec-gpc") === "1",
         }, store);

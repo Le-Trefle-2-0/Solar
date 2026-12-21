@@ -17,6 +17,8 @@ import {escapeHtml} from "@/lib/security/escape";
 import {purgeDocuments} from "@/lib/security/documentRetention";
 import {listMissing, membershipFields, missingMembershipItems, normalizePhoneNumber} from "@/lib/membership";
 import {addYears} from "date-fns";
+import {pendingAgreements} from "@/lib/agreements";
+import {isBotAccount} from "@/lib/accountStanding";
 
 const inviteSchema = z.object({
     name: z.string().min(1),
@@ -518,6 +520,36 @@ export async function deleteUserAction(userId: string) {
     return closeAccount(userId, access.userId);
 }
 
+/** What the member types to confirm, on the website and in the app */
+const DELETE_OWN_ACCOUNT_WORD = "SUPPRIMER";
+
+/**
+ * A member closes their own account (Paramètres › Sécurité on the website, Paramètres in the app:
+ * App Store guideline 5.1.1(v)), as a manager would (closeAccount): personal data, documents,
+ * sessions and phones go at once; the register of former volunteers keeps who they were for
+ * 5 years. Asked with the session alone, so that a member whose access is held back (documents,
+ * second factor) can still leave. Not for the owner of the application nor the bot account.
+ */
+async function deleteOwnAccount(userId: string, confirmation: unknown) {
+    if (typeof confirmation !== "string" || confirmation.trim().toUpperCase() !== DELETE_OWN_ACCOUNT_WORD) {
+        return {error: `Tapez ${DELETE_OWN_ACCOUNT_WORD} pour confirmer.`};
+    }
+    if (userId === await getOwnerId()) {
+        return {error: "Le compte du propriétaire de l'application ne peut pas être supprimé ainsi : transférez d'abord la propriété."};
+    }
+    if (isBotAccount(userId)) return {error: "Le compte du bot ne peut pas être supprimé ainsi."};
+    const user = await prisma.user.findUnique({where: {id: userId}, select: {banned: true, email: true}});
+    if (!user || user.email.endsWith(DELETED_EMAIL_DOMAIN)) return {error: "Compte introuvable."};
+    return closeAccount(userId, userId);
+}
+
+/** Exported, so reachable from any page: it acts only on the account of the session that calls it */
+export async function deleteOwnAccountAction(confirmation: string) {
+    const session = await auth.api.getSession({headers: await headers()});
+    if (!session) return {error: "Unauthorized"};
+    return deleteOwnAccount(session.user.id, confirmation);
+}
+
 /** At most this many accounts per bulk action: a slip of the "select all" stays bounded. */
 const BULK_LIMIT = 200;
 
@@ -574,6 +606,112 @@ export async function sendInactivityReminderAction(userIds: string[]) {
         skipped: parsed.data.length - users.length,
         at: now.getTime(), ids: sent,
     };
+}
+
+/**
+ * What a member still has to do for their administrative file, as sentences for an e-mail: the
+ * information and documents to send (with the reason of a refusal), and what is left to sign. Empty
+ * when nothing is up to them (complete, or sent and waiting for an administrator's check).
+ */
+async function fileToDo(user: {
+    id: string; documentsStatus: string | null; idCardRejectReason: string | null; casierRejectReason: string | null;
+} & Parameters<typeof missingMembershipItems>[0]): Promise<string[]> {
+    const todo: string[] = [];
+    if (user.documentsStatus !== "validated" && user.documentsStatus !== "submitted") {
+        const missing = missingMembershipItems(user);
+        if (missing.length) todo.push(`Compléter votre dossier d'adhésion : ${listMissing(missing)}.`);
+        if (user.idCardRejectReason) todo.push(`Renvoyer votre pièce d'identité (refusée : ${user.idCardRejectReason}).`);
+        if (user.casierRejectReason) todo.push(`Renvoyer votre extrait de casier judiciaire (refusé : ${user.casierRejectReason}).`);
+        if (!todo.length) todo.push("Envoyer votre dossier d'adhésion.");
+    }
+    const agreements = await pendingAgreements(user.id);
+    const toSign = [
+        ...(agreements.privacyVersion ? ["la notice de confidentialité des bénévoles"] : []),
+        ...agreements.documents.map(d => (d.version > 1 ? `${d.title} (version ${d.version})` : d.title)),
+    ];
+    if (toSign.length) todo.push(`Signer ${toSign.length > 1 ? "les documents suivants" : "ce document"} : ${toSign.join(", ")}.`);
+    return todo;
+}
+
+/**
+ * "Votre dossier de bénévole n'est pas complet": an e-mail to the volunteers chosen on the
+ * Bénévoles page (usually after « Dossier incomplet »), telling each what is still to do and where
+ * (signing in to Solar opens the file and the documents to sign). Those with nothing to do on their
+ * side are not written to; the date is kept, as for the other reminder.
+ */
+export async function sendFileReminderAction(userIds: string[]) {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "management.manage_accounts")) return {error: "Unauthorized"};
+    const parsed = idsSchema.safeParse(userIds);
+    if (!parsed.success) return {error: "Invalid data"};
+
+    const users = await prisma.user.findMany({
+        where: {id: {in: parsed.data}, OR: [{banned: false}, {banned: null}], NOT: {email: {endsWith: DELETED_EMAIL_DOMAIN}}},
+        select: {
+            id: true, name: true, email: true, documentsStatus: true,
+            firstName: true, lastName: true, birthDate: true, phoneNumber: true,
+            addressNumber: true, addressStreet: true, addressPostalCode: true, addressCity: true,
+            idCardStatus: true, idCardFileId: true, idCardRejectReason: true,
+            casierStatus: true, casierFileId: true, casierRejectReason: true,
+        },
+    });
+    const resend = getResendClient();
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const sent: string[] = [];
+    let nothingToDo = 0;
+    let failed = 0;
+    for (const user of users) {
+        const todo = await fileToDo(user);
+        if (!todo.length) {
+            nothingToDo++;
+            continue;
+        }
+        const {html} = renderEmailTemplate({
+            title: "Votre dossier de bénévole",
+            content: `
+                <p>Bonjour ${escapeHtml(user.name)},</p>
+                <p>Votre dossier de bénévole au Trèfle 2.0 n'est pas encore complet. Il vous reste à :</p>
+                <ul>${todo.map(t => `<li>${escapeHtml(t)}</li>`).join("")}</ul>
+                <p>Connectez-vous à Solar, l'espace des bénévoles : tout s'ouvre dès la connexion. <a href="${appUrl}/app">${appUrl.replace(/^https?:\/\//, "")}</a></p>
+                <p>Ces éléments sont nécessaires pour vous accompagner sur les écoutes. Une question, une difficulté ? Répondez à la personne qui coordonne votre équipe.</p>
+                <p>Merci,<br/>L'équipe du Trèfle 2.0</p>
+            `,
+        });
+        const {error} = await resend.emails.send({
+            from: "Le Trèfle 2.0 <noreply@solar.letrefle.org>",
+            to: user.email,
+            subject: "Le Trèfle 2.0 - Votre dossier de bénévole à compléter",
+            html,
+        });
+        if (error) {
+            console.error("[file reminder] not sent:", error);
+            failed++;
+            continue;
+        }
+        sent.push(user.id);
+    }
+    const now = new Date();
+    if (sent.length) await prisma.user.updateMany({where: {id: {in: sent}}, data: {lastReminderAt: now}});
+    return {
+        success: true, sent: sent.length, failed, nothingToDo,
+        skipped: parsed.data.length - users.length,
+        at: now.getTime(), ids: sent,
+    };
+}
+
+/**
+ * Excuses a lateness on a permanence (#40), or takes the excuse back: forgot to join while there,
+ * warned beforehand. An excused one stays listed, and is no longer counted.
+ */
+export async function excuseLatenessAction(id: string, excused: boolean) {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "management.manage_accounts")) return {error: "Unauthorized"};
+    if (typeof id !== "string" || !id || id.length > 64 || typeof excused !== "boolean") return {error: "Invalid data"};
+    const {count} = await prisma.permanenceLateness.updateMany({
+        where: {id},
+        data: excused ? {excusedAt: new Date(), excusedById: access.userId} : {excusedAt: null, excusedById: null},
+    });
+    return count ? {success: true} : {error: "Retard introuvable."};
 }
 
 /** Closes several accounts, one by one with the same checks as deleteUserAction (rank, owner, oneself). */

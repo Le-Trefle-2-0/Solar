@@ -12,12 +12,13 @@ import "./globals.css"
 import {Providers} from "./providers"
 import {constructMetadata} from "@/lib/metadata"
 import ChatWidget from "@/components/chat-widget";
+import OutsideDiscordActivity from "@/components/outside-discord-activity";
 import prisma from "@/lib/prisma";
 import AudienceTracker from "@/components/audience-tracker";
 import GoogleAdsTag from "@/components/google-ads-tag";
 import {SkipLink} from "@/components/skip-link";
 import {ACCESSIBILITY_SCRIPT} from "@/lib/accessibility";
-import Script from "next/script";
+import {googleAdsBootScript} from "@/lib/analytics/google-ads";
 
 
 const geistSans = Geist({
@@ -65,20 +66,28 @@ export default async function RootLayout({
 
     return (
         <html lang="fr" suppressHydrationWarning>
-        <head>
-            {/* The display preferences of this device, before the first paint (Paramètres > Accessibilité) */}
-            <Script id="solar-accessibility" strategy="beforeInteractive">{ACCESSIBILITY_SCRIPT}</Script>
-        </head>
         <body className={`${geistSans.variable} ${geistMono.variable} ${barlowCondensed.variable} antialiased`}
               suppressHydrationWarning>
+        {/* The display preferences of this device, before the first paint (Paramètres > Accessibilité).
+            A plain script at the start of the body, not next/script in the head: Discord's relay (the écoute inside
+            Discord) adds its own script to the head and a nonce to every script, and React found neither there
+            (hydration errors); the nonce is the one difference left, hence suppressHydrationWarning */}
+        <script id="solar-accessibility" suppressHydrationWarning dangerouslySetInnerHTML={{__html: ACCESSIBILITY_SCRIPT}}/>
+        {/* Google Ads in advanced consent mode: every consent denied, then gtag.js added to the head, on the public
+            pages only and before React (lib/analytics/google-ads.ts). Same form as the script above, for the same reason */}
+        {googleAdsBootScript() && (
+            <script id="google-ads-boot" suppressHydrationWarning dangerouslySetInnerHTML={{__html: googleAdsBootScript()}}/>
+        )}
         <SkipLink/>
         <Providers>
-            <AudienceTracker/>
-            <GoogleAdsTag/>
+            <OutsideDiscordActivity>
+                <AudienceTracker/>
+                <GoogleAdsTag/>
+            </OutsideDiscordActivity>
             <div className="flex min-h-svh flex-col">
                 {children}
             </div>
-            {widgetEnabled && <ChatWidget/>}
+            {widgetEnabled && <OutsideDiscordActivity><ChatWidget/></OutsideDiscordActivity>}
         </Providers>
         </body>
         </html>

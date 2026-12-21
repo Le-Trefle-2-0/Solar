@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import {registerBotBridgeRoutes, type BotBridgeDeps, type BotTicket} from './botBridge.js';
 
 const USER = '123456789012345678';
-const ticket: BotTicket = {ticketId: 42, channelId: 'chan42', discordUserId: USER, createdAt: new Date(0)};
+const ticket: BotTicket = {ticketId: 42, channelId: 'chan42', discordUserId: USER, createdAt: new Date(0), activity: false};
 
 function build(overrides: Partial<BotBridgeDeps> = {}, as: string | null = 'bot_abc', perms = ['tickets.open']) {
     const calls: string[] = [];
@@ -30,10 +30,12 @@ function build(overrides: Partial<BotBridgeDeps> = {}, as: string | null = 'bot_
         activeTickets: async () => [ticket],
         findOpenTicketByChannel: async (id) => id === ticket.channelId ? ticket : null,
         findOpenTicketByUser: async () => null,
-        createTicket: async () => {
-            calls.push('create');
+        createTicket: async (_user, activity) => {
+            // Followed in the Activity from the start: no volunteer message goes to Discord
+            calls.push(activity ? 'create' : 'create:private-messages');
             return ticket;
         },
+        setActivityMode: async (t, activity) => ({...t, activity}),
         countWaiting: async () => 2,
         saveUserMessage: async (_t, discordMessageId, _content, replyID) => {
             if (stored.has(discordMessageId)) return null;
@@ -62,6 +64,10 @@ function build(overrides: Partial<BotBridgeDeps> = {}, as: string | null = 'bot_
             return true;
         },
         notify: async (_room, event) => void calls.push(`notify:${event}`),
+        // Only the user's own message 8 (Discord 4234…) is theirs to change
+        findUserMessage: async (channelId, discordMessageId) => channelId === ticket.channelId && discordMessageId === '423456789012345678' ? {id: 8} : null,
+        editUserMessage: async (id, content) => void calls.push(`edit:${id}:${content}`),
+        deleteUserMessage: async (id) => void calls.push(`delete:${id}`),
         ...overrides,
     };
     const app = Fastify();
@@ -200,4 +206,17 @@ test('permanence for the bot: the information message only while paused or close
         {open: false, nextOpening: null, paused: true, notice: 'Écoutes suspendues'});
     assert.deepEqual(await status(async () => ({open: false, nextOpening: {start: 's', end: 'e'}, closedEarly: true})),
         {open: false, nextOpening: {start: 's', end: 'e'}, closedEarly: true, notice: 'Écoutes suspendues'});
+});
+
+test('edits and deletions from Discord: only the user\'s own messages (#76)', async () => {
+    const {app, calls} = build();
+    const change = (discordId: string, what: string, payload?: unknown) =>
+        app.inject({method: 'POST', url: `/v1/bot/tickets/chan42/messages/${discordId}/${what}`, payload: payload as any});
+    assert.equal((await change('423456789012345678', 'edit', {content: ' Bonsoir à tous '})).statusCode, 200);
+    assert.equal((await change('423456789012345678', 'delete')).statusCode, 200);
+    assert.deepEqual(calls, ['edit:8:Bonsoir à tous', 'notify:messageEdit', 'delete:8', 'notify:messageDelete']);
+    // A volunteer's message, an empty edit, an unknown change: refused
+    assert.equal((await change('323456789012345678', 'delete')).statusCode, 404);
+    assert.equal((await change('423456789012345678', 'edit', {content: '  '})).statusCode, 400);
+    assert.equal((await change('423456789012345678', 'pin')).statusCode, 404);
 });

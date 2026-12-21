@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'org.letrefle.solar'
+version = '1.0.0'
+
+android {
+  namespace "org.letrefle.solar.documentscanner"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Google's document scanner: its own camera screen, run by Play services (no permission for the app)
+  implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0'
+}

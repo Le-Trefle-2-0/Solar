@@ -44,7 +44,13 @@ const leave = z.object({
     ms: z.number().int().min(0).max(24 * 3600_000),
 }).strict();
 
-export const hitSchema = z.discriminatedUnion("k", [view, leave]);
+/** The visit of this tab ended with a sign-in to Solar: a member's browsing, erased (components/audience-forget.tsx) */
+const forget = z.object({
+    k: z.literal("forget"),
+    v: id,
+}).strict();
+
+export const hitSchema = z.discriminatedUnion("k", [view, leave, forget]);
 export type Hit = z.infer<typeof hitSchema>;
 
 export type Visitor = {
@@ -58,6 +64,7 @@ export type AudienceStore = {
     createVisit(data: VisitRow, firstPage: {path: string; at: Date}): Promise<void>;
     addPage(visitId: string, page: {position: number; path: string; at: Date}): Promise<void>;
     setDuration(visitId: string, position: number, ms: number): Promise<void>;
+    deleteVisit(visitId: string): Promise<void>;
 };
 
 export type VisitRow = {
@@ -69,15 +76,22 @@ export type VisitRow = {
 /** A visit no longer takes new pages this long after its last one (the browser starts a new one after 30 minutes). */
 const VISIT_CLOSED_AFTER_MS = VISIT_IDLE_MS * 4;
 
-export type HitOutcome = "stored" | "ignored";
+export type HitOutcome = "stored" | "ignored" | "erased";
 
 /**
  * Stores a hit, or ignores it: a robot (classify.ts, looksAutomated; or a first page from a device on
  * universal time, as data-centre machines are), a member of the association signed in (their own browsing
  * would weigh on the figures), a visitor who opted out, a path never counted, or a page of a visit
- * that is unknown or long over.
+ * that is unknown or long over. A visit that ended with a sign-in to Solar is erased, its pages with
+ * it: the browsing of a member, even signed out while it lasted; only a session checked by the server
+ * erases one, and only the visit of its own tab (an id nobody else has).
  */
 export async function recordHit(hit: Hit, visitor: Visitor, store: AudienceStore, now = new Date()): Promise<HitOutcome> {
+    if (hit.k === "forget") {
+        if (!visitor.member) return "ignored";
+        await store.deleteVisit(hit.v);
+        return "erased";
+    }
     if (visitor.member || visitor.optedOut || looksAutomated(visitor, now)) return "ignored";
 
     if (hit.k === "leave") {

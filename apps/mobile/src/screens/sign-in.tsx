@@ -1,11 +1,14 @@
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 
 import { PrimaryButton, TextButton } from '@/components/button';
 import { colors } from '@/constants/colors';
 import { authClient } from '@/lib/auth';
+import { switchServerFor, takePendingSignIn } from '@/lib/server-switch';
 import { useSession } from '@/lib/session';
+import { useHeldForDocuments } from '@/screens/registration/prompt';
 
 type Step = 'credentials' | 'totp' | 'backup';
 
@@ -39,6 +42,9 @@ async function twoFactorChallenge(): Promise<string | null> {
 export function SignIn() {
   const { accessError, signOut } = useSession();
   const scheme = useColorScheme();
+  const router = useRouter();
+  // Held back for the administrative file: it can be completed from here
+  const forDocuments = useHeldForDocuments(!!accessError);
   const [step, setStep] = useState<Step>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -46,10 +52,14 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const signIn = async () => {
+  const signIn = useCallback(async (credentials?: { email: string; password: string }) => {
+    const login = credentials ?? { email, password };
     setBusy(true);
     setError(null);
-    const { data, error: failure } = await authClient.signIn.email({ email: email.trim(), password });
+    // A review demo account (@demo.letrefle.org) on the production, or the reverse: the app starts
+    // again on the right server and finishes this sign-in there
+    if (await switchServerFor(login.email, login.password)) return;
+    const { data, error: failure } = await authClient.signIn.email({ email: login.email.trim(), password: login.password });
     setBusy(false);
     if (failure) return setError(message(failure));
     // Accounts with two-factor authentication: the code comes next
@@ -57,7 +67,19 @@ export function SignIn() {
       setCode('');
       setStep('totp');
     }
-  };
+  }, [email, password]);
+
+  // Back from switching server: the sign-in typed before goes on
+  useEffect(() => {
+    void takePendingSignIn().then((pending) => {
+      if (!pending) return;
+      setEmail(pending.email);
+      setPassword(pending.password);
+      void signIn(pending);
+    });
+    // Once, at start
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /**
    * Discord, as on the website: only an account already linked to Discord (Paramètres > Comptes
@@ -119,6 +141,7 @@ export function SignIn() {
       <View style={[styles.screen, styles.centered]}>
         <Text style={styles.title}>Accès indisponible</Text>
         <Text style={styles.subtitle}>{accessError}</Text>
+        {forDocuments && <PrimaryButton title="Compléter mon dossier" onPress={() => router.push('/dossier')} />}
         <TextButton title="Se déconnecter" onPress={() => void signOut()} destructive />
       </View>
     );

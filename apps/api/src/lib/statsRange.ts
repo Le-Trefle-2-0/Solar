@@ -19,3 +19,20 @@ export function parseStatsRange(
 
     return {startDate, endDate, interval: interval as StatsRange['interval']};
 }
+
+/** Taken in charge by a volunteer; for the old bot's écoutes, whether it had one (#306). */
+export function attended(ticket: {assignedUserId: string | null; metadata?: unknown}): boolean {
+    if (ticket.assignedUserId) return true;
+    const legacy = (ticket.metadata as {legacy?: {attended?: unknown}} | null)?.legacy;
+    return legacy?.attended === true;
+}
+
+/** 1 or 2: the half of the permanence (sorted by start) the moment falls in; null outside any. */
+export function permanenceHalf(at: Date, permanences: {start: Date; end: Date}[]): 1 | 2 | null {
+    const t = at.getTime();
+    for (const p of permanences) {
+        if (p.start.getTime() > t) break;
+        if (t <= p.end.getTime()) return t < (p.start.getTime() + p.end.getTime()) / 2 ? 1 : 2;
+    }
+    return null;
+}

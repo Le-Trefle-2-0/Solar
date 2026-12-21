@@ -22,6 +22,19 @@ export interface Msg {
     internal?: boolean;
     /** A notice from Solar itself (a trainee starts or stops observing…), not somebody's message. */
     system?: boolean;
+    /** Images sent with it (apps/api/src/lib/attachments.ts) */
+    attachments?: MessageAttachment[];
+}
+
+/** An image of a message: `url` is a signed path on the API, valid a day or so */
+export interface MessageAttachment {
+    id: string;
+    name: string;
+    mime: string;
+    size: number;
+    width: number | null;
+    height: number | null;
+    url: string;
 }
 
 export interface MsgWithID extends Msg {
@@ -71,6 +84,20 @@ export interface DisplayAccount {
     pendingSignatures?: string[];
     /** When they last signed something (null: never) */
     lastSignedAt?: number | null;
+    /** Their lateness on permanences over the last 12 months (#40), latest first */
+    lateness?: Lateness[];
+}
+
+/** Not joined 10 minutes after a permanence started (#40) */
+export interface Lateness {
+    id: string;
+    /** The permanence: its title and start */
+    title: string;
+    start: number;
+    /** When they joined after all (null: never) */
+    arrivedAt: number | null;
+    /** Excused by an administrator: shown, not counted */
+    excused: boolean;
 }
 
 export interface Tickets {

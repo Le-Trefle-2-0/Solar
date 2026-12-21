@@ -148,8 +148,11 @@ du code, celles de la production (section Serveur).
 
 - `stable` déployé, avec la page `https://letrefle.org/confidentialite/benevoles` (politique de
   confidentialité de la fiche) en ligne.
-- Le compte de test des validateurs, sur le serveur, depuis le dossier de la version en service :
-  `npm run create:review-account -- --email <adresse>`. Noter le mot de passe affiché (une seule fois).
+- **La démo pour la review**, démarrée : `solar-demo start` sur le serveur (mise en place une fois :
+  `scripts/deploy/README.md`, « Démo pour la review App Store »). Les validateurs se connectent avec
+  `review@demo.letrefle.org` : l'app passe d'elle-même sur la démo, avec ses données inventées, et ils
+  peuvent tout essayer sans toucher aux vraies données. Son mot de passe : `solar-demo status` (dans
+  `shared/demo.env`).
 
 ### 2. Le build et l'envoi
 
@@ -168,7 +171,7 @@ ne sont pas commités : `store.config.js` les lit dans l'environnement au moment
 
 ```powershell
 $env:REVIEW_FIRST_NAME = "…"; $env:REVIEW_LAST_NAME = "…"; $env:REVIEW_EMAIL = "…"; $env:REVIEW_PHONE = "+33 …"
-$env:REVIEW_DEMO_EMAIL = "<adresse du compte de test>"; $env:REVIEW_DEMO_PASSWORD = "<son mot de passe>"
+$env:REVIEW_DEMO_PASSWORD = "<DEMO_REVIEW_PASSWORD de shared/demo.env>"   # REVIEW_DEMO_EMAIL : review@demo.letrefle.org par défaut
 npx eas-cli@latest metadata:push
 ```
 
@@ -177,11 +180,18 @@ npx eas-cli@latest metadata:push
 - **Captures d'écran** : iPhone 6,9 pouces et iPad 13 pouces (l'app tourne sur iPad), prises avec le
   compte de test, sans données réelles d'écoute.
 - **Confidentialité de l'app** (questionnaire) : données liées à l'utilisateur, pour le fonctionnement de
-  l'app, sans suivi publicitaire :
-  - Coordonnées : nom, adresse e-mail ;
-  - Contenu utilisateur : messages (écoutes, discussions), photo de profil ;
-  - Identifiants : identifiant utilisateur.
-  Ni publicité, ni outil d'analyse ou de rapports de plantage. Les appels vocaux ne sont pas enregistrés.
+  l'app (*App Functionality*), sans suivi publicitaire (*not used to track*) :
+  - Coordonnées : nom, adresse e-mail, numéro de téléphone, adresse postale (dossier administratif) ;
+  - Informations sensibles : extrait de casier judiciaire (dossier administratif) ;
+  - Contenu utilisateur : messages (écoutes, discussions), photos ou vidéos (pièce d'identité scannée, images
+    des discussions), autre contenu (transmissions) ;
+  - Identifiants : identifiant utilisateur ;
+  - Autres données : date de naissance (dossier administratif).
+  Ni publicité, ni outil d'analyse ou de rapports de plantage. Les appels vocaux passent en direct sans être
+  enregistrés : pour Apple, ce n'est pas une donnée « collectée » (rien n'est gardé après l'appel).
+- **Suppression du compte** (règle 5.1.1(v)) : dans l'app, Paramètres › Supprimer mon compte ; c'est dit
+  dans les notes pour les validateurs.
+- **Disponibilité** : pas la Chine continentale (CallKit y est interdit par Apple).
 - **Classification par âge** : envoyée par `metadata:push` ; vérifier les réponses (thèmes sensibles
   occasionnels, messagerie, contenus des utilisateurs, sujets de santé et de bien-être).
 - **Distribution** : prix gratuit ; dans *Disponibilité*, les pays (au moins la France).
@@ -193,8 +203,7 @@ npx eas-cli@latest metadata:push
 
 La demander à Apple avec le formulaire « Unlisted App Distribution » (developer.apple.com/support/unlisted-app-distribution),
 avant ou après la validation, avec l'identifiant de l'app (6749146710). Une fois accordée, le lien de l'App
-Store de Solar est à transmettre aux bénévoles. Supprimer ensuite le compte de test :
-`npm run create:review-account -- --email <adresse> --delete`.
+Store de Solar est à transmettre aux bénévoles. Arrêter ensuite la démo : `solar-demo stop` (elle redémarre au besoin pour une autre review).
 
 Les mises à jour sans nouveau build vont aux builds de production par le canal `production`
 (`node scripts/publish-update.mjs --channel production --environment production --message "…"`).

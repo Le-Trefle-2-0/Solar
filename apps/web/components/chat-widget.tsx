@@ -2,8 +2,9 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useConfirm} from "@/components/ui/confirm-dialog";
 import {createPortal} from 'react-dom';
-import {CalendarClock, EyeOff, Heart, Lock, LogOut, MessageCircle, Send, X} from 'lucide-react';
-import {apiFetch} from '@/lib/api';
+import {CalendarClock, EyeOff, Heart, Lock, LogOut, MessageCircle, Send, WifiOff, X} from 'lucide-react';
+import {apiFetch as rawApiFetch} from '@/lib/api';
+import {DISCORD_INVITE_URL} from '@/lib/analytics/google-ads';
 import {io, Socket} from 'socket.io-client';
 import {usePathname} from "next/navigation";
 import {isPublicPage} from "@/lib/public-pages";
@@ -12,6 +13,7 @@ import {FeedbackForm} from "@/components/feedback-form";
 import {VisitorCall} from "@/components/voice/visitor-call";
 import {solvePow} from "@/lib/pow";
 import {cn} from "@/lib/utils";
+import {browserServiceUrl} from "@/lib/service-url";
 
 type Msg = {
     id: number;
@@ -21,6 +23,28 @@ type Msg = {
 };
 
 const CLOSED_MESSAGE = "L'écoute a été fermée par le bénévole.";
+
+/** A request to Solar that takes longer than this is given up: the visitor is told, not left waiting */
+const REQUEST_TIMEOUT_MS = 12_000;
+/** While Solar does not answer, it is asked again this often */
+const RETRY_MS = 15_000;
+/** The live connection may drop this long (a phone changing network) before the visitor is told */
+const DROP_GRACE_MS = 8_000;
+
+/**
+ * Solar itself does not answer: no network reply, too slow, or a server error (5xx, a proxy's
+ * error page). A refusal with a reason (closed, busy, expired) is an answer, not an outage.
+ */
+function isOutage(err: unknown): boolean {
+    if (!err || typeof err !== 'object') return false;
+    const e = err as {name?: string; status?: number};
+    if (e.name === 'TypeError' || e.name === 'TimeoutError' || e.name === 'AbortError') return true;
+    return typeof e.status === 'number' && e.status >= 500;
+}
+
+/** Every call of the widget, with a time limit */
+const apiFetch = (path: string, init: RequestInit = {}) =>
+    rawApiFetch(path, {...init, signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
 const isEnded = (status: string) => status === 'closed' || status === 'commented';
 
 /** Where the conversation stands, in the visitor's words. */
@@ -69,6 +93,19 @@ export default function ChatWidget() {
     const wasOpen = useRef(false);
     /** What went wrong with the last action, read out to the visitor (sending, closing). */
     const [actionError, setActionError] = useState<string | null>(null);
+    /** Solar does not answer (#341): before a conversation, a page saying so; during one, a notice */
+    const [outage, setOutage] = useState(false);
+    /** Bumped while Solar does not answer, to try again */
+    const [retryTick, setRetryTick] = useState(0);
+    /** The last time the conversation heard from Solar (a poll, the live connection) */
+    const lastHeardRef = useRef(0);
+    useEffect(() => {
+        lastHeardRef.current = Date.now();
+    }, []);
+    const heard = useCallback(() => {
+        lastHeardRef.current = Date.now();
+        setOutage(false);
+    }, []);
 
     // No Google Ads tag around a conversation: put on hold for the rest of the page's life
     useEffect(() => {
@@ -152,10 +189,12 @@ export default function ChatWidget() {
         try {
             const data = await apiFetch(`/v1/messages/widget/${cid}?limit=60`);
             setMessages(data || []);
-        } catch {
-            // silent
+            heard();
+        } catch (err) {
+            // A poll that fails now and then says nothing; Solar silent for a while does
+            if (isOutage(err) && Date.now() - lastHeardRef.current > DROP_GRACE_MS) setOutage(true);
         }
-    }, []);
+    }, [heard]);
 
     const loadTicketStatus = useCallback(async () => {
         try {
@@ -173,18 +212,27 @@ export default function ChatWidget() {
     const loadAvailability = useCallback(async () => {
         try {
             setAvailability(await apiFetch('/v1/widget/availability'));
-        } catch {
+            heard();
+        } catch (err) {
             setAvailability(null);
+            if (isOutage(err)) setOutage(true);
         }
-    }, []);
+    }, [heard]);
 
     // While the window shows the consent (or closed) step, keep the opening state current
     useEffect(() => {
         if (!open || consented) return;
         loadAvailability();
-        const id = setInterval(loadAvailability, 60_000);
+        const id = setInterval(loadAvailability, outage ? RETRY_MS : 60_000);
         return () => clearInterval(id);
-    }, [open, consented, loadAvailability]);
+    }, [open, consented, loadAvailability, outage]);
+
+    // A conversation that could not start because Solar did not answer: asked again on its own
+    useEffect(() => {
+        if (!open || !consented || channelId || !outage) return;
+        const id = setInterval(() => setRetryTick(t => t + 1), RETRY_MS);
+        return () => clearInterval(id);
+    }, [open, consented, channelId, outage]);
 
     // Public chat session: ensures a ticket, sets cookies, returns WS guest credentials
     const initSession = useCallback(async (name?: string, forceNew = false): Promise<Session | null> => {
@@ -206,10 +254,15 @@ export default function ChatWidget() {
                 loadMessages(cid);
                 loadTicketStatus();
             }
+            heard();
             return cid && res?.credentials
                 ? {channelId: cid, ticketId: res.ticketId, creds: res.credentials, status: res.status}
                 : {channelId: '', ticketId: 0, creds: null};
         } catch (err: any) {
+            if (isOutage(err)) {
+                setOutage(true);
+                return null;
+            }
             if (err.message === 'session_expired') return {channelId: '', ticketId: 0, creds: null, error: 'session_expired'};
             if (err.message === 'too_many_ecoutes') return {channelId: '', ticketId: 0, creds: null, error: 'busy'};
             if (err.message === 'permanence_closed' || err.message === 'widget_disabled') {
@@ -217,7 +270,7 @@ export default function ChatWidget() {
             }
             return null;
         }
-    }, [loadMessages, loadTicketStatus]);
+    }, [loadMessages, loadTicketStatus, heard]);
 
     const startPolling = useCallback((cid: string) => {
         if (pollRef.current) return;
@@ -255,9 +308,10 @@ export default function ChatWidget() {
             sessionRef.current ??= initSession();
             const session = await sessionRef.current;
             if (!session) {
-                // Nothing was opened (network error): the next run may ask again
+                // Nothing was opened: Solar did not answer (the unavailable page, asked again on its
+                // own) or something else went wrong; the next run asks again
                 sessionRef.current = null;
-                setActionError("La conversation n'a pas pu démarrer. Vérifiez votre connexion, puis fermez et rouvrez cette fenêtre.");
+                setActionError("La conversation n'a pas pu démarrer. Vérifiez votre connexion : nous réessayons dans un instant.");
                 setLoading(false);
                 return;
             }
@@ -295,7 +349,7 @@ export default function ChatWidget() {
 
                 if (!socket && creds?.channelId && creds.uid && creds.exp && creds.sig) {
                     try {
-                        const envUrl = process.env.NEXT_PUBLIC_WS_URL as string | undefined;
+                        const envUrl = browserServiceUrl(process.env.NEXT_PUBLIC_WS_URL) || undefined;
                         let base = envUrl || window.location.origin;
                         const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
                         if (!envUrl && isLocal) base = 'http://localhost:5000';
@@ -311,7 +365,10 @@ export default function ChatWidget() {
                         });
                         s.on('connect', () => {
                             setWsConnected(true);
+                            heard();
                             s.emit('listen', {id: cid});
+                            // What was said while the connection was down
+                            loadMessages(cid);
                         });
                         s.on('disconnect', () => setWsConnected(false));
                         s.on('ticketStatusUpdate', (data: any) => {
@@ -335,6 +392,7 @@ export default function ChatWidget() {
                         });
                         s.on('message', (data: any) => {
                             if (!data?.channel?.id || data.channel.id !== cid) return;
+                            heard();
                             setMessages((prev) => {
                                 if (data.id && prev.some((m) => m.id === data.id)) return prev;
                                 let uidToCompare = visitorUserId || creds?.uid;
@@ -362,7 +420,7 @@ export default function ChatWidget() {
             setLoading(false);
         })();
         return () => stopPolling();
-    }, [open, consented, initSession, loadMessages, loadTicketStatus, startPolling, stopPolling, socket, wsConnected, clearLocalStorage, resetState, visitorUserId, loadAvailability]);
+    }, [open, consented, initSession, loadMessages, loadTicketStatus, startPolling, stopPolling, socket, wsConnected, clearLocalStorage, resetState, visitorUserId, loadAvailability, retryTick, heard]);
 
     const handleCloseTicket = useCallback(async () => {
         if (!channelId) return;
@@ -426,7 +484,10 @@ export default function ChatWidget() {
                 return;
             }
             // The text stays in the field: nothing written is lost
-            setActionError("Votre message n'a pas pu être envoyé. Vérifiez votre connexion et réessayez.");
+            if (isOutage(err)) setOutage(true);
+            setActionError(isOutage(err)
+                ? "Votre message n'est pas parti : le service ne répond pas pour le moment. Il reste dans le champ, renvoyez-le dans un instant."
+                : "Votre message n'a pas pu être envoyé. Vérifiez votre connexion et réessayez.");
         }
     }, [channelId, input, ticketStatus, loadMessages, visitorUserId, visitorCreds, wsConnected, clearLocalStorage, resetState, loadAvailability]);
 
@@ -435,6 +496,9 @@ export default function ChatWidget() {
         clearLocalStorage();
         resetState();
         const session = await initSession("Utilisateur", true);
+        // Nothing opened (#234): say so instead of an empty conversation
+        if (!session) setActionError("La nouvelle écoute n'a pas pu s'ouvrir. Réessayez dans un instant.");
+        else if (session.error === 'busy') setActionError("Beaucoup de personnes attendent déjà un·e bénévole : réessayez dans quelques minutes. En cas d'urgence, appelez le 15 ; le 3114 répond jour et nuit.");
         // The window then attaches to this écoute, without asking for another
         if (session?.channelId) sessionRef.current = Promise.resolve(session);
         if (session?.error === 'permanence_closed') await loadAvailability();
@@ -583,7 +647,36 @@ export default function ChatWidget() {
                         </div>
                     </header>
 
-                    {!consented && availability && !availability.open ? (
+                    {outage && !channelId ? (
+                        /* Solar does not answer (#341): never an error or an endless wait */
+                        <div className="flex flex-1 flex-col overflow-y-auto px-6 py-6" role="status">
+                            <WifiOff className="size-8 text-primary" aria-hidden="true"/>
+                            <h3 className="mt-4 text-xl font-semibold leading-snug">
+                                Le service est momentanément indisponible.
+                            </h3>
+                            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                                Nous ne pouvons pas vous mettre en relation avec un bénévole pour l&apos;instant.
+                                Cette fenêtre réessaie toute seule : vous pouvez la laisser ouverte.
+                            </p>
+                            <div className="mt-6 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm leading-relaxed">
+                                Vous pouvez aussi nous écrire sur{" "}
+                                <a href={DISCORD_INVITE_URL} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
+                                    notre serveur Discord
+                                    <span className="sr-only"> (s&apos;ouvre dans un nouvel onglet)</span>
+                                </a>.
+                            </div>
+                            <p className="mt-6 text-sm leading-relaxed text-muted-foreground">
+                                En cas de danger immédiat, appelez le 112. Pour parler à quelqu&apos;un tout de suite,
+                                le 3114 (prévention du suicide) répond jour et nuit, gratuitement.
+                            </p>
+                            <button
+                                onClick={() => setOpen(false)}
+                                className="mt-auto rounded-xl px-6 py-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            >
+                                Fermer
+                            </button>
+                        </div>
+                    ) : !consented && availability && !availability.open ? (
                         /* No permanence running: nobody can answer, so no écoute is opened */
                         <div className="flex flex-1 flex-col overflow-y-auto px-6 py-6">
                             <CalendarClock className="size-8 text-primary" aria-hidden="true"/>
@@ -741,6 +834,12 @@ export default function ChatWidget() {
                             )}
 
                             <div className="border-t p-3">
+                                {outage && !ended && (
+                                    <p role="status" className="mb-2 flex items-start gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+                                        <WifiOff className="mt-0.5 size-4 shrink-0" aria-hidden="true"/>
+                                        <span>La connexion avec le service est interrompue. Votre conversation est gardée : elle reprend dès que possible.</span>
+                                    </p>
+                                )}
                                 {actionError && (
                                     <p role="alert" className="mb-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
                                         {actionError}

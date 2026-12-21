@@ -3,7 +3,7 @@ import {getUserPermissions} from './permissions.js';
 import {hasPermission} from './roleAssignment.js';
 import {findDirectParticipants, isDirectChannel} from './directMessages.js';
 import {isBotAccount} from './accountStanding.js';
-import {activeManagerIds, watchingTraineeIds} from './activeManagers.js';
+import {ecouteOverseerIds, watchingTraineeIds} from './activeManagers.js';
 
 /**
  * Who may read or write a channel. Same rules as apps/web/lib/security/channelAccess.ts,
@@ -12,9 +12,9 @@ import {activeManagerIds, watchingTraineeIds} from './activeManagers.js';
  * Open channels (the shared volunteers' channel and every permanence's channel) are for every
  * signed-in member, whatever their permissions and whether or not they signed up for the
  * permanence. An écoute is for (#333): its volunteer, the active managers of the permanence
- * (activeManagers.ts, #334), and, read-only while it is open, the volunteers in training the
+ * (activeManagers.ts, #334), the owner, and, read-only while it is open, the volunteers in training the
  * active manager allowed to observe (#335). No permission opens it to anyone else, not even
- * admin.sudo: only the bot account, which carries the Discord écoutes, keeps tickets.read_all.
+ * admin.sudo: only the owner, and the bot account, which carries the Discord écoutes, keeps tickets.read_all.
  * (The visitor reaches their own écoute through the widget session, not these rules.)
  * Direct messages are for their two members only: no permission opens them to anyone else.
  */
@@ -34,7 +34,7 @@ export interface ChannelAccessInput {
     isPermanence?: boolean;
     /** Volunteers in training allowed to observe this écoute while it is open. */
     spectatorIds?: string[];
-    /** Active managers of the permanence (activeManagers.ts): an écoute only. */
+    /** Active managers of the permanence, and the owner (ecouteOverseerIds): an écoute only. */
     managerIds?: string[];
     /** A direct conversation (channel id "dm-…"): its two members, or [] if there is none. */
     participantIds?: string[];
@@ -109,7 +109,7 @@ export async function findTicketAccess(channelId: string): Promise<TicketAccessR
     });
     if (!ticket) return null;
     const open = OBSERVABLE_TICKET_STATUSES.includes(ticket.statusName);
-    const [managerIds, watching] = await Promise.all([activeManagerIds(), open ? watchingTraineeIds() : Promise.resolve([])]);
+    const [managerIds, watching] = await Promise.all([ecouteOverseerIds(), open ? watchingTraineeIds() : Promise.resolve([])]);
     return {
         assignedUserId: ticket.assignedUserId,
         // Observing ends with the écoute itself

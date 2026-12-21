@@ -100,6 +100,8 @@ export async function registerNewslettersRoutes(app: FastifyInstance) {
                 authorId: userIdOf(req),
                 status: 'draft',
             },
+            // As the list gives them: the new draft is shown there at once (#235)
+            include: {author: {select: {name: true, displayUsername: true}}},
         });
     });
 

@@ -36,6 +36,8 @@ export interface NotificationPreferences {
     daysOff: number[];
     /** The private « pense à te reposer » message */
     restReminder: boolean;
+    /** A problem I reported was taken up (a GitHub issue), then fixed (lib/bugReportSync.ts) */
+    bugReports: boolean;
 }
 
 export const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -56,6 +58,7 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
     quietEnd: 8 * 60,
     daysOff: [],
     restReminder: true,
+    bugReports: true,
 };
 
 export interface UpcomingPermanence {
@@ -107,6 +110,7 @@ const preferenceFields = {
     quietEnd: true,
     daysOff: true,
     restReminder: true,
+    bugReports: true,
 } as const;
 
 type StoredPreferences = Omit<NotificationPreferences, 'daysOff'> & {daysOff: string};
@@ -191,6 +195,7 @@ const preferencesSchema = z.object({
     quietEnd: quarterOfAnHour,
     daysOff: z.array(z.number().int().min(1).max(7)).max(7),
     restReminder: z.boolean(),
+    bugReports: z.boolean(),
     // A pause ends in the future, within a year; null resumes the calls
     reinforcementPausedUntil: z.string().datetime({offset: true}).nullable()
         .transform(v => (v === null ? null : new Date(v)))

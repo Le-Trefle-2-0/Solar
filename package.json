@@ -1,6 +1,6 @@
 {
   "name": "solar-monorepo",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "private": true,
   "workspaces": [
     "apps/api",
@@ -49,15 +49,13 @@
     "compose:down": "docker compose down -v",
     "setup:admin": "tsx scripts/setup-admin.ts",
     "create:review-account": "tsx scripts/create-review-account.ts",
+    "import:old-bot": "tsx scripts/import-old-bot.ts",
     "reset:owner-2fa": "tsx apps/api/src/scripts/reset-owner-2fa.ts",
     "generate:data": "tsx scripts/generate-historical-data.ts",
     "version:bump": "node scripts/version.mjs",
     "version:check": "node scripts/version.mjs --check",
     "newrelic:leak-check": "node scripts/newrelic/leak-check/run.mjs",
-    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\" \"scripts/newrelic/*.test.mjs\""
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\" \"scripts/newrelic/*.test.mjs\" \"scripts/old-bot/*.test.mjs\" \"scripts/status/*.test.mjs\" \"scripts/demo/*.test.mjs\""
   },
   "overrides": {
     "@sveltejs/kit": "^2.70.4",
@@ -67,17 +65,22 @@
     "@prisma/config": {
       "deepmerge-ts": "^8.0.2",
       "effect": "^3.22.5"
+    },
+    "@discord/embedded-app-sdk": {
+      "zod": "^4.6.7"
     }
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-mariadb": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "newrelic": "^14.14.0"
   },
   "devDependencies": {
     "@faker-js/faker": "^10.6.0",
-    "@types/node": "^22.20.7",
-    "better-auth": "^1.7.29",
-    "prisma": "^6.19.3",
+    "@types/node": "^26.6.11",
+    "better-auth": "^1.7.30",
+    "dotenv": "^18.0.10",
+    "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   }

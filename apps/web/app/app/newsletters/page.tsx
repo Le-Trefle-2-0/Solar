@@ -18,20 +18,31 @@ export default function NewslettersPage() {
     const [loading, setLoading] = useState(true);
     const router = useRouter();
 
-    const fetchNewsletters = async () => {
-        setLoading(true);
+    /** `quiet`: read again in the background (back to the tab), without the spinner nor an error */
+    const fetchNewsletters = async (quiet = false) => {
+        if (!quiet) setLoading(true);
         try {
-            const data = await apiFetch('/v1/newsletters');
+            const data = await apiFetch('/v1/newsletters', {cache: 'no-store'});
             setNewsletters(data);
         } catch (error: any) {
-            toast.error("Erreur lors de la récupération des newsletters: " + error.message);
+            if (!quiet) toast.error("Erreur lors de la récupération des newsletters: " + error.message);
         } finally {
-            setLoading(false);
+            if (!quiet) setLoading(false);
         }
     };
 
     useEffect(() => {
         fetchNewsletters();
+        // A draft created or sent from another tab, or this page shown again from the history (#235)
+        const onShow = () => {
+            if (document.visibilityState === 'visible') void fetchNewsletters(true);
+        };
+        document.addEventListener('visibilitychange', onShow);
+        window.addEventListener('pageshow', onShow);
+        return () => {
+            document.removeEventListener('visibilitychange', onShow);
+            window.removeEventListener('pageshow', onShow);
+        };
     }, []);
 
     const createNewsletter = async () => {
@@ -40,6 +51,8 @@ export default function NewslettersPage() {
                 method: 'POST',
                 body: JSON.stringify({title: "Nouvelle newsletter", content: ""})
             });
+            // In the list at once (#235): the editor may take a moment to open
+            setNewsletters(prev => prev.some(n => n.id === res.id) ? prev : [res, ...prev]);
             toast.success("Newsletter créée");
             router.push(`/app/newsletters/${res.id}`);
         } catch (error: any) {

@@ -1,4 +1,5 @@
 import type {FastifyInstance} from 'fastify';
+import {attachmentsOf} from '../../lib/attachments.js';
 import {prisma} from '../../prisma.js';
 import {authenticate} from '../../auth.js';
 import {getUserPermissions} from '../../lib/permissions.js';
@@ -53,6 +54,7 @@ export async function registerMessagesRoutes(app: FastifyInstance, deps: Message
             }),
             prisma.reaction.findMany({where: {messageID: {in: raw.map(m => m.id)}}}),
         ]) : [[], []];
+        const attachments = raw.length ? await attachmentsOf(raw.map(m => m.id)) : new Map();
         const userById = new Map(users.map(u => [u.id, u]));
         const reactionsOf = new Map<number, typeof allReactions>();
         for (const r of allReactions) reactionsOf.set(r.messageID, [...(reactionsOf.get(r.messageID) ?? []), r]);
@@ -98,6 +100,7 @@ export async function registerMessagesRoutes(app: FastifyInstance, deps: Message
                 discordID: (msg as any).discordID,
                 reactions,
                 replyID: (msg as any).replyID ?? null,
+                attachments: attachments.get(msg.id) ?? [],
                 edited: (msg as any).edited,
                 // Discord écoutes: the bot could not deliver it to the user (#298)
                 undelivered: !!(msg as any).relayFailed,

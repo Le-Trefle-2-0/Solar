@@ -475,7 +475,8 @@ function Tech({report}: {report: AudienceReport}) {
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground lg:col-span-3">
                 <LogIn className="size-3.5" aria-hidden/>
                 Les membres connectés à Solar et les robots ne sont pas comptés, ni les visiteurs qui ont refusé la mesure
-                (politique de confidentialité) ou dont le navigateur le demande.
+                (politique de confidentialité) ou dont le navigateur le demande. Une visite qui se termine par une
+                connexion à Solar est effacée.
             </p>
         </div>
     );

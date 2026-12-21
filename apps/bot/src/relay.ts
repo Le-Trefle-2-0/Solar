@@ -1,6 +1,7 @@
 import type {MessageCreateOptions} from 'discord.js';
 import type {ActiveTicket, SolarApi} from './solar.js';
-import {busy, dm, volunteerMessage, welcome, type Links} from './texts.js';
+import {activityNotice, busy, dm, volunteerMessage, welcome, type Links} from './texts.js';
+import type {DiscordFile} from './media.js';
 
 /**
  * The écoutes of Discord users, between their private messages and Solar. No Discord client
@@ -21,6 +22,12 @@ export interface DiscordPort {
     typing(userId: string): Promise<void>;
     /** Makes the bot's own reactions on a private message exactly `emojis` (the volunteers' ones). */
     syncReactions(userId: string, messageId: string, emojis: string[]): Promise<void>;
+    /** Replaces one of the bot's private messages (already gone: fine). */
+    editDm(userId: string, messageId: string, payload: MessageCreateOptions): Promise<void>;
+    /** Deletes one of the bot's private messages (already gone: fine). */
+    deleteDm(userId: string, messageId: string): Promise<void>;
+    /** Deletes the bot's own messages in the private conversation: nothing of the écoute stays on Discord's side. */
+    clearDm(userId: string): Promise<void>;
 }
 
 export interface RoomsPort {
@@ -30,7 +37,14 @@ export interface RoomsPort {
 }
 
 /** `sent`: what Discord answered for each volunteer message, kept until Solar has recorded it. */
-type Tracked = {ticketId: number; channelId: string; reference: string; discordUserId: string; sent: Map<number, DmResult>};
+type Tracked = {
+    ticketId: number; channelId: string; reference: string; discordUserId: string; sent: Map<number, DmResult>;
+    /** Followed in the Activity: the bot only tells that answers are waiting. */
+    activity: boolean;
+    /** Volunteers' messages already announced, and the notice the bot sent (replaced by the next one). */
+    announced: Set<number>;
+    notice?: string;
+};
 
 export type OpenOutcome =
     | {kind: 'opened'; reference: string}
@@ -69,8 +83,13 @@ export class TicketRelay {
     }
 
     private track(t: ActiveTicket) {
-        if (this.byChannel.has(t.channelId)) return;
-        this.byChannel.set(t.channelId, {...t, sent: new Map()});
+        const known = this.byChannel.get(t.channelId);
+        if (known) {
+            // Switched between the Activity and private messages while the bot was not told
+            if (known.activity !== !!t.activity) void this.onModeChange(t.channelId, !!t.activity);
+            return;
+        }
+        this.byChannel.set(t.channelId, {...t, activity: !!t.activity, sent: new Map(), announced: new Set()});
         this.byUser.set(t.discordUserId, t.channelId);
         this.rooms.listen(t.channelId);
     }
@@ -128,26 +147,32 @@ export class TicketRelay {
         // Untracked first: the ticketClosed event that follows is ours
         this.untrack(t.channelId);
         await this.api.close(t.channelId);
+        await this.discord.clearDm(discordUserId).catch(e => this.log.warn(`[bot] private messages not cleared: ${(e as Error).message}`));
         this.log.log(`[bot] écoute ${t.reference} closed by the user`);
         return true;
     }
 
-    /** A private message of the user, possibly a reply to another one. Text only for now (images: #301). */
+    /**
+     * A private message of the user, possibly a reply to another one, with its pictures (#301):
+     * Solar checks and copies the images and refuses other files ('unsupported': the user is told
+     * what passes; the text went through all the same).
+     */
     async onUserMessage(
         discordUserId: string,
-        message: {id: string; content: string; attachments: number; replyTo?: string | null},
+        message: {id: string; content: string; files?: DiscordFile[]; replyTo?: string | null},
     ): Promise<UserMessageOutcome> {
         const t = this.ticketOf(discordUserId);
         if (!t) return 'no_ticket';
         const content = message.content.trim();
-        if (!content) return 'unsupported';
-        const result = await this.api.postUserMessage(t.channelId, message.id, content.slice(0, 2000), message.replyTo ?? null);
+        const files = message.files ?? [];
+        if (!content && !files.length) return 'unsupported';
+        const result = await this.api.postUserMessage(t.channelId, message.id, content.slice(0, 2000), message.replyTo ?? null, files);
         if (result === 'ticket_closed') {
             await this.onTicketClosed(t.channelId, 'volunteer');
             return 'closed';
         }
         if (result === 'duplicate') return 'duplicate';
-        return message.attachments > 0 ? 'unsupported' : 'relayed';
+        return result === 'saved' ? 'relayed' : 'unsupported';
     }
 
     /** The user reacted (or took a reaction back) on a message of their écoute. Unicode emojis only. */
@@ -172,6 +197,30 @@ export class TicketRelay {
         await this.enqueue(state.channelId, () => this.discord.syncReactions(t.discordUserId, discordMessageId, state.emojis));
     }
 
+    /** The user edited or deleted one of their private messages: their message in Solar follows (#76). */
+    async onUserMessageChange(discordUserId: string, discordMessageId: string, change: {content: string} | 'deleted') {
+        const t = this.ticketOf(discordUserId);
+        if (!t) return;
+        if (change !== 'deleted' && !change.content.trim()) return;
+        await this.api.userMessageChanged(t.channelId, discordMessageId, change === 'deleted' ? change : {content: change.content.trim().slice(0, 2000)});
+    }
+
+    /**
+     * A volunteer edited or deleted a message already delivered on Discord: the private message
+     * follows. After pending deliveries, in the écoute's order.
+     */
+    async onSolarMessageChange(channelId: string, e: {discordMessageId?: string; timestamp?: number; content?: string; deleted?: boolean}) {
+        const t = this.byChannel.get(channelId);
+        if (!t || !e.discordMessageId || !/^\d{15,22}$/.test(e.discordMessageId)) return;
+        const discordMessageId = e.discordMessageId;
+        if (e.deleted) {
+            await this.enqueue(channelId, () => this.discord.deleteDm(t.discordUserId, discordMessageId), 'deletion not done on Discord');
+        } else if (typeof e.content === 'string' && e.content.trim()) {
+            const payload = volunteerMessage(e.content, t.reference, e.timestamp ?? this.now());
+            await this.enqueue(channelId, () => this.discord.editDm(t.discordUserId, discordMessageId, payload), 'edit not done on Discord');
+        }
+    }
+
     /** The user is typing: shown in Solar (sent by index.ts on the realtime service). */
     userTyping(discordUserId: string) {
         return this.ticketOf(discordUserId)?.channelId ?? null;
@@ -185,7 +234,8 @@ export class TicketRelay {
 
     async onVolunteerTyping(channelId: string, authorId: string | undefined) {
         const t = this.byChannel.get(channelId);
-        if (!t || authorId === 'guest') return;
+        // In the Activity, the écoute shows it itself: nothing happens in the private messages
+        if (!t || authorId === 'guest' || t.activity) return;
         const last = this.lastTyping.get(channelId) ?? 0;
         if (this.now() - last < TYPING_EVERY_MS) return;
         this.lastTyping.set(channelId, this.now());
@@ -197,13 +247,33 @@ export class TicketRelay {
         if (!t) return;
         this.lastTyping.delete(channelId);
         this.log.log(`[bot] écoute ${t.reference} closed in Solar`);
+        // The écoute's messages leave the private conversation; Solar keeps them under its own rules
+        await this.discord.clearDm(t.discordUserId).catch(e => this.log.warn(`[bot] private messages not cleared: ${(e as Error).message}`));
         if (closedBy !== 'user') await this.discord.sendDm(t.discordUserId, dm.closedByVolunteer()).catch(() => undefined);
+    }
+
+    /**
+     * The person moved between the Activity and private messages. Back in private messages, what
+     * they did not read in the Activity is sent there.
+     */
+    async onModeChange(channelId: string, activity: boolean) {
+        const t = this.byChannel.get(channelId);
+        if (!t || t.activity === activity) return;
+        t.activity = activity;
+        t.announced.clear();
+        if (t.notice) {
+            const notice = t.notice;
+            t.notice = undefined;
+            await this.discord.deleteDm(t.discordUserId, notice).catch(() => undefined);
+        }
+        if (!activity) await this.flush(channelId);
     }
 
     async onVoiceInvite(channelId: string, url: string, expiresAt: number) {
         const t = this.byChannel.get(channelId);
         if (!t) return;
-        await this.discord.sendDm(t.discordUserId, dm.voiceInvite(url, expiresAt));
+        // In the Activity, « Rejoindre l'appel » is there: here only a notice to open it
+        await this.discord.sendDm(t.discordUserId, t.activity ? dm.callInActivity() : dm.voiceInvite(url, expiresAt));
     }
 
     /** Sends the volunteers' messages Solar has not seen delivered, in order, one écoute at a time. */
@@ -232,6 +302,10 @@ export class TicketRelay {
             await this.onTicketClosed(channelId, 'volunteer');
             return;
         }
+        if (t.activity) {
+            await this.announce(t, pending.map(m => m.id));
+            return;
+        }
         for (const m of pending) {
             // Already sent, but Solar did not record it (it was unreachable): record it, never resend
             let result = t.sent.get(m.id);
@@ -248,5 +322,21 @@ export class TicketRelay {
             else await this.api.markRelayed(m.id, result.sent);
             t.sent.delete(m.id);
         }
+    }
+
+    /**
+     * Activity: a notice without the message ("un bénévole t'a répondu", button to open the
+     * Activity), once per new answer, replacing the previous notice. The messages stay unread in
+     * Solar until the Activity shows them (or the person goes back to private messages).
+     */
+    private async announce(t: Tracked, pendingIds: number[]) {
+        const fresh = pendingIds.filter(id => !t.announced.has(id));
+        if (!fresh.length) return;
+        const previous = t.notice;
+        const result = await this.discord.sendDm(t.discordUserId, activityNotice());
+        for (const id of fresh) t.announced.add(id);
+        if (result === 'unreachable') return;
+        t.notice = result.sent;
+        if (previous) await this.discord.deleteDm(t.discordUserId, previous).catch(() => undefined);
     }
 }

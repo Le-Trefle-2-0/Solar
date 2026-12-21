@@ -1,4 +1,6 @@
+import "dotenv/config";
 import {PrismaClient} from "../generated/prisma";
+import {PrismaMariaDb} from "@prisma/adapter-mariadb";
 import {generateRandomString, hashPassword} from "better-auth/crypto";
 import {randomBytes} from "node:crypto";
 import {VOLUNTEER_PRIVACY_VERSION} from "../apps/web/lib/volunteer-privacy";
@@ -19,7 +21,7 @@ import {VOLUNTEER_PRIVACY_VERSION} from "../apps/web/lib/volunteer-privacy";
  * - Delete it once the review is over (--delete): it is a real account while it exists.
  */
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({adapter: new PrismaMariaDb(process.env.DATABASE_URL!)});
 
 const NAME = "Compte de test (App Review)";
 const PSEUDO = "App Review";

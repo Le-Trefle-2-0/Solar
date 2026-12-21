@@ -3,7 +3,7 @@
     "name": "Solar",
     "slug": "solar",
     "owner": "le-trefle-2-0",
-    "version": "1.0.8",
+    "version": "1.1.0",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "solar",
@@ -79,7 +79,7 @@
         "@config-plugins/react-native-webrtc",
         {
           "microphonePermission": "Solar utilise le micro pendant les appels vocaux des écoutes et des permanences.",
-          "cameraPermission": "Solar n'utilise pas la caméra."
+          "cameraPermission": "Solar utilise la caméra pour scanner vos documents administratifs (pièce d'identité, casier judiciaire), seulement quand vous le demandez."
         }
       ],
       "@config-plugins/react-native-callkeep",

@@ -109,8 +109,18 @@ export async function ensureWebhook(token: string, channelId: string, applicatio
 
 export function inviteUrl(applicationId: string, guildId?: string | null): string {
     const permissions = Object.values(BOT_PERMISSIONS).reduce((a, b) => a | b, 0n);
-    const params = new URLSearchParams({client_id: applicationId, scope: 'bot', permissions: String(permissions)});
+    // applications.commands: /ecoute and /fermer on the server
+    const params = new URLSearchParams({client_id: applicationId, scope: 'bot applications.commands', permissions: String(permissions)});
     if (guildId) params.set('guild_id', guildId);
+    return `https://discord.com/oauth2/authorize?${params}`;
+}
+
+/**
+ * Adds the bot to one's own Discord account, server or not: its private messages and /ecoute are
+ * then within reach of anyone. The bot switches this installation on when it starts.
+ */
+export function userInstallUrl(applicationId: string): string {
+    const params = new URLSearchParams({client_id: applicationId, integration_type: '1', scope: 'applications.commands'});
     return `https://discord.com/oauth2/authorize?${params}`;
 }
 

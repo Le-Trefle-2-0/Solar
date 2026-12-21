@@ -6,6 +6,7 @@ import {ShieldCheck} from "lucide-react";
 import {AudienceOptOut} from "@/components/audience-optout";
 
 import {constructMetadata} from "@/lib/metadata";
+import {usesSolarApplications} from "@/lib/recruitmentWorkflow";
 
 export const metadata = constructMetadata({
     title: "Politique de Confidentialité",
@@ -16,6 +17,8 @@ export default async function ConfidentialitePage() {
     const session = await auth.api.getSession({
         headers: await headers(),
     });
+    // Applications kept in Solar, or e-mailed as before (the switch in Recrutement)
+    const solar = await usesSolarApplications();
 
     return (
         <div className="flex min-h-screen flex-col">
@@ -64,7 +67,8 @@ export default async function ConfidentialitePage() {
                                 </li>
                                 <li>Formulaire de recrutement : coordonnées (nom, prénom, email, téléphone), parcours,
                                     motivations et autres informations demandées dans le cadre du processus de sélection
-                                    ;
+                                    ;{solar && <> puis, au fil de la candidature, les messages échangés avec l&apos;équipe de recrutement,
+                                    l&apos;entretien réservé et les notes des recruteurs ;</>}
                                 </li>
                                 <li>Liste d'attente de recrutement : adresse email.</li>
                             </ul>
@@ -86,7 +90,19 @@ export default async function ConfidentialitePage() {
                             <ul className="list-disc pl-6 mb-6 space-y-2">
                                 <li>Fournir un service d’écoute et de soutien moral ;</li>
                                 <li>Assurer le fonctionnement technique du chat en temps réel ;</li>
-                                <li>Gérer les candidatures aux postes de bénévoles ;</li>
+                                {!solar && <li>Gérer les candidatures aux postes de bénévoles ;</li>}
+                                {solar && <li>Gérer les candidatures aux postes de bénévoles : les étudier, répondre à la personne,
+                                    organiser son entretien et, si elle est retenue, l&apos;inviter dans Solar. Chaque
+                                    candidature est conservée dans Solar et lue seulement par l&apos;équipe qui gère ce
+                                    recrutement. La personne la suit avec un lien privé, envoyé à son adresse email, sans
+                                    compte : elle y lit les messages de l&apos;équipe, lui répond, réserve son entretien ou
+                                    retire sa candidature. L&apos;entretien se tient en appel dans Solar, par le serveur
+                                    de l&apos;association, sans enregistrement ; la caméra n&apos;est allumée que si chacun
+                                    choisit de l&apos;activer. Il peut aussi se tenir sur Microsoft Teams : Solar crée alors la
+                                    réunion dans l&apos;agenda Microsoft 365 de l&apos;association, avec la date et l&apos;intitulé du
+                                    recrutement seulement (ni le nom ni l&apos;adresse de la personne), et envoie lui-même le lien ;
+                                    en rejoignant la réunion, la personne utilise le service de Microsoft, selon ses propres
+                                    conditions ;</li>}
                                 <li>Notifier les personnes intéressées de la réouverture d'un recrutement via la liste
                                     d'attente ;
                                 </li>
@@ -112,9 +128,16 @@ export default async function ConfidentialitePage() {
                             <h3 className="text-xl font-semibold mb-3">2.5 Durée de conservation</h3>
                             <ul className="list-disc pl-6 mb-8 space-y-2">
                                 <li>Les transcriptions des messages sont conservées 1 an ;</li>
-                                <li>Les candidatures aux recrutements sont conservées pendant toute la durée du
-                                    processus de sélection et jusqu'à 2 ans après le dernier contact ;
-                                </li>
+                                {solar ? (
+                                    <li>Les candidatures aux recrutements, avec leurs messages, leur entretien et les notes des
+                                        recruteurs, sont conservées pendant toute la durée du processus de sélection et
+                                        effacées automatiquement 2 ans après le dernier contact avec la personne ;
+                                    </li>
+                                ) : (
+                                    <li>Les candidatures aux recrutements sont conservées pendant toute la durée du
+                                        processus de sélection et jusqu&apos;à 2 ans après le dernier contact ;
+                                    </li>
+                                )}
                                 <li>Les adresses emails de la liste d'attente de recrutement sont supprimées
                                     immédiatement après l'envoi de la notification de réouverture ;
                                 </li>
@@ -152,7 +175,8 @@ export default async function ConfidentialitePage() {
                                 <li>
                                     <strong>Où :</strong> seulement sur les pages publiques du site, jamais dans l’espace
                                     bénévole (Solar), les pages de connexion, les appels ni le contenu du chat d’écoute.
-                                    Les membres connectés à Solar ne sont pas comptés.
+                                    Les membres connectés à Solar ne sont pas comptés, et une visite qui se termine par
+                                    une connexion à Solar est effacée, toutes ses pages avec elle.
                                 </li>
                                 <li>
                                     <strong>Ce qui est enregistré :</strong> les pages consultées pendant une visite (leur
@@ -186,18 +210,21 @@ export default async function ConfidentialitePage() {
                             </ul>
                             <AudienceOptOut/>
 
-                            <h3 className="text-xl font-semibold mb-3">Balise Google Ads (avec votre accord)</h3>
+                            <h3 className="text-xl font-semibold mb-3">Balise Google Ads</h3>
                             <p className="mb-4">
                                 L’association diffuse des annonces sur Google. Pour mesurer leur efficacité pour les dons,
-                                le recrutement de bénévoles et l’arrivée sur notre serveur Discord, les pages publiques peuvent charger la balise Google Ads,
-                                uniquement si vous l’acceptez dans le bandeau « Cookies de mesure ».
+                                le recrutement de bénévoles et l’arrivée sur notre serveur Discord, les pages publiques
+                                chargent la balise Google Ads. Elle ne dépose et ne lit de cookie que si vous l’acceptez
+                                dans le bandeau « Cookies de mesure ».
                             </p>
                             <ul className="list-disc pl-6 mb-6 space-y-2">
                                 <li>
-                                    <strong>Ce qui est mesuré :</strong> quatre événements seulement, un don confirmé par
+                                    <strong>Ce qui est mesuré :</strong> quatre événements, un don confirmé par
                                     HelloAsso (avec son montant et le numéro de la commande), une candidature bénévole
                                     envoyée, une inscription à la liste d’attente d’un recrutement et un clic sur un
-                                    lien d’invitation à notre serveur Discord. Les pages vues ne sont pas transmises.
+                                    lien d’invitation à notre serveur Discord, ainsi que les pages publiques consultées (leur
+                                    adresse sans paramètres, sauf l’identifiant de clic d’une annonce Google : « gclid »,
+                                    « gbraid » ou « wbraid »).
                                 </li>
                                 <li>
                                     <strong>Ce qui n’est jamais transmis :</strong> aucune donnée de conversation
@@ -220,14 +247,23 @@ export default async function ConfidentialitePage() {
                                     pendant 6 mois au plus, puis vous est demandé à nouveau.
                                 </li>
                                 <li>
+                                    <strong>Sans votre accord :</strong> des signaux techniques anonymes, sans cookie, sont
+                                    tout de même envoyés à Google Ads pour mesurer les campagnes (le mode de consentement
+                                    « avancé » de Google) : la page vue ou l’événement, l’heure, le type de navigateur et
+                                    l’indication que vous n’avez pas consenti. Google ne les rattache à aucun cookie ni
+                                    identifiant publicitaire, et s’en sert seulement pour estimer, de façon globale, le
+                                    nombre de conversions dues aux annonces.
+                                </li>
+                                <li>
                                     <strong>Retirer votre consentement :</strong> à tout moment, avec le lien « Gérer les
-                                    cookies » en bas de chaque page publique. La balise cesse alors d’envoyer quoi que ce
-                                    soit et les cookies Google présents sur notre site sont effacés.
+                                    cookies » en bas de chaque page publique. La balise cesse alors d’utiliser des cookies,
+                                    les cookies Google présents sur notre site sont effacés et seuls les signaux anonymes
+                                    décrits ci-dessus continuent d’être envoyés.
                                 </li>
                             </ul>
                             <p className="mb-8">
-                                Sans votre accord, la balise Google Ads n’est pas chargée et aucune requête n’est envoyée à
-                                Google.
+                                Dès que la fenêtre de chat est ouverte, la balise est coupée jusqu’au prochain chargement
+                                de la page : plus rien n’est envoyé à Google, pas même ces signaux anonymes.
                             </p>
 
                             <h2 className="text-2xl font-bold mb-4">Article 4 : Sécurité et hébergement</h2>
@@ -265,7 +301,7 @@ export default async function ConfidentialitePage() {
                             <p className="">
                                 Toute modification significative sera portée à la connaissance des utilisateurs via une
                                 annonce sur le site et dans l’application.<br/>
-                                La présente politique, éditée le 1er mars 2025, a été mise à jour le 8 décembre 2026.
+                                La présente politique, éditée le 1er mars 2025, a été mise à jour le 21 décembre 2026.
                             </p>
                         </div>
                     </div>

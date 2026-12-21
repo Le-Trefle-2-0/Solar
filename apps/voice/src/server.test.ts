@@ -300,3 +300,26 @@ test('voice: support listens in without a microphone; the volunteer sees them, t
     for (const s of [vol, visitor2, other, guest, boss]) s.disconnect();
     await tick();
 });
+
+test('video: a camera only in an interview, turned off for everyone', async () => {
+    const vol = await client({jwt: 'jwt-vol'});
+    const visitor = await client({voiceToken: token(GOOD)});
+    await ask(vol, 'join', {room: {type: 'interview', channelId: 'live'}});
+    await ask(visitor, 'join', {room: {type: 'interview', channelId: 'live'}});
+    const send = await ask(vol, 'createTransport', {direction: 'send'});
+    const announced = new Promise<any>(r => visitor.once('newProducer', r));
+    const camera = await ask(vol, 'produce', {transportId: send.id, kind: 'video', rtpParameters: {}});
+    assert.ok(camera.id);
+    assert.equal((await announced).kind, 'video');
+    assert.deepEqual(await ask(vol, 'produce', {transportId: send.id, kind: 'video', rtpParameters: {}}), {error: 'already_producing'});
+    // The microphone still goes alongside
+    assert.ok((await ask(vol, 'produce', {transportId: send.id, kind: 'audio', rtpParameters: {}})).id);
+    const recv = await ask(visitor, 'createTransport', {direction: 'recv'});
+    assert.equal((await ask(visitor, 'consume', {transportId: recv.id, producerId: camera.id, rtpCapabilities: {}})).producerId, camera.id);
+    const off = new Promise<any>(r => visitor.once('peerVideo', r));
+    assert.deepEqual(await ask(vol, 'closeVideo', {}), {ok: true});
+    assert.equal((await off).on, false);
+    assert.deepEqual(await ask(visitor, 'consume', {transportId: recv.id, producerId: camera.id, rtpCapabilities: {}}), {error: 'unknown_producer'});
+    vol.disconnect();
+    visitor.disconnect();
+});

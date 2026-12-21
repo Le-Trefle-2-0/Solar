@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {canAccessTicket, canReadChannel, canWriteChannel} from './channelAccess.js';
+import {withOwner} from './activeManagers.js';
 
 const base = {channelId: 'c', userId: 'u1', permissions: [] as string[], assignedUserId: null as string | null};
 const MANAGER = ['tickets.attribute', 'tickets.read_all', 'tickets.send_message_all', 'tickets.send_message'];
@@ -88,4 +89,13 @@ test('direct messages: only their two members, whatever the permissions', async 
         return [];
     });
     assert.equal(looked, false);
+});
+
+test('the owner joins the overseers of every live écoute (ecouteOverseerIds)', () => {
+    assert.deepEqual(withOwner(['ref'], 'owner'), ['ref', 'owner']);
+    assert.deepEqual(withOwner(['owner'], 'owner'), ['owner']);
+    assert.deepEqual(withOwner([], null), []);
+    const owner = {...base, userId: 'owner', permissions: MANAGER, assignedUserId: 'vol', managerIds: withOwner(['ref'], 'owner')};
+    assert.equal(canReadChannel(owner), true);
+    assert.equal(canAccessTicket(MANAGER, 'vol', 'owner', owner.managerIds), true);
 });

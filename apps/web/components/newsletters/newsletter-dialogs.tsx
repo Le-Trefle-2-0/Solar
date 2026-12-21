@@ -113,7 +113,7 @@ export function ScheduleDialog({open, onOpenChange, onSchedule, saving}: Schedul
                                     mode="single"
                                     selected={date}
                                     onSelect={setDate}
-                                    initialFocus
+                                    autoFocus
                                     locale={fr}
                                 />
                             </PopoverContent>

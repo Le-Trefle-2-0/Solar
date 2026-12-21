@@ -10,16 +10,19 @@ import {SocketProvider} from "@/context/Socket";
 import {VoiceProvider} from "@/context/Voice";
 import {DirectCallProvider} from "@/context/DirectCall";
 import {DocumentSubmissionDialog} from "@/components/users/document-submission-dialog";
+import {documentGate} from "@/lib/documentGate";
 import {AccountOnHold} from "@/components/users/account-on-hold";
 import {TwoFactorRequired} from "@/components/users/two-factor-required";
 import {TourProvider} from "@/components/tour/tour-provider";
 import {DesktopAppOffer} from "@/components/desktop-app-offer";
 import {InAppNotifications} from "@/components/in-app-notifications";
 import {RestReminder} from "@/components/rest-reminder";
+import {WhatsNew} from "@/components/whats-new/whats-new";
 import {VoiceSupportAlerts} from "@/components/voice/voice-support-alerts";
 import {ClientLogRecorder} from "@/components/client-log-recorder";
+import {AudienceForget} from "@/components/audience-forget";
 import {DesktopNotifications} from "@/components/desktop/desktop-notifications";
-import {addDays, differenceInDays, format} from "date-fns";
+import {format} from "date-fns";
 import {fr} from "date-fns/locale";
 import prisma from "@/lib/prisma";
 import {AgreementsGate} from "@/components/users/agreements-gate";
@@ -54,38 +57,12 @@ export default async function RootLayout({
     // The document dialog must not keep an account manager away from the settings where 2FA is enabled
     const maySkipDocDialog = !!access?.managesAccounts;
 
-    let showDocDialog = false;
-    let isRenewal = false;
-    let isDismissible = false;
-    let deadlineStr = "";
-
-    // Administrative validation logic
-    if (user.documentsStatus === 'missing' || user.documentsStatus === 'rejected') {
-        if (!user.documentsRenewalAt || user.documentsStatus === 'rejected') {
-            // Initial activation or rejected
-            showDocDialog = true;
-            isDismissible = maySkipDocDialog;
-        } else {
-            // Annual renewal request
-            showDocDialog = true;
-            isRenewal = true;
-            const renewalRequestDate = new Date(user.documentsRenewalAt);
-            const deadlineDate = addDays(renewalRequestDate, 14);
-            deadlineStr = format(deadlineDate, "PP", {locale: fr});
-            const daysSinceRenewalRequest = differenceInDays(new Date(), renewalRequestDate);
-
-            if (maySkipDocDialog || daysSinceRenewalRequest < 14) {
-                isDismissible = true;
-            } else {
-                isDismissible = false;
-            }
-        }
-    }
-
-    // Double check: Admin must ALWAYS be able to dismiss
-    if (maySkipDocDialog) {
-        isDismissible = true;
-    }
+    // Administrative validation: the file to send, a renewal and until when (lib/documentGate.ts)
+    const gate = documentGate(user, maySkipDocDialog);
+    let showDocDialog = gate.show;
+    const isRenewal = gate.isRenewal;
+    const isDismissible = gate.dismissible;
+    const deadlineStr = gate.deadline ? format(gate.deadline, "PP", {locale: fr}) : "";
 
     // Refused by the API (documents missing or refused, suspended): the app would only collect
     // "unauthorized" answers, so only the document dialog is shown, without sidebar nor realtime
@@ -183,12 +160,16 @@ export default async function RootLayout({
                     <TourProvider needsTwoFactor={access.needsTwoFactor} permissions={access.permissions} autoStart={showTour}>
                     {/* The app's last log lines, for a bug report (Paramètres › Signaler un problème) */}
                     <ClientLogRecorder/>
+                    {/* The public site's visit that led here (sign-in) is a member's: not counted */}
+                    <AudienceForget/>
                     {/* On a computer in a browser: the desktop app, now and then */}
                     <DesktopAppOffer/>
                     {/* Mentions and direct messages, while elsewhere in Solar */}
                     <InAppNotifications userId={access.userId}/>
                     {/* Two weeks on Solar every day: a kind word, for the member only */}
                     <RestReminder/>
+                    {/* After an update, once: what is new (changelog/<version>.md), after the dialogs above */}
+                    <WhatsNew held={showTour || showDocDialog || mustSign}/>
                     {/* A volunteer in a voice écoute asks for support: those who may listen in */}
                     <VoiceSupportAlerts/>
                     <AppSidebar

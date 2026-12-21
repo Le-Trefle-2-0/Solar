@@ -12,10 +12,11 @@ const openTicket = {
     id: 42, channelId: 'chan42', source: 'discord', statusName: 'started', discordUserID: DISCORD_USER, assignedUserId: 'vol',
 };
 
-function build(opts: {as?: string; perms?: string[]; ticket?: typeof openTicket; managers?: string[]} = {}) {
+function build(opts: {as?: string; perms?: string[]; ticket?: typeof openTicket; managers?: string[]; owner?: string} = {}) {
     const notes: {content: string; userId: string}[] = [];
     const notified: {room: string; event: string; data: any}[] = [];
     const hashes: string[] = [];
+    const added: any[] = [];
     const deps: TicketInfoDeps = {
         authenticate: async () => opts.as ?? 'vol',
         getPermissions: async () => opts.perms ?? ['tickets.send_message'],
@@ -34,10 +35,15 @@ function build(opts: {as?: string; perms?: string[]; ticket?: typeof openTicket;
         notify: async (room, event, data) => void notified.push({room, event, data}),
         // The active managers of the permanence (#334)
         managerIds: async () => opts.managers ?? ['ref', 'resp'],
+        ownerId: async () => opts.owner ?? null,
+        addVigilance: async (v) => {
+            added.push(v);
+            return {id: 'v2', category: v.category, note: v.note, createdAt: new Date(7)};
+        },
     };
     const app = Fastify();
     registerTicketInfoRoutes(app, deps);
-    return {app, notes, notified, hashes};
+    return {app, notes, notified, hashes, added};
 }
 
 test('anonymity number: same for every écoute of a person, before and after closing', () => {
@@ -102,4 +108,37 @@ test('reveal: impossible once closed (the id is hashed) or for a website écoute
         assert.equal(res.statusCode, 409);
         assert.equal(b.notes.length, 0);
     }
+});
+
+test('info: the owner opens every live écoute, without the active managers\' side bar', async () => {
+    const perms = ['admin.sudo', 'tickets.attribute', 'tickets.send_message'];
+    const {app} = build({as: 'owner', owner: 'owner', perms});
+    const res = await app.inject('/v1/tickets/chan42/info');
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().viewer.manager, false);
+    // Another administrator does not
+    assert.equal((await build({as: 'adm', owner: 'owner', perms}).app.inject('/v1/tickets/chan42/info')).statusCode, 403);
+});
+
+test('vigilance: an active manager notes one on the person\'s hash, written in the transcript', async () => {
+    const post = (b: ReturnType<typeof build>, payload: unknown) =>
+        b.app.inject({method: 'POST', url: '/v1/tickets/chan42/vigilances', payload: payload as any});
+    const manager = build({as: 'ref', perms: ['tickets.read_all', 'tickets.attribute']});
+    const res = await post(manager, {category: 'Troll'});
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(manager.added, [{requesterHash: requesterHash(DISCORD_USER), category: 'Troll', note: null, ticketId: 42, createdById: 'ref'}]);
+    assert.equal(manager.notes[0].content, 'Vigilance notée par Dominique : Troll');
+    assert.equal(manager.notified[0].data.internal, true);
+    assert.ok(!JSON.stringify(manager.added).includes(DISCORD_USER));
+
+    // « Autre » needs a note; unknown categories refused
+    assert.equal((await post(manager, {category: 'Autre'})).statusCode, 400);
+    assert.equal((await post(manager, {category: 'Autre', note: 'Se fait passer pour un bénévole'})).statusCode, 200);
+    assert.equal((await post(manager, {category: 'Spam'})).statusCode, 400);
+
+    // The volunteer of the écoute sees vigilances but does not add them
+    const volunteer = build();
+    assert.equal((await post(volunteer, {category: 'Troll'})).statusCode, 403);
+    assert.equal((await volunteer.app.inject('/v1/tickets/chan42/info')).json().vigilanceCategories, null);
+    assert.ok((await manager.app.inject('/v1/tickets/chan42/info')).json().vigilanceCategories.includes('Troll'));
 });

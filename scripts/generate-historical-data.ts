@@ -9,10 +9,12 @@
  *
  * Refuses to run when NODE_ENV=production.
  */
+import 'dotenv/config';
 import {PrismaClient} from '../generated/prisma';
+import {PrismaMariaDb} from '@prisma/adapter-mariadb';
 import {fakerFR as faker} from '@faker-js/faker';
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({adapter: new PrismaMariaDb(process.env.DATABASE_URL!)});
 
 const DEMO = 'demo-';
 const CLOSED_EMAIL_SUFFIX = '@compte-supprime.invalid';

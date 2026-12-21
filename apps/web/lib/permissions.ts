@@ -11,7 +11,7 @@ export const statement = {
     users: ['read_all'],
     roles: ['manage'],
     settings: ['manage'],
-    recruitments: ['manage'],
+    recruitments: ['manage', 'review'],
     shop: ['manage'],
     finance: ['manage'],
     system: ['debug'],
@@ -104,7 +104,7 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
     'management.ticket_history': {
         id: 'management.ticket_history',
         label: 'Historique des écoutes',
-        description: 'Accès aux archives et transcriptions des anciennes écoutes',
+        description: 'Ouvre l\'historique des écoutes : seulement celles qu\'on a menées ou encadrées (responsable de permanence), sauf pour le propriétaire',
         category: 'Gestion'
     },
     'management.view_transmission': {
@@ -231,7 +231,13 @@ export const PERMISSION_METADATA: Record<string, PermissionInfo> = {
     'recruitments.manage': {
         id: 'recruitments.manage',
         label: 'Gérer les recrutements',
-        description: 'Consulter et traiter les candidatures',
+        description: "Publier et configurer les recrutements (annonce, formulaire, étapes, recruteurs), et traiter toutes leurs candidatures",
+        category: 'Administration'
+    },
+    'recruitments.review': {
+        id: 'recruitments.review',
+        label: 'Traiter les candidatures',
+        description: "Lire et faire avancer les candidatures des recrutements dont on est recruteur·rice (choisi dans chaque recrutement), et y laisser des notes",
         category: 'Administration'
     },
     'shop.manage': {
@@ -322,7 +328,7 @@ export const admin = ac.newRole({
     users: ['read_all'],
     roles: ['manage'],
     settings: ['manage'],
-    recruitments: ['manage'],
+    recruitments: ['manage', 'review'],
     shop: ['manage'],
     finance: ['manage'],
     system: ['debug'],

@@ -49,7 +49,14 @@ export function parseCsv(text: string): Grid {
 }
 
 /** Which column holds what (index in the row), as the administrator confirms it. */
-export type Mapping = {email: number | null; name: number | null; firstName: number | null; lastName: number | null};
+export type Mapping = {
+    email: number | null;
+    name: number | null;
+    firstName: number | null;
+    lastName: number | null;
+    /** Whether the administrative file (documents) is asked of this volunteer: a yes/no column */
+    documents: number | null;
+};
 
 const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]/g, "");
 
@@ -59,7 +66,10 @@ export function guessMapping(header: string[]): Mapping {
         const i = header.findIndex(h => names.includes(normalize(h)));
         return i === -1 ? null : i;
     };
+    // Titles like "Validation admin", "Dossier à compléter", "Documents d'adhésion"
+    const documents = header.findIndex(h => ["document", "adhesion", "validation", "dossier"].some(w => normalize(h).includes(w)));
     return {
+        documents: documents === -1 ? null : documents,
         email: find("email", "mail", "courriel", "adressemail", "adresseemail", "adressemel", "emailaddress"),
         firstName: find("prenom", "firstname", "givenname"),
         lastName: find("nom", "nomdefamille", "lastname", "surname", "familyname"),
@@ -69,13 +79,29 @@ export function guessMapping(header: string[]): Mapping {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export type Invitee = {line: number; name: string; email: string};
+const YES = new Set(["true", "vrai", "oui", "yes", "o", "y", "1", "x"]);
+const NO = new Set(["false", "faux", "non", "no", "n", "0"]);
+
+/**
+ * A yes/no cell, as Excel (TRUE/FALSE, VRAI/FAUX, a ticked box) or a person (oui, non, x, 1, 0)
+ * writes it: null when empty, undefined when it reads as neither.
+ */
+export function yesNo(cell: string): boolean | null | undefined {
+    const v = cell.trim().toLowerCase().replace(/[✓✔☑]/g, "x");
+    if (!v) return null;
+    if (YES.has(v)) return true;
+    if (NO.has(v)) return false;
+    return undefined;
+}
+
+/** documents: the row's own answer (null: the column is not used or the cell is empty) */
+export type Invitee = {line: number; name: string; email: string; documents: boolean | null};
 export type Rejected = {line: number; reason: string};
 
 /**
  * The invitations a sheet gives. Each row needs a valid e-mail address and a name (the "name"
  * column, or first and last names together); an address seen twice in the file, or already
- * holding an account, is left out.
+ * holding an account, is left out, and so is a documents cell that is neither yes nor no.
  */
 export function invitees(rows: Grid, mapping: Mapping, hasHeader: boolean, existing: Set<string> = new Set()): {
     valid: Invitee[];
@@ -92,10 +118,14 @@ export function invitees(rows: Grid, mapping: Mapping, hasHeader: boolean, exist
         const name = cell(row, mapping.name) || [cell(row, mapping.firstName), cell(row, mapping.lastName)].filter(Boolean).join(" ");
         if (!EMAIL.test(email)) return rejected.push({line, reason: email ? `Adresse invalide : ${email}` : "Pas d'adresse e-mail"});
         if (!name) return rejected.push({line, reason: "Pas de nom"});
+        const documents = yesNo(cell(row, mapping.documents));
+        if (documents === undefined) {
+            return rejected.push({line, reason: `Documents : « ${cell(row, mapping.documents)} » n'est ni oui ni non`});
+        }
         if (seen.has(email)) return rejected.push({line, reason: `En double dans le fichier : ${email}`});
         seen.add(email);
         if (existing.has(email)) return rejected.push({line, reason: `A déjà un compte : ${email}`});
-        valid.push({line, name: name.slice(0, 120), email});
+        valid.push({line, name: name.slice(0, 120), email, documents});
     });
     return {valid, rejected};
 }

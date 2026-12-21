@@ -1,6 +1,5 @@
 "use client";
 
-import {useState} from "react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
@@ -9,6 +8,7 @@ import {Switch} from "@/components/ui/switch";
 import {GripVertical, Plus, Trash2} from "lucide-react";
 import {RecruitmentField} from "@/lib/recruitments";
 import {cn} from "@/lib/utils";
+import {usePointerReorder} from "@/hooks/use-pointer-reorder";
 
 interface FieldManagerProps {
     fields: RecruitmentField[];
@@ -32,14 +32,22 @@ const generateId = (label: string) => label
     .replace(/^_|_$/g, "");
 
 /**
- * The questions of the application form: one row each, reordered by dragging its handle (or Alt +
- * ↑ / ↓ on the handle, as for the roles). Only the handle starts a drag, so selecting text in a
- * question never moves it.
+ * The questions of the application form: one row each, reordered by dragging its handle with a mouse, pen or finger
+ * (or Alt + ↑ / ↓ on the handle, as for the roles). Only the handle starts a drag, so selecting
+ * text in a question never moves it.
  */
 export function FieldManager({fields, onChange}: FieldManagerProps) {
-    const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-    /** The row whose handle is pressed: the only one that may be dragged */
-    const [armed, setArmed] = useState<number | null>(null);
+    // Questions have no id of their own: the dragged one is followed by its place
+    const reorder = usePointerReorder({
+        onOver: (from, to) => {
+            const next = [...fields];
+            const [moved] = next.splice(Number(from), 1);
+            next.splice(Number(to), 0, moved);
+            onChange(next);
+            return to;
+        },
+        onEnd: () => {},
+    });
 
     const addField = () => {
         onChange([
@@ -68,26 +76,6 @@ export function FieldManager({fields, onChange}: FieldManagerProps) {
         requestAnimationFrame(() => document.getElementById(`field-handle-${target}`)?.focus());
     };
 
-    const onDragStart = (e: React.DragEvent, index: number) => {
-        setDraggedIndex(index);
-        e.dataTransfer.effectAllowed = "move";
-    };
-
-    const onDragOver = (e: React.DragEvent, index: number) => {
-        e.preventDefault();
-        if (draggedIndex === null || draggedIndex === index) return;
-        const next = [...fields];
-        const [moved] = next.splice(draggedIndex, 1);
-        next.splice(index, 0, moved);
-        setDraggedIndex(index);
-        onChange(next);
-    };
-
-    const onDragEnd = () => {
-        setDraggedIndex(null);
-        setArmed(null);
-    };
-
     return (
         <div className="space-y-2">
             {fields.length === 0 && (
@@ -102,12 +90,9 @@ export function FieldManager({fields, onChange}: FieldManagerProps) {
                     return (
                         <li
                             key={index}
-                            draggable={armed === index}
-                            onDragStart={(e) => onDragStart(e, index)}
-                            onDragOver={(e) => onDragOver(e, index)}
-                            onDragEnd={onDragEnd}
+                            {...reorder.item(String(index))}
                             className={cn("rounded-xl border bg-background p-3 transition-all",
-                                draggedIndex === index ? "border-dashed border-primary bg-primary/5 opacity-50" : "hover:border-foreground/20")}
+                                reorder.dragged === String(index) ? "border-dashed border-primary bg-primary/5 opacity-50" : "hover:border-foreground/20")}
                         >
                             <div className="flex flex-wrap items-center gap-2">
                                 <button
@@ -115,9 +100,8 @@ export function FieldManager({fields, onChange}: FieldManagerProps) {
                                     id={`field-handle-${index}`}
                                     aria-label={`Déplacer « ${name} », question ${index + 1} sur ${fields.length}. Alt et flèches haut ou bas pour la déplacer.`}
                                     title="Faire glisser pour réorganiser"
-                                    className="flex h-9 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
-                                    onPointerDown={() => setArmed(index)}
-                                    onPointerUp={() => setArmed(null)}
+                                    className="flex h-9 w-6 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded-md text-muted-foreground/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+                                    {...reorder.handle(String(index))}
                                     onKeyDown={(e) => {
                                         if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
                                         e.preventDefault();
