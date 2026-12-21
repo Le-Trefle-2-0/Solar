@@ -71,7 +71,7 @@ export default async function BugReportsPage({searchParams}: {searchParams: Prom
             take: PAGE_SIZE,
             select: {
                 id: true, userId: true, description: true, page: true, screenshots: true, clientLogs: true,
-                kind: true, urgency: true, status: true, createdAt: true,
+                kind: true, urgency: true, status: true, createdAt: true, githubIssue: true,
             },
         }),
         prisma.bugReport.count({where}),
@@ -148,6 +148,7 @@ export default async function BugReportsPage({searchParams}: {searchParams: Prom
                                                 )}
                                             </p>
                                         </div>
+                                        {r.githubIssue && <span className="shrink-0 text-xs text-muted-foreground">#{r.githubIssue}</span>}
                                         <StatusBadge status={r.status}/>
                                         <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden/>
                                     </Link>

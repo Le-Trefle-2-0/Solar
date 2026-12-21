@@ -21,6 +21,7 @@ import {startPermanenceReminders} from './lib/push.js';
 import {startRetentionJobs} from './lib/retention.js';
 import {startBotHealthCheck} from './lib/botHealth.js';
 import {startLatenessCheck} from './lib/lateness.js';
+import {startBugReportSync} from './lib/bugReportSync.js';
 import {startInterviewReminders} from './lib/recruitmentInterviews.js';
 import {startScheduledMessages} from './routes/v1/scheduledMessages.js';
 import {startLiveActivitySync} from './lib/liveActivity.js';
@@ -123,6 +124,7 @@ startUserDiscordSync();
 startPermanenceReminders();
 startRetentionJobs();
 startLatenessCheck();
+startBugReportSync();
 startBotHealthCheck();
 startInterviewReminders();
 // Messages written earlier, sent at the time their author chose

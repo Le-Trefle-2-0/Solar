@@ -261,3 +261,42 @@ tourne **hors du serveur**, pour qu'une panne du serveur n'arrête pas la survei
 - **Accès** : l'offre gratuite donne 2 comptes d'équipe Statuspage ; la clé de l'API ne sert qu'au workflow et au
   serveur. Une maintenance laissée ouverte (« maintenance à terminer à la main » dans le journal du déploiement) se
   termine dans *Maintenances*.
+
+## GitHub : signalements, feuille de route et nouveautés
+
+Solar suit le dépôt GitHub (public) pour trois choses :
+
+- **Les signalements** : dans *Administration › Système › Problèmes signalés*, un signalement validé devient une
+  issue (« Créer une issue », depuis un brouillon où l'on écrit soi-même : rien de ce qu'a écrit le membre, ni son nom,
+  ni ses captures, ni ses journaux ne part sur GitHub), ou se lie à une issue existante. Toutes les 5 minutes, l'API relit
+  les issues liées : le statut suit l'issue quand elle s'ouvre ou se ferme (fermée comme faite : « Résolu », corrigé dans
+  la version de son jalon ; fermée comme non prévue : « Refusé / plus tard »), et le membre le voit dans *Paramètres ›
+  Signaler un problème › Mes signalements*, avec une notification sur son téléphone quand le signalement est pris en
+  compte puis corrigé.
+- **La feuille de route** (`/app/feuille-de-route`, menu du profil) : une frise par version, comme les vues « Release »
+  du projet GitHub (github.com/orgs/Le-Trefle-2-0/projects/1) : chaque fonctionnalité (issue parente) et ses tâches, une
+  barre de leur *Start date* à leur *Target date*, colorée par leur *Status*, avec la date du jalon et aujourd'hui. Les
+  versions sont les jalons (« Release 1.1.0 ») des issues du projet, à partir de celle en service. Sans accès au projet,
+  la page montre les jalons ouverts avec leur avancement.
+- **Les nouveautés** (`changelog/<version>.md`, voir `scripts/changelog.mjs`) : affichées une fois à chaque membre après
+  la mise à jour, toutes dans `/app/nouveautes`, et en tête de la release sur GitHub. Le workflow Release crée le modèle
+  en préparant la version ; la pull request vers stable est refusée tant qu'il n'est pas écrit
+  (`scripts/release-check.mjs`, qui signale aussi les issues encore ouvertes dans le jalon de la version).
+
+### Mise en place (une fois)
+
+1. Un jeton GitHub à accès restreint (*Settings › Developer settings › Fine-grained tokens*), avec l'organisation
+   `Le-Trefle-2-0` comme propriétaire : dépôt `Le-Trefle-2-0/Solar` seul avec *Issues : Read and write*, et dans les
+   permissions de l'organisation *Projects : Read-only* (la frise ; l'API des projets demande un jeton même pour un
+   projet public). Rien d'autre.
+2. Dans `shared/.env` sur le serveur :
+   ```
+   GITHUB_ISSUES_TOKEN="github_pat_…"
+   ```
+   (`GITHUB_REPO="propriétaire/dépôt"` pour un autre dépôt que `Le-Trefle-2-0/Solar`, `GITHUB_PROJECT="organisation/numéro"`
+   pour un autre projet que `Le-Trefle-2-0/1`, `GITHUB_PROJECT_TOKEN` pour lire le projet avec un autre jeton.) Sans
+   jeton, le suivi des issues marche quand même (dans la limite de GitHub sans compte), la feuille de route montre les
+   jalons au lieu de la frise, et « Créer une issue » reste grisé.
+3. Dans le projet, une *Start date* et une *Target date* sur les tâches à placer sur la frise, et l'issue parente pour
+   les grouper par fonctionnalité.
+4. Les labels `signalement`, `bug` et `enhancement` sont mis par Solar ; `roadmap` ne sert qu'à la vue sans jeton.

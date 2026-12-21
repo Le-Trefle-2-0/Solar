@@ -96,3 +96,28 @@ test("admin filters: the Prisma query and the address", () => {
     assert.equal(bugReportsHref(open), "/app/admin/bugs");
     assert.equal(bugReportsHref({...open, status: "RESOLVED", kind: "BLOCKING"}, 2), "/app/admin/bugs?status=RESOLVED&kind=BLOCKING&page=2");
 });
+
+test("the member reads where their report is, with the version it is planned for or fixed in", async () => {
+    const {memberBugStatus} = await import("./bug-reports");
+    const {compareVersions} = await import("./versions");
+    const status = (status: "NEW" | "IN_PROGRESS" | "PLANNED" | "DEFERRED" | "RESOLVED", githubMilestone: string | null = null, fixedIn: string | null = null, current: string | null = "1.0.8") =>
+        memberBugStatus({status, githubMilestone, fixedIn}, current, compareVersions).label;
+    assert.equal(status("NEW"), "Reçu");
+    assert.equal(status("PLANNED"), "Validé");
+    assert.equal(status("PLANNED", "Release 1.1.0"), "Prévu pour la 1.1.0");
+    assert.equal(status("IN_PROGRESS", "Release 1.1.0"), "En cours");
+    assert.equal(status("DEFERRED"), "Pas retenu pour l'instant");
+    assert.equal(status("RESOLVED"), "Corrigé");
+    assert.equal(status("RESOLVED", "Release 1.1.0", "1.1.0"), "Corrigé, arrive avec la 1.1.0");
+    assert.equal(status("RESOLVED", "Release 1.1.0", "1.1.0", "1.1.0"), "Corrigé dans la 1.1.0");
+    assert.equal(status("RESOLVED", "Release 1.1.0", "1.1.0", null), "Corrigé dans la 1.1.0");
+});
+
+test("versions compare number by number", async () => {
+    const {compareVersions, isVersion} = await import("./versions");
+    assert.ok(compareVersions("1.10.0", "1.9.9") > 0);
+    assert.ok(compareVersions("1.0.8", "1.1.0") < 0);
+    assert.equal(compareVersions("1.1.0", "1.1.0"), 0);
+    assert.equal(isVersion("1.1.0"), true);
+    assert.equal(isVersion("v1.1.0"), false);
+});

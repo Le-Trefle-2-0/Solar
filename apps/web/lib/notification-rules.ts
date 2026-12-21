@@ -38,6 +38,8 @@ export interface NotificationPreferences {
     daysOff: number[];
     /** The private « pense à te reposer » message */
     restReminder: boolean;
+    /** A problem I reported was taken up, then fixed (on the phone) */
+    bugReports: boolean;
 }
 
 export const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -58,6 +60,7 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
     quietEnd: 8 * 60,
     daysOff: [],
     restReminder: true,
+    bugReports: true,
 };
 
 export const LEAD_OPTIONS = [0, 5, 10, 15, 30, 60] as const;

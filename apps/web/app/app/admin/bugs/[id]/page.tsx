@@ -8,6 +8,8 @@ import {Page} from "@/components/ui";
 import {CONTEXT_LABELS} from "@/lib/bug-reports";
 import type {ClientLogEntry} from "@/lib/client-log";
 import {BugReportLogs, BugReportTriage} from "@/components/admin/bugs/bug-report-detail";
+import {BugReportGithub} from "@/components/admin/bugs/bug-report-github";
+import {canWriteIssues, githubRepo} from "@/lib/github";
 
 export const metadata = constructMetadata({title: "Problème signalé", noIndex: true});
 
@@ -57,6 +59,16 @@ export default async function BugReportPage({params}: {params: Promise<{id: stri
                         Envoyé avant que le formulaire ne demande le type et l&apos;urgence : précisez-les ci-dessus pour le classer.
                     </p>
                 )}
+
+                <BugReportGithub id={report.id} canWrite={canWriteIssues()} issue={report.githubIssue ? {
+                    number: report.githubIssue,
+                    title: report.githubTitle,
+                    state: report.githubState,
+                    milestone: report.githubMilestone,
+                    url: `https://github.com/${githubRepo()}/issues/${report.githubIssue}`,
+                    fixedIn: report.fixedIn,
+                    checkedAt: report.githubCheckedAt?.toISOString() ?? null,
+                } : null}/>
 
                 <section aria-labelledby="bug-description" className="space-y-2">
                     <h2 id="bug-description" className="text-sm font-semibold">Description</h2>

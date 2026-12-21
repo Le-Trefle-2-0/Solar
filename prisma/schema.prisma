@@ -971,6 +971,8 @@ model NotificationPreference {
   daysOff                  String    @default("") @db.VarChar(20)
   /// The private « pense à te reposer » message after two weeks active every day
   restReminder             Boolean   @default(true)
+  /// A problem they reported was taken up (a GitHub issue), fixed or put aside
+  bugReports               Boolean   @default(true)
   /// When it was last shown (once every 30 days at most)
   restReminderAt           DateTime?
   /// The desktop app last said it was open: the phone is not sent what the desktop app shows
@@ -1419,11 +1421,25 @@ model BugReport {
   /// When it went to RESOLVED, and who moved it there
   resolvedAt   DateTime?
   resolvedById String?
+  /// The GitHub issue it became or was linked to (Le-Trefle-2-0/Solar, public: only what the
+  /// developer wrote there). The fields below are what Solar last read of it (lib/bugReportSync.ts
+  /// in the API), shown to the member in Paramètres › Signaler un problème.
+  githubIssue     Int?
+  githubTitle     String?   @db.VarChar(300)
+  /// open or closed
+  githubState     String?   @db.VarChar(20)
+  /// Its milestone, « Release 1.1.0 »
+  githubMilestone String?   @db.VarChar(100)
+  /// When Solar last read it; null until the first time (the member is then told it was taken up)
+  githubCheckedAt DateTime?
+  /// The version that fixes it (from the milestone), once the issue is closed as done
+  fixedIn         String?   @db.VarChar(20)
   createdAt    DateTime          @default(now())
 
   @@index([createdAt])
   @@index([userId])
   @@index([status, priority])
+  @@index([githubIssue])
   @@map("bug_report")
 }
 

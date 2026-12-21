@@ -220,3 +220,40 @@ export const CONTEXT_LABELS: Record<string, string> = {
     theme: "Thème",
     timezone: "Fuseau horaire",
 };
+
+/** What a member sees of their own report (Paramètres › Signaler un problème › Mes signalements) */
+export interface MemberBugStatus {
+    label: string;
+    hint: string;
+    tone: "new" | "active" | "done" | "aside";
+}
+
+/**
+ * Where a report is, in words for the member who sent it: the developer's status, and the version
+ * its GitHub issue is planned for or fixed in. A fix is « arrive avec la 1.1.0 » until that version
+ * is the one in service.
+ */
+export function memberBugStatus(
+    report: {status: BugStatus; githubMilestone: string | null; fixedIn: string | null},
+    current: string | null,
+    compare: (a: string, b: string) => number,
+): MemberBugStatus {
+    const planned = report.githubMilestone?.match(/(\d+\.\d+\.\d+)/)?.[1] ?? null;
+    switch (report.status) {
+        case "NEW":
+            return {label: "Reçu", hint: "L'équipe technique va le lire.", tone: "new"};
+        case "PLANNED":
+            return planned
+                ? {label: `Prévu pour la ${planned}`, hint: "Validé : sa correction est prévue dans cette version.", tone: "active"}
+                : {label: "Validé", hint: "L'équipe technique le prend en compte.", tone: "active"};
+        case "IN_PROGRESS":
+            return {label: "En cours", hint: planned ? `En cours de correction, pour la ${planned}.` : "En cours de correction.", tone: "active"};
+        case "DEFERRED":
+            return {label: "Pas retenu pour l'instant", hint: "Il n'est pas prévu dans les prochaines versions.", tone: "aside"};
+        case "RESOLVED":
+            if (report.fixedIn && current && compare(report.fixedIn, current) > 0) {
+                return {label: `Corrigé, arrive avec la ${report.fixedIn}`, hint: "La correction sera là à la prochaine mise à jour de Solar.", tone: "done"};
+            }
+            return {label: report.fixedIn ? `Corrigé dans la ${report.fixedIn}` : "Corrigé", hint: "Merci de l'avoir signalé !", tone: "done"};
+    }
+}
