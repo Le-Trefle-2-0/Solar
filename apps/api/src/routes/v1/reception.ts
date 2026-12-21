@@ -18,6 +18,9 @@ import {isActiveManager, managersChanged} from '../../lib/activeManagers.js';
  * now, as if planned so (the website and Discord show it closed, the next one opens as planned),
  * the planned end is kept. Écoutes in progress go on, and those waiting stay with its managers,
  * as after any permanence. Discord shows the information message until the planned end.
+ *
+ * Reopening a permanence closed early (permanence.open, or its active manager, as resuming): until
+ * its planned end, it runs again as planned, with its team and its chat; a pause it had is not.
  */
 
 export interface ReceptionDeps {
@@ -32,6 +35,10 @@ export interface ReceptionDeps {
     isActiveManager: (userId: string, permissions: string[]) => Promise<boolean>;
     /** Ends the permanence now, keeping its planned end. */
     closeEarly: (eventId: string, now: Date) => Promise<void>;
+    /** The permanence closed early whose planned end has not come yet (the latest), or null. */
+    closedEarly: (now: Date) => Promise<{id: string; title: string; end: Date; plannedEnd: Date} | null>;
+    /** Runs it again until its planned end. */
+    reopen: (eventId: string) => Promise<void>;
     /** Tells the team (event for the volunteers) and the Discord bot. */
     notify: (event: string, data: unknown) => Promise<void>;
 }
@@ -59,6 +66,20 @@ const defaultDeps: ReceptionDeps = {
         await prisma.event.update({where: {id: eventId}, data: {end: now, plannedEnd: event.plannedEnd ?? event.end}});
         managersChanged();
     },
+    closedEarly: async (now) => {
+        const event = await prisma.event.findFirst({
+            where: {end: {lte: now}, plannedEnd: {gt: now}, cancelledAt: null},
+            orderBy: {end: 'desc'},
+            select: {id: true, title: true, end: true, plannedEnd: true},
+        });
+        return event?.plannedEnd ? {...event, plannedEnd: event.plannedEnd} : null;
+    },
+    reopen: async (eventId) => {
+        const event = await prisma.event.findUnique({where: {id: eventId}, select: {plannedEnd: true}});
+        if (!event?.plannedEnd) return;
+        await prisma.event.update({where: {id: eventId}, data: {end: event.plannedEnd, plannedEnd: null}});
+        managersChanged();
+    },
     notify: async (event, data) => {
         await broadcast(null, event, data);
         // The bot shows the change in the channel of the « Ouvrir une écoute » button right away
@@ -78,11 +99,14 @@ export async function registerReceptionRoutes(app: FastifyInstance, deps: Recept
             deps.pausedId(),
             deps.cutoffMinutes(),
         ]);
+        // Another permanence running: the one closed early stays so
+        const closed = permanence ? null : await deps.closedEarly(now);
         const manager = await deps.isActiveManager(userId, permissions);
         const cutoff = permanence && cutoffMinutes > 0 ? cutoffTime(permanence.end, cutoffMinutes) : null;
         return {
             permissions,
             permanence,
+            closed,
             body: {
                 permanence: permanence ? {id: permanence.id, title: permanence.title, end: permanence.end.toISOString()} : null,
                 paused: !!permanence && pausedId === permanence.id,
@@ -92,6 +116,9 @@ export async function registerReceptionRoutes(app: FastifyInstance, deps: Recept
                 canPause: manager || hasPermission(permissions, 'permanence.close'),
                 canResume: manager || hasPermission(permissions, 'permanence.open'),
                 canClose: manager || hasPermission(permissions, 'permanence.close'),
+                /** The permanence closed early, which may run again until its planned end */
+                closed: closed ? {id: closed.id, title: closed.title, closedAt: closed.end.toISOString(), plannedEnd: closed.plannedEnd.toISOString()} : null,
+                canReopen: !!closed && (manager || hasPermission(permissions, 'permanence.open')),
             },
         };
     }
@@ -135,5 +162,21 @@ export async function registerReceptionRoutes(app: FastifyInstance, deps: Recept
         await deps.notify('receptionUpdate', {closed: true, eventId: permanence.id});
         await deps.notify('presenceUpdate', {eventId: permanence.id});
         return reply.send({closed: true});
+    });
+
+    // POST /v1/permanence/reopen {eventId}: the permanence closed early runs again until its
+    // planned end. The id is the one the dashboard showed.
+    app.post('/v1/permanence/reopen', async (req, reply) => {
+        const userId = await deps.authenticate(req);
+        if (!userId) return reply.status(401).send('unauthorized');
+        const parsed = closeSchema.safeParse(req.body ?? {});
+        if (!parsed.success) return reply.status(400).send({error: 'invalid_body'});
+        const {closed, body} = await state(userId);
+        if (!closed || closed.id !== parsed.data.eventId) return reply.status(409).send({error: 'not_closed'});
+        if (!body.canReopen) return reply.status(403).send({error: 'forbidden'});
+        await deps.reopen(closed.id);
+        await deps.notify('receptionUpdate', {reopened: true, eventId: closed.id});
+        await deps.notify('presenceUpdate', {eventId: closed.id});
+        return reply.send({reopened: true});
     });
 }
