@@ -4,10 +4,12 @@ import prisma from "@/lib/prisma";
 import type {Prisma} from "../../../generated/prisma";
 import {
     amountInWords,
+    articlesFor,
     BILLING_SETTINGS_KEY,
     type BillingConfig,
     documentNumber,
     donorAddressLines,
+    type DonorDetails,
     type InvoiceContent,
     missingForInvoices,
     missingForReceipts,
@@ -15,10 +17,11 @@ import {
     parseBillingConfig,
     RECEIPT_QUALITIES,
     type ReceiptContent,
+    receiptDonor,
     specimenInvoiceContent,
     specimenReceiptContent,
 } from "@/lib/billing";
-import {type LetterAssets, markSpecimen, renderInvoicePdf, renderReceiptPdf} from "@/lib/billingPdf";
+import {type LetterAssets, markCancelled, markSpecimen, renderInvoicePdf, renderReceiptPdf} from "@/lib/billingPdf";
 import {getHelloAssoCheckoutIntent, isHelloAssoSandbox} from "@/lib/helloasso";
 import {checkoutPaid, type CheckoutIntentState, formatPrice} from "@/lib/shop";
 import {renderEmailTemplate} from "@/lib/email-template";
@@ -114,17 +117,29 @@ export async function issueInvoiceForOrder(orderId: string, {manual = false} = {
         const year = parisYear(issuedAt);
         const sequence = await nextSequence(tx, `invoice-${year}`);
         const number = documentNumber(config.invoices.prefix, year, sequence);
-        const buyerName = `${order.firstName} ${order.lastName}`.trim();
-        const addressLines = order.delivery === "SHIPPING"
+        const contact = `${order.firstName} ${order.lastName}`.trim();
+        const buyerName = order.companyName ?? contact;
+        const deliveryLines = order.delivery === "SHIPPING"
             ? [order.addressLine1, order.addressLine2, `${order.postalCode ?? ""} ${order.city ?? ""}`.trim(), order.country]
                 .filter((l): l is string => !!l && !!l.trim())
-            : donorAddressLines(order.donation ?? {}) ?? [];
+            : null;
+        const addressLines = order.companyName
+            ? donorAddressLines({
+                address: order.billingAddress, postalCode: order.billingPostalCode, city: order.billingCity, country: order.billingCountry,
+            }) ?? []
+            : deliveryLines ?? donorAddressLines(order.donation ?? {}) ?? [];
         const content: InvoiceContent = {
             kind: "INVOICE",
             number,
             issuedAt: issuedAt.toISOString(),
             seller: config.organization,
-            buyer: {name: buyerName, email: order.email, addressLines},
+            buyer: {
+                name: buyerName, email: order.email, addressLines,
+                ...(order.companyName ? {
+                    company: {legalForm: order.companyLegalForm ?? "", number: order.companyNumber ?? ""}, contact,
+                } : {}),
+            },
+            ...(order.companyName && deliveryLines ? {deliveryLines: [contact, ...deliveryLines]} : {}),
             orderReference: order.reference,
             paidAt: order.paidAt?.toISOString() ?? null,
             lines: order.items.map(i => ({
@@ -194,8 +209,12 @@ export async function invoicePdf(id: string) {
 
 // ─── Donations and tax receipts ──────────────────────────────────────────────
 
-/** Records a donation as paid, once, with its donor as HelloAsso knows them. Returns false if it already was. */
+/**
+ * Records a donation as paid, once, with its donor as HelloAsso knows them (a company's address stays
+ * the one given with the gift). Returns false if it already was.
+ */
 export async function markDonationPaid(donationId: string, helloassoOrderId: number | null, payer: Payer | null): Promise<boolean> {
+    const donation = await prisma.donation.findUnique({where: {id: donationId}, select: {companyName: true}});
     const {count} = await prisma.donation.updateMany({
         where: {id: donationId, status: "PENDING"},
         data: {
@@ -204,11 +223,53 @@ export async function markDonationPaid(donationId: string, helloassoOrderId: num
             helloassoOrderId,
             ...(payer ? {
                 email: payer.email, firstName: payer.firstName, lastName: payer.lastName,
-                address: payer.address, postalCode: payer.postalCode, city: payer.city, country: payer.country,
+                ...(donation?.companyName ? {} : {
+                    address: payer.address, postalCode: payer.postalCode, city: payer.city, country: payer.country,
+                }),
             } : {}),
         },
     });
     return count > 0;
+}
+
+const INCOMPLETE_DONOR = "Il manque des informations sur le donateur (nom et adresse complète ; pour une entreprise, aussi sa forme juridique et son SIREN) : complétez-les avant d'émettre le reçu.";
+
+type PaidDonation = DonorDetails & {id: string; amountCents: number; paidAt: Date};
+
+/** Numbers and freezes a receipt, in the caller's transaction. */
+async function createReceipt(tx: Tx, config: BillingConfig, donation: PaidDonation, donor: ReceiptContent["donor"], replacesNumber?: string) {
+    const issuedAt = new Date();
+    const year = parisYear(issuedAt);
+    const sequence = await nextSequence(tx, `receipt-${year}`);
+    const number = documentNumber(config.receipts.prefix, year, sequence);
+    const content: ReceiptContent = {
+        number,
+        ...(replacesNumber ? {replacesNumber} : {}),
+        issuedAt: issuedAt.toISOString(),
+        organization: config.organization,
+        quality: RECEIPT_QUALITIES[config.receipts.quality],
+        qualityDetail: config.receipts.qualityDetail,
+        articles: articlesFor(donor, config.receipts.articles),
+        donor,
+        amountCents: donation.amountCents,
+        amountInWords: amountInWords(donation.amountCents),
+        paidAt: donation.paidAt.toISOString(),
+        form: "Déclaration de don manuel",
+        nature: "Numéraire",
+        method: "Carte bancaire (paiement en ligne via HelloAsso)",
+        signatoryName: config.receipts.signatoryName,
+        signatoryTitle: config.receipts.signatoryTitle,
+        signatoryEmail: config.receipts.signatoryEmail,
+        letter: config.receipts.letter,
+        signatureFileId: config.receipts.signatureFileId,
+    };
+    return tx.taxReceipt.create({
+        data: {
+            number, year, sequence, donationId: donation.id, amountCents: donation.amountCents, donorName: donor.name,
+            content: content as unknown as Prisma.InputJsonValue, issuedAt,
+        },
+        select: {id: true, number: true},
+    });
 }
 
 /**
@@ -226,41 +287,38 @@ export async function issueReceiptForDonation(donationId: string, {manual = fals
         if (!donation || donation.status !== "PAID" || !donation.paidAt) return {error: "Don non payé"};
         if (donation.receipts.length) return {id: donation.receipts[0].id};
         if (!manual && donation.amountCents < config.receipts.minimumCents) return {error: "Sous le montant minimum"};
-        const addressLines = donorAddressLines(donation);
-        const donorName = `${donation.firstName ?? ""} ${donation.lastName ?? ""}`.trim();
-        if (!addressLines || !donorName) return {error: "Le nom ou l'adresse complète du donateur manque : complétez-les avant d'émettre le reçu."};
+        const donor = receiptDonor(donation);
+        if (!donor) return {error: INCOMPLETE_DONOR};
+        return createReceipt(tx, config, {...donation, paidAt: donation.paidAt}, donor);
+    }, {isolationLevel: "Serializable"});
+}
 
-        const issuedAt = new Date();
-        const year = parisYear(issuedAt);
-        const sequence = await nextSequence(tx, `receipt-${year}`);
-        const number = documentNumber(config.receipts.prefix, year, sequence);
-        const content: ReceiptContent = {
-            number,
-            issuedAt: issuedAt.toISOString(),
-            organization: config.organization,
-            quality: RECEIPT_QUALITIES[config.receipts.quality],
-            qualityDetail: config.receipts.qualityDetail,
-            articles: config.receipts.articles,
-            donor: {name: donorName, addressLines},
-            amountCents: donation.amountCents,
-            amountInWords: amountInWords(donation.amountCents),
-            paidAt: donation.paidAt.toISOString(),
-            form: "Déclaration de don manuel",
-            nature: "Numéraire",
-            method: "Carte bancaire (paiement en ligne via HelloAsso)",
-            signatoryName: config.receipts.signatoryName,
-            signatoryTitle: config.receipts.signatoryTitle,
-            signatoryEmail: config.receipts.signatoryEmail,
-            letter: config.receipts.letter,
-            signatureFileId: config.receipts.signatureFileId,
-        };
-        return tx.taxReceipt.create({
-            data: {
-                number, year, sequence, donationId, amountCents: donation.amountCents, donorName,
-                content: content as unknown as Prisma.InputJsonValue, issuedAt,
-            },
-            select: {id: true},
+/** The donor of a donation, as the finance team corrects them. */
+export type DonorUpdate = Required<DonorDetails> & {email: string | null};
+
+/**
+ * Corrects a receipt already issued: the donor is updated, the receipt cancelled and a new one issued
+ * under the next number, saying which one it replaces. All of it or nothing.
+ */
+export async function replaceReceipt(receiptId: string, donor: DonorUpdate, reason: string): Promise<{id: string; number: string} | {error: string}> {
+    const config = await getBillingConfig();
+    const missing = missingForReceipts(config);
+    if (missing.length) return {error: `Complétez d'abord dans la configuration : ${missing.join(", ")}.`};
+    const recipient = receiptDonor(donor);
+    if (!recipient) return {error: INCOMPLETE_DONOR};
+
+    return prisma.$transaction(async tx => {
+        const old = await tx.taxReceipt.findUnique({where: {id: receiptId}, include: {donation: true}});
+        if (!old || old.cancelledAt) return {error: "Ce reçu est déjà annulé : rechargez la page"};
+        const donation = old.donation;
+        if (!donation || donation.status !== "PAID" || !donation.paidAt) return {error: "Le don de ce reçu est introuvable"};
+        await tx.donation.update({where: {id: donation.id}, data: donor});
+        const created = await createReceipt(tx, config, {...donation, ...donor, paidAt: donation.paidAt}, recipient, old.number);
+        await tx.taxReceipt.update({
+            where: {id: old.id},
+            data: {cancelledAt: new Date(), cancelReason: `Remplacé par le reçu ${created.number} : ${reason}`.slice(0, 255)},
         });
+        return created;
     }, {isolationLevel: "Serializable"});
 }
 
@@ -282,7 +340,8 @@ export async function receiptPdf(id: string) {
     const receipt = await prisma.taxReceipt.findUnique({where: {id}});
     if (!receipt) return null;
     const content = receipt.content as unknown as ReceiptContent;
-    return {receipt, pdf: await renderReceiptPdf(content, await signatureImage(content.signatureFileId), await loadLetterAssets())};
+    const pdf = await renderReceiptPdf(content, await signatureImage(content.signatureFileId), await loadLetterAssets());
+    return {receipt, pdf: receipt.cancelledAt ? await markCancelled(pdf) : pdf};
 }
 
 /**
@@ -346,11 +405,16 @@ export async function emailReceipt(receiptId: string): Promise<boolean> {
     if (!doc) return false;
     const config = await getBillingConfig();
     const {getResendClient} = await import("@/lib/resend");
+    const content = receipt.content as unknown as ReceiptContent;
+    const use = content.donor.company
+        ? `établi au nom de ${escapeHtml(content.donor.name)}, à conserver avec la comptabilité de l'entreprise`
+        : "à conserver pour votre déclaration de revenus";
     const {html} = renderEmailTemplate({
         title: "Merci pour votre don",
         content: `<p>Bonjour ${escapeHtml(receipt.donation?.firstName ?? "")},</p>`
             + `<p>Merci pour votre don de ${formatPrice(receipt.amountCents)} au Trèfle 2.0 : il nous aide à garder l'écoute gratuite et anonyme.</p>`
-            + `<p>Vous trouverez en pièce jointe votre reçu fiscal n° ${escapeHtml(receipt.number)}, à conserver pour votre déclaration de revenus.</p>`,
+            + `<p>Vous trouverez en pièce jointe votre reçu fiscal n° ${escapeHtml(receipt.number)}, ${use}.</p>`
+            + (content.replacesNumber ? `<p>Il annule et remplace le reçu n° ${escapeHtml(content.replacesNumber)}, à ne plus utiliser.</p>` : ""),
     });
     await getResendClient().emails.send({
         from: FROM,

@@ -1206,6 +1206,15 @@ model ShopOrder {
   postalCode        String?         @db.VarChar(20)
   city              String?         @db.VarChar(120)
   country           String?         @db.VarChar(80)
+  /// Ordered in the name of a company: its name, legal form, SIREN or SIRET (digits only) and
+  /// address, for the invoice and the donation's receipt
+  companyName       String?         @db.VarChar(200)
+  companyLegalForm  String?         @db.VarChar(100)
+  companyNumber     String?         @db.VarChar(14)
+  billingAddress    String?         @db.VarChar(255)
+  billingPostalCode String?         @db.VarChar(20)
+  billingCity       String?         @db.VarChar(120)
+  billingCountry    String?         @db.VarChar(80)
   /// Left by the buyer
   comment           String?         @db.Text
   /// Kept by the shop team, never shown to the buyer
@@ -1315,6 +1324,11 @@ model Donation {
   email             String?        @db.VarChar(255)
   firstName         String?        @db.VarChar(100)
   lastName          String?        @db.VarChar(100)
+  /// Given in the name of a company: the receipt is made out to it, the address below is its own,
+  /// and the name above is the person who paid. SIREN or SIRET, digits only
+  companyName       String?        @db.VarChar(200)
+  companyLegalForm  String?        @db.VarChar(100)
+  companyNumber     String?        @db.VarChar(14)
   address           String?        @db.VarChar(255)
   postalCode        String?        @db.VarChar(20)
   city              String?        @db.VarChar(120)

@@ -1,6 +1,7 @@
 import {type Color, degrees, type PDFFont, type PDFPage, PDFDocument, rgb, StandardFonts} from "pdf-lib";
 import {
     type BillingConfig,
+    companyLines,
     type InvoiceContent,
     longDate,
     RECEIPT_ARTICLES,
@@ -255,7 +256,11 @@ export async function renderInvoicePdf(c: InvoiceContent, assets: LetterAssets =
     const title = `${credit ? "Avoir" : "Facture"} ${c.number}`;
     const {doc, w} = await newDocument(title);
 
-    await letterhead(w, c.seller, {name: c.buyer.name, lines: c.buyer.addressLines, note: c.buyer.email}, assets.logo);
+    await letterhead(w, c.seller, {
+        name: c.buyer.name,
+        lines: [...companyLines(c.buyer.company), ...c.buyer.addressLines, ...(c.buyer.contact ? [`Contact : ${c.buyer.contact}`] : [])],
+        note: c.buyer.email,
+    }, assets.logo);
     placeAndDate(w, c.seller, c.issuedAt);
     w.space(10);
 
@@ -263,6 +268,8 @@ export async function renderInvoicePdf(c: InvoiceContent, assets: LetterAssets =
     w.text(`N° ${c.number}`, {size: 11, font: "bold", gap: 4});
     if (credit && c.creditsNumber) w.text(`Annule la facture n° ${c.creditsNumber}`, {size: 10, gap: 3});
     w.text(`Commande ${c.orderReference}`, {size: 10, color: GREY});
+    if (c.buyer.company) w.text("Nature de l'opération : livraison de biens", {size: 10, color: GREY});
+    if (c.deliveryLines?.length) w.text(`Livraison : ${c.deliveryLines.join(", ")}`, {size: 10, color: GREY});
     w.space(16);
 
     // Lines: description, quantity, unit price, total
@@ -337,26 +344,31 @@ export async function renderReceiptPdf(c: ReceiptContent, signature?: SignatureI
     const {doc, w} = await newDocument(`Reçu fiscal ${c.number}`);
     const o = c.organization;
 
-    await letterhead(w, o, {name: c.donor.name, lines: c.donor.addressLines}, assets.logo);
+    await letterhead(w, o, {name: c.donor.name, lines: [...companyLines(c.donor.company), ...c.donor.addressLines]}, assets.logo);
     placeAndDate(w, o, c.issuedAt);
     w.space(18);
 
-    w.text(`Objet : reçu fiscal n° ${c.number}`, {size: 11, font: "bold", gap: 12});
+    w.text(`Objet : reçu fiscal n° ${c.number}`, {size: 11, font: "bold", gap: c.replacesNumber ? 4 : 12});
+    if (c.replacesNumber) w.text(`Annule et remplace le reçu fiscal n° ${c.replacesNumber}`, {size: 10, gap: 12});
     if (c.letter?.trim()) {
         w.text("Madame, Monsieur,", {size: 10.5, gap: 8});
         w.paragraphs(c.letter, {size: 10.5, gap: 3.5, between: 7});
         w.space(14);
     }
 
-    // The receipt itself: what form Cerfa 11580 asks for
-    w.text("Reçu au titre des dons à certains organismes d'intérêt général", {size: 12, font: "bold", color: GREEN, gap: 3});
-    w.text("Articles 200, 238 bis et 978 du code général des impôts — modèle Cerfa n° 11580", {size: 8.5, color: GREY, gap: 2});
+    // The receipt itself: what form Cerfa 11580 asks for, or 16216 (2041-MEC-SD) for a company
+    const company = c.donor.company;
+    w.text(company ? "Reçu des dons et versements effectués par les entreprises" : "Reçu au titre des dons à certains organismes d'intérêt général",
+        {size: 12, font: "bold", color: GREEN, gap: 3});
+    w.text(company
+        ? "Article 238 bis du code général des impôts — modèle Cerfa n° 16216"
+        : "Articles 200, 238 bis et 978 du code général des impôts — modèle Cerfa n° 11580", {size: 8.5, color: GREY, gap: 2});
     w.rule(6);
 
     field(w, "Bénéficiaire", [o.name, ...addressLines(o), ...(o.rna ? [`RNA : ${o.rna}`] : []), ...(o.siret ? [`SIREN/SIRET : ${o.siret}`] : [])]);
     field(w, "Objet", o.purpose);
     field(w, "Qualité", `${c.quality}${c.qualityDetail ? ` (${c.qualityDetail})` : ""}`);
-    field(w, "Donateur", [c.donor.name, ...c.donor.addressLines]);
+    field(w, company ? "Entreprise donatrice" : "Donateur", [c.donor.name, ...companyLines(company), ...c.donor.addressLines]);
     w.rule(4);
     field(w, "Montant du don", `${formatPrice(c.amountCents)} (${c.amountInWords})`, {bold: true});
     field(w, "Date du versement", longDate(c.paidAt));
@@ -390,17 +402,13 @@ export async function renderReceiptPdf(c: ReceiptContent, signature?: SignatureI
     return doc.save();
 }
 
-/**
- * Stamps "SPÉCIMEN" across every page and in the margin, so a preview printed or sent by mistake
- * cannot pass for a real document.
- */
-export async function markSpecimen(pdf: Uint8Array): Promise<Uint8Array> {
+/** A word across every page and a note in the margin. */
+async function stamp(pdf: Uint8Array, word: string, note: string, title: string): Promise<Uint8Array> {
     const doc = await PDFDocument.load(pdf);
     const font = await doc.embedFont(StandardFonts.HelveticaBold);
-    doc.setTitle(`Spécimen — ${doc.getTitle() ?? "document"}`);
+    doc.setTitle(`${title} — ${doc.getTitle() ?? "document"}`);
     for (const page of doc.getPages()) {
         const {width, height} = page.getSize();
-        const word = "SPÉCIMEN";
         const size = 96;
         const textWidth = font.widthOfTextAtSize(word, size);
         const angle = Math.atan2(height, width);
@@ -408,8 +416,17 @@ export async function markSpecimen(pdf: Uint8Array): Promise<Uint8Array> {
         const x = width / 2 - Math.cos(angle) * textWidth / 2 + Math.sin(angle) * size * 0.35;
         const y = height / 2 - Math.sin(angle) * textWidth / 2 - Math.cos(angle) * size * 0.35;
         page.drawText(word, {x, y, size, font, color: rgb(0.85, 0.15, 0.15), opacity: 0.18, rotate: degrees(angle * 180 / Math.PI)});
-        const note = "Spécimen sans valeur : aperçu de la mise en page, aucune donnée réelle.";
         page.drawText(note, {x: 24, y: 12, size: 7, font, color: rgb(0.85, 0.15, 0.15)});
     }
     return doc.save();
 }
+
+/**
+ * Stamps "SPÉCIMEN" across every page and in the margin, so a preview printed or sent by mistake
+ * cannot pass for a real document.
+ */
+export const markSpecimen = (pdf: Uint8Array) =>
+    stamp(pdf, "SPÉCIMEN", "Spécimen sans valeur : aperçu de la mise en page, aucune donnée réelle.", "Spécimen");
+
+/** Stamps "ANNULÉ": a cancelled receipt is kept, but can no longer be used. */
+export const markCancelled = (pdf: Uint8Array) => stamp(pdf, "ANNULÉ", "Reçu annulé, sans valeur.", "Annulé");
