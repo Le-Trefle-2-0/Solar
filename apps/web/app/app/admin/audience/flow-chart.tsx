@@ -4,7 +4,8 @@ import {useState} from "react";
 import {Sankey, type SankeyNodeProps as NodeProps} from "recharts";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
-import {buildFlowChart, type FlowNode} from "@/lib/audience/flows";
+import {Switch} from "@/components/ui/switch";
+import {buildFlowChart, withoutBounces, type FlowNode} from "@/lib/audience/flows";
 import type {EntryFlow} from "@/lib/audience/report";
 
 /** The flows' colours, one per page chosen right after the first one; grey for the rest */
@@ -24,9 +25,11 @@ const short = (s: string, n = 26) => s.length > n ? `${s.slice(0, n - 1)}…` : 
  * Parcours › « Où vont les visiteurs » : from a first page, the next pages of its visits as a
  * Sankey diagram, the marginal pages grouped so that the main tendencies stand out.
  */
-export function FlowChart({flows}: {flows: EntryFlow[]}) {
+export function FlowChart({flows: allFlows}: {flows: EntryFlow[]}) {
     const [entry, setEntry] = useState<string | null>(null);
     const [share, setShare] = useState("0.05");
+    const [hideBounces, setHideBounces] = useState(false);
+    const flows = hideBounces ? allFlows.map(withoutBounces) : allFlows;
     const flow = flows.find(f => f.entry === entry) ?? flows[0];
 
     if (!flow) {
@@ -50,6 +53,10 @@ export function FlowChart({flows}: {flows: EntryFlow[]}) {
         nodes: chart.nodes,
         links: chart.links.map(l => ({source: l.source, target: l.target, value: l.value, stroke: color(l.branch)})),
     };
+    // Recharts keys its links by source, target and value: two flows of the same size between the same
+    // two pages share a key, and React then leaves one behind when the data changes. A new chart for
+    // each set of data instead.
+    const chartKey = JSON.stringify([chart.nodes.map(n => [n.key, n.count]), data.links]);
     const firstSteps = chart.nodes.filter(n => n.step === 1).sort((a, b) => b.count - a.count);
 
     return (
@@ -59,10 +66,11 @@ export function FlowChart({flows}: {flows: EntryFlow[]}) {
                 <CardDescription>
                     À partir d&apos;une première page, les trois pages consultées ensuite. Les pages atteintes par moins
                     de {Math.round(Number(share) * 100)} % des visites sont regroupées dans « Autres pages » et ne sont pas suivies plus loin.
+                    {hideBounces && " Les visites d'une seule page (rebonds) sont exclues."}
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-                <div className="flex flex-wrap gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                     <Select value={flow.entry} onValueChange={setEntry}>
                         <SelectTrigger className="w-full max-w-sm" aria-label="Première page"><SelectValue/></SelectTrigger>
                         <SelectContent>
@@ -79,29 +87,41 @@ export function FlowChart({flows}: {flows: EntryFlow[]}) {
                             {SHARES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
                         </SelectContent>
                     </Select>
+                    <label className="flex cursor-pointer items-center gap-2 text-sm">
+                        <Switch checked={hideBounces} onCheckedChange={setHideBounces}/>
+                        Exclure les rebonds
+                    </label>
                 </div>
 
-                <div className="w-full overflow-x-auto">
-                    <div className="min-w-[720px]">
-                        <Sankey width="100%" height={height} data={data} align="left" sort
-                                nodeWidth={10} nodePadding={28} iterations={64}
-                                margin={{top: 8, right: 170, bottom: 8, left: 120}}
-                                link={{strokeOpacity: 0.4}}
-                                node={(props: NodeProps) => <FlowNodeShape {...props} total={chart.visits}/>}>
-                        </Sankey>
-                    </div>
-                </div>
+                {chart.visits === 0 ? (
+                    <p className="py-8 text-center text-sm text-muted-foreground">
+                        Toutes les visites commencées sur « {pageName(flow.entry)} » sont des rebonds.
+                    </p>
+                ) : (
+                    <>
+                        <div className="w-full overflow-x-auto">
+                            <div className="min-w-[720px]">
+                                <Sankey key={chartKey} width="100%" height={height} data={data} align="left" sort
+                                        nodeWidth={10} nodePadding={28} iterations={64}
+                                        margin={{top: 8, right: 170, bottom: 8, left: 120}}
+                                        link={{strokeOpacity: 0.4}}
+                                        node={(props: NodeProps) => <FlowNodeShape {...props} total={chart.visits}/>}>
+                                </Sankey>
+                            </div>
+                        </div>
 
-                {/* The first step in words, for screen readers and exact figures */}
-                <p className="text-sm text-muted-foreground">
-                    Depuis « {pageName(flow.entry)} » ({flow.visits.toLocaleString("fr-FR")} visites) :{" "}
-                    {firstSteps.map((n, i) => (
-                        <span key={n.key}>
-                            {i > 0 && ", "}
-                            <span className="text-foreground">{n.name}</span> {Math.round(n.count / chart.visits * 100)} %
-                        </span>
-                    ))}.
-                </p>
+                        {/* The first step in words, for screen readers and exact figures */}
+                        <p className="text-sm text-muted-foreground">
+                            Depuis « {pageName(flow.entry)} » ({flow.visits.toLocaleString("fr-FR")} visite{flow.visits > 1 ? "s" : ""}{hideBounces && " hors rebonds"}) :{" "}
+                            {firstSteps.map((n, i) => (
+                                <span key={n.key}>
+                                    {i > 0 && ", "}
+                                    <span className="text-foreground">{n.name}</span> {Math.round(n.count / chart.visits * 100)} %
+                                </span>
+                            ))}.
+                        </p>
+                    </>
+                )}
             </CardContent>
         </Card>
     );
