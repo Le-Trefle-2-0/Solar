@@ -90,18 +90,17 @@ async function toPublic(products: Awaited<ReturnType<typeof findProducts>>): Pro
     }));
 }
 
-function findProducts(where: {active?: boolean; slug?: string}, take?: number) {
+function findProducts(where: {active?: boolean; slug?: string}) {
     return prisma.shopProduct.findMany({
         where,
         include: productInclude,
         orderBy: [{order: "asc"}, {createdAt: "desc"}],
-        take,
     });
 }
 
 /** Products shown in the shop (with at least one variant). */
-export async function getPublicProducts(take?: number): Promise<PublicProduct[]> {
-    const products = await toPublic(await findProducts({active: true}, take));
+export async function getPublicProducts(): Promise<PublicProduct[]> {
+    const products = await toPublic(await findProducts({active: true}));
     return products.filter(p => p.variants.length > 0);
 }
 
