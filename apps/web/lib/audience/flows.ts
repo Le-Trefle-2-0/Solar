@@ -29,6 +29,12 @@ export type FlowChart = {nodes: FlowNode[]; links: FlowLink[]; visits: number; b
 const OTHER = "Autres pages";
 const END = "Fin de la visite";
 
+/** The visits of a single page (the bounces, as in the report's bounce rate) left out */
+export function withoutBounces(flow: EntryFlow): EntryFlow {
+    const sequences = flow.sequences.filter(s => s.pages.length > 1);
+    return {...flow, sequences, visits: sequences.reduce((n, s) => n + s.count, 0)};
+}
+
 export function buildFlowChart(flow: EntryFlow, minShare = 0.05, pageName: (path: string) => string = p => p): FlowChart {
     const visits = flow.visits;
     const threshold = Math.max(1, Math.ceil(visits * minShare));
