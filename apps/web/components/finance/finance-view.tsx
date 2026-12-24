@@ -14,13 +14,18 @@ import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {formatPrice} from "@/lib/shop";
-import {donorAddressLines} from "@/lib/billing";
+import {receiptDonor} from "@/lib/billing";
+import {EMPTY_COMPANY} from "@/lib/company";
+import {CompanyFields} from "@/components/company-fields";
+import {RadioGroup, RadioGroupItem} from "@/components/ui/radio-group";
 import {
     type AdminDonation,
     cancelReceipt,
+    type DonorInput,
     getFinanceData,
     issueInvoice,
     issueReceipt,
+    reissueReceipt,
     resendReceipt,
     updateDonor,
 } from "@/app/actions/finance";
@@ -150,12 +155,12 @@ function ToInvoiceRow({order, onDone}: {order: Data["toInvoice"][number]; onDone
 }
 
 function DonationRow({donation: d, onChange}: {donation: AdminDonation; onChange: () => void}) {
-    const [dialog, setDialog] = useState<"donor" | "issue" | {cancel: string} | null>(null);
+    const [dialog, setDialog] = useState<"donor" | "issue" | "reissue" | {cancel: string} | null>(null);
     const [busy, setBusy] = useState(false);
     const current = d.receipts.find(r => !r.cancelledAt);
     const cancelled = d.receipts.filter(r => r.cancelledAt);
-    const name = `${d.firstName ?? ""} ${d.lastName ?? ""}`.trim() || "Donateur inconnu";
-    const complete = !!donorAddressLines(d) && !!d.firstName && !!d.lastName;
+    const person = `${d.firstName ?? ""} ${d.lastName ?? ""}`.trim();
+    const complete = !!receiptDonor(d) && (!!d.companyName || (!!d.firstName && !!d.lastName));
 
     const resend = async (id: string) => {
         setBusy(true);
@@ -171,7 +176,9 @@ function DonationRow({donation: d, onChange}: {donation: AdminDonation; onChange
     return (
         <li className="flex flex-col gap-2 p-4">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="font-medium">{name}</span>
+                <span className="font-medium">{d.companyName || person || "Donateur inconnu"}</span>
+                {d.companyName && <Badge variant="secondary">Entreprise</Badge>}
+                {d.companyName && person && <span className="text-sm text-muted-foreground">{person}</span>}
                 {d.email && <span className="text-sm text-muted-foreground">{d.email}</span>}
                 <Badge variant="outline">{d.orderReference ? `Commande ${d.orderReference}` : d.recurring ? "Don mensuel" : "Page Don"}</Badge>
                 <span className="ml-auto font-semibold tabular-nums">{formatPrice(d.amountCents)}</span>
@@ -193,6 +200,9 @@ function DonationRow({donation: d, onChange}: {donation: AdminDonation; onChange
                                 <Mail className="mr-1.5 size-4"/> {current.emailedAt ? "Renvoyer" : "Envoyer"}
                             </Button>
                         )}
+                        <Button size="sm" variant="outline" onClick={() => setDialog("reissue")}>
+                            <Pencil className="mr-1.5 size-4"/> Modifier
+                        </Button>
                         <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDialog({cancel: current.id})}>
                             <Ban className="mr-1.5 size-4"/> Annuler
                         </Button>
@@ -200,7 +210,7 @@ function DonationRow({donation: d, onChange}: {donation: AdminDonation; onChange
                 ) : (
                     <>
                         <Badge variant="secondary">Pas de reçu</Badge>
-                        {!complete && <span className="text-muted-foreground">Nom ou adresse incomplète</span>}
+                        {!complete && <span className="text-muted-foreground">Coordonnées incomplètes</span>}
                         <span className="flex-1"/>
                         <Button size="sm" variant="outline" onClick={() => setDialog("donor")}>
                             <Pencil className="mr-1.5 size-4"/> Coordonnées
@@ -216,55 +226,115 @@ function DonationRow({donation: d, onChange}: {donation: AdminDonation; onChange
                 </p>
             ))}
             {dialog === "donor" && <DonorDialog donation={d} onClose={() => setDialog(null)} onSaved={onChange}/>}
+            {dialog === "reissue" && current && (
+                <DonorDialog donation={d} receipt={current} onClose={() => setDialog(null)} onSaved={onChange}/>
+            )}
             {dialog === "issue" && <IssueDialog donation={d} onClose={() => setDialog(null)} onDone={onChange}/>}
             {dialog && typeof dialog === "object" && <CancelDialog receiptId={dialog.cancel} onClose={() => setDialog(null)} onDone={onChange}/>}
         </li>
     );
 }
 
-function DonorDialog({donation: d, onClose, onSaved}: {donation: AdminDonation; onClose: () => void; onSaved: () => void}) {
-    const [form, setForm] = useState({
+/** The donor's details; with a receipt in force, saving them replaces it with a corrected one. */
+function DonorDialog({donation: d, receipt, onClose, onSaved}: {
+    donation: AdminDonation;
+    receipt?: AdminDonation["receipts"][number];
+    onClose: () => void;
+    onSaved: () => void;
+}) {
+    const address = {address: d.address ?? "", postalCode: d.postalCode ?? "", city: d.city ?? "", country: d.country ?? "France"};
+    const [kind, setKind] = useState<DonorInput["kind"]>(d.companyName ? "company" : "person");
+    const [person, setPerson] = useState({
         firstName: d.firstName ?? "", lastName: d.lastName ?? "", email: d.email ?? "",
-        address: d.address ?? "", postalCode: d.postalCode ?? "", city: d.city ?? "", country: d.country ?? "France",
+        ...(d.companyName ? {address: "", postalCode: "", city: "", country: "France"} : address),
     });
+    const [company, setCompany] = useState(d.companyName
+        ? {name: d.companyName, legalForm: d.companyLegalForm ?? "", number: d.companyNumber ?? "", ...address}
+        : EMPTY_COMPANY);
+    const [reason, setReason] = useState("");
+    const [send, setSend] = useState(!!d.email);
     const [saving, setSaving] = useState(false);
-    const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm(f => ({...f, [k]: e.target.value}));
+
     const save = async () => {
+        const {firstName, lastName, email} = person;
+        const donor: DonorInput = kind === "company" ? {kind, firstName, lastName, email, company} : {kind, ...person};
         setSaving(true);
-        const result = await updateDonor(d.id, form).catch(() => ({error: "Une erreur est survenue"}));
-        setSaving(false);
-        if ("error" in result) toast.error(result.error);
-        else {
-            toast.success("Coordonnées enregistrées");
-            onSaved();
-            onClose();
+        try {
+            const result = receipt
+                ? await reissueReceipt(receipt.id, donor, reason, send && !!email.trim())
+                : await updateDonor(d.id, donor);
+            if ("error" in result) toast.error(result.error);
+            else {
+                if (!("number" in result)) toast.success("Coordonnées enregistrées");
+                else if (send && email.trim() && !result.sent) toast.warning(`Reçu ${result.number} émis, mais l'e-mail n'est pas parti`);
+                else toast.success(`Reçu ${result.number} émis${result.sent ? " et envoyé" : ""}`);
+                onSaved();
+                onClose();
+            }
+        } catch {
+            toast.error("Une erreur est survenue");
         }
+        setSaving(false);
     };
-    const input = (k: keyof typeof form, label: string, className = "") => (
+    const input = (k: keyof typeof person, label: string, className = "") => (
         <div className={`flex flex-col gap-1.5 ${className}`}>
             <Label htmlFor={`donor-${k}`}>{label}</Label>
-            <Input id={`donor-${k}`} value={form[k]} onChange={set(k)}/>
+            <Input id={`donor-${k}`} value={person[k]} onChange={e => setPerson(p => ({...p, [k]: e.target.value}))}/>
         </div>
     );
     return (
         <Dialog open onOpenChange={o => !o && onClose()}>
-            <DialogContent className="sm:max-w-lg">
+            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
                 <DialogHeader>
-                    <DialogTitle>Coordonnées du donateur</DialogTitle>
-                    <DialogDescription>Le reçu fiscal les reprend : nom et adresse complète sont obligatoires.</DialogDescription>
+                    <DialogTitle>{receipt ? `Modifier le reçu ${receipt.number}` : "Coordonnées du donateur"}</DialogTitle>
+                    <DialogDescription>
+                        {receipt
+                            ? "Un reçu émis ne se réécrit pas : celui-ci sera annulé, et un nouveau reçu corrigé, avec le numéro suivant, l'annulera et le remplacera. Le montant et la date du don ne changent pas."
+                            : "Le reçu fiscal les reprend : nom et adresse complète sont obligatoires."}
+                    </DialogDescription>
                 </DialogHeader>
+                <RadioGroup value={kind} onValueChange={v => setKind(v as DonorInput["kind"])} className="flex gap-6" aria-label="Type de donateur">
+                    <Label htmlFor="donor-kind-person" className="flex items-center gap-2 font-normal">
+                        <RadioGroupItem value="person" id="donor-kind-person"/> Particulier
+                    </Label>
+                    <Label htmlFor="donor-kind-company" className="flex items-center gap-2 font-normal">
+                        <RadioGroupItem value="company" id="donor-kind-company"/> Entreprise
+                    </Label>
+                </RadioGroup>
+                {kind === "company" && <CompanyFields value={company} onChange={setCompany} idPrefix="donor-company"/>}
                 <div className="grid gap-3 sm:grid-cols-2">
-                    {input("firstName", "Prénom")}
-                    {input("lastName", "Nom")}
+                    {input("firstName", kind === "company" ? "Prénom du contact" : "Prénom")}
+                    {input("lastName", kind === "company" ? "Nom du contact" : "Nom")}
                     {input("email", "E-mail", "sm:col-span-2")}
-                    {input("address", "Adresse", "sm:col-span-2")}
-                    {input("postalCode", "Code postal")}
-                    {input("city", "Ville")}
-                    {input("country", "Pays", "sm:col-span-2")}
+                    {kind === "person" && (
+                        <>
+                            {input("address", "Adresse", "sm:col-span-2")}
+                            {input("postalCode", "Code postal")}
+                            {input("city", "Ville")}
+                            {input("country", "Pays", "sm:col-span-2")}
+                        </>
+                    )}
                 </div>
+                {receipt && (
+                    <>
+                        <div className="flex flex-col gap-1.5">
+                            <Label htmlFor="reissue-reason">Motif de la modification</Label>
+                            <Input id="reissue-reason" maxLength={200} value={reason} placeholder="Ex. : don fait au nom de l'entreprise"
+                                   onChange={e => setReason(e.target.value)}/>
+                        </div>
+                        {person.email.trim() && (
+                            <Label htmlFor="reissue-send" className="flex items-center gap-2 font-normal">
+                                <Checkbox id="reissue-send" checked={send} onCheckedChange={v => setSend(v === true)}/> Envoyer le nouveau
+                                reçu à {person.email}
+                            </Label>
+                        )}
+                    </>
+                )}
                 <DialogFooter>
-                    <Button variant="outline" onClick={onClose}>Annuler</Button>
-                    <Button disabled={saving} onClick={save}>{saving && <Loader2 className="mr-2 size-4 animate-spin"/>} Enregistrer</Button>
+                    <Button variant="outline" onClick={onClose}>Fermer</Button>
+                    <Button disabled={saving || (!!receipt && !reason.trim())} onClick={save}>
+                        {saving && <Loader2 className="mr-2 size-4 animate-spin"/>} {receipt ? "Émettre le reçu corrigé" : "Enregistrer"}
+                    </Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
@@ -291,8 +361,8 @@ function IssueDialog({donation: d, onClose, onDone}: {donation: AdminDonation; o
                 <DialogHeader>
                     <DialogTitle>Émettre le reçu fiscal ?</DialogTitle>
                     <DialogDescription>
-                        Reçu de {formatPrice(d.amountCents)} pour {d.firstName} {d.lastName}. Il prend le prochain numéro de
-                        l&apos;année et ne pourra plus être modifié, seulement annulé.
+                        Reçu de {formatPrice(d.amountCents)} pour {d.companyName || `${d.firstName} ${d.lastName}`}. Il prend le prochain numéro de
+                        l&apos;année ; ensuite, le modifier l&apos;annule et en émet un autre.
                     </DialogDescription>
                 </DialogHeader>
                 {d.email && (
