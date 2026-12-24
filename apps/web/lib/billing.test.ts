@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
     amountInWords,
+    articlesFor,
     DEFAULT_BILLING_CONFIG,
     documentNumber,
     donorAddressLines,
@@ -10,6 +11,7 @@ import {
     numberInWords,
     parseBillingConfig,
     parisYear,
+    receiptDonor,
 } from "./billing";
 
 test("numbers are written out the French way", () => {
@@ -77,4 +79,23 @@ test("the letter template's settings: defaults for older configurations, cleared
     assert.equal(cleared.organization.tagline, "");
     assert.equal(cleared.organization.legalForm, "");
     assert.equal(cleared.receipts.letter, "");
+});
+
+test("a receipt is made out to the company when there is one", () => {
+    const address = {address: "1 rue X", postalCode: "75001", city: "Paris", country: "France"};
+    const person = receiptDonor({...address, firstName: "Camille", lastName: "Exemple"});
+    assert.deepEqual(person, {name: "Camille Exemple", addressLines: ["1 rue X", "75001 Paris"]});
+    assert.deepEqual(articlesFor(person!, ["200", "978"]), ["200", "978"]);
+    const donor = {...address, firstName: "Camille", companyName: "Exemple SAS", companyLegalForm: "SAS", companyNumber: "732829320"};
+    const company = receiptDonor(donor);
+    assert.deepEqual(company, {
+        name: "Exemple SAS", addressLines: ["1 rue X", "75001 Paris"], company: {legalForm: "SAS", number: "732829320"},
+    });
+    assert.deepEqual(articlesFor(company!, ["200", "978"]), ["238 bis"]);
+    // Incomplete: no receipt
+    assert.equal(receiptDonor({...donor, companyNumber: null}), null);
+    assert.equal(receiptDonor({...donor, companyLegalForm: null}), null);
+    assert.equal(receiptDonor({...donor, city: ""}), null);
+    assert.ok(receiptDonor({...donor, companyNumber: null, country: "Belgique"}));
+    assert.equal(receiptDonor(address), null);
 });

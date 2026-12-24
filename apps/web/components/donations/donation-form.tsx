@@ -7,6 +7,9 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Tabs, TabsList, TabsTrigger} from "@/components/ui/tabs";
 import {initiateDonation} from "@/app/actions/donations";
+import {CompanyFields} from "@/components/company-fields";
+import {Checkbox} from "@/components/ui/checkbox";
+import {companySchema, EMPTY_COMPANY} from "@/lib/company";
 import {toast} from "sonner";
 import {cn} from "@/lib/utils";
 import {Info} from "lucide-react";
@@ -17,6 +20,8 @@ export function DonationForm() {
     const [isRecurring, setIsRecurring] = useState(false);
     const [selectedAmount, setSelectedAmount] = useState<number | null>(20);
     const [customAmount, setCustomAmount] = useState("");
+    const [asCompany, setAsCompany] = useState(false);
+    const [company, setCompany] = useState(EMPTY_COMPANY);
     const [loading, setLoading] = useState(false);
 
     const handleDonation = async () => {
@@ -26,11 +31,20 @@ export function DonationForm() {
             return;
         }
 
+        if (asCompany) {
+            const checked = companySchema.safeParse(company);
+            if (!checked.success) {
+                toast.error(checked.error.issues[0].message);
+                return;
+            }
+        }
+
         setLoading(true);
         try {
             const result = await initiateDonation({
                 amount,
                 isRecurring,
+                ...(asCompany ? {company} : {}),
             });
 
             if (result.error) {
@@ -103,6 +117,22 @@ export function DonationForm() {
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <div className="space-y-4 rounded-xl border p-4">
+                    <div className="flex items-center gap-2">
+                        <Checkbox id="donation-company" checked={asCompany} onCheckedChange={v => setAsCompany(v === true)}/>
+                        <Label htmlFor="donation-company" className="font-medium">Je donne au nom d&apos;une entreprise</Label>
+                    </div>
+                    {asCompany && (
+                        <>
+                            <CompanyFields value={company} onChange={setCompany} idPrefix="donation-company"/>
+                            <p className="text-sm text-muted-foreground">
+                                Ces informations figureront sur le reçu fiscal, à la place de votre nom. Sur HelloAsso,
+                                indiquez le nom et l&apos;e-mail de la personne qui effectue le paiement.
+                            </p>
+                        </>
+                    )}
                 </div>
 
                 {/*{selectedAmount === 5 && (*/}
