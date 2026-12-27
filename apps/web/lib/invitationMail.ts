@@ -4,7 +4,7 @@ import {getResendClient} from "@/lib/resend";
 import {renderEmailTemplate} from "@/lib/email-template";
 import {escapeHtml} from "@/lib/security/escape";
 import {createInvitationLink, INVITATION_LINK_DAYS, RESET_LINK_PREFIX} from "@/lib/security/invitationLink";
-import type {Delivery, InvitationInfo} from "@/lib/invitations";
+import {type Delivery, type InvitationInfo, isUnknownPassword} from "@/lib/invitations";
 
 type Row = {
     sentAt: Date; expiresAt: Date; sentCount: number; openedAt: Date | null;
@@ -22,12 +22,25 @@ export const toInvitationInfo = (row: Row): InvitationInfo => ({
     delivery: row.delivery as Delivery,
 });
 
+/** Left in place, the account would seem ready, and its reminders would not go */
+async function dropUnknownPassword(userId: string) {
+    const user = await prisma.user.findUnique({
+        where: {id: userId}, select: {createdAt: true, accounts: {select: {id: true, providerId: true, updatedAt: true}}},
+    });
+    const unknown = user?.accounts.filter(a => isUnknownPassword(a, user.createdAt)) ?? [];
+    // The date again: a password chosen meanwhile stays
+    for (const {id, updatedAt} of unknown) await prisma.account.deleteMany({where: {id, updatedAt}});
+}
+
 /**
  * Sends the link to choose a first password, and remembers it (VolunteerInvitation). Not Better
  * Auth's requestPasswordReset: its links last an hour, too short for an invitation. Sent again, the
  * new link replaces the previous one. An e-mail that does not go is written down (sendError).
+ *
+ * `again`: they were invited before, and may still have the older e-mail.
  */
-export async function sendInvitationLink(user: {id: string; name: string; email: string}): Promise<InvitationInfo> {
+export async function sendInvitationLink(user: {id: string; name: string; email: string}, again = false): Promise<InvitationInfo> {
+    if (again) await dropUnknownPassword(user.id);
     await prisma.verification.deleteMany({where: {value: user.id, identifier: {startsWith: RESET_LINK_PREFIX}}});
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
     const {url, expiresAt} = await createInvitationLink(await auth.$context, user.id, `${appUrl}/auth/reset-password`);
@@ -44,6 +57,7 @@ export async function sendInvitationLink(user: {id: string; name: string; email:
         content: `
             <p>Bonjour ${escapeHtml(user.name)},</p>
             <p>Votre compte Le Trèfle 2.0 est prêt : il ne vous reste qu'à choisir votre mot de passe.</p>
+            ${again ? "<p>Ce nouveau lien remplace celui des e-mails précédents, qui ne fonctionne plus.</p>" : ""}
             <div style="text-align: center; margin: 30px 0;">
                 <a href="${url}" class="button" style="color: white !important;">Choisir mon mot de passe</a>
             </div>

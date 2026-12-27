@@ -10,6 +10,7 @@ import {constructMetadata} from "@/lib/metadata";
 import {truncateEmail} from "@/lib/utils";
 import {Page} from "@/components/ui";
 import {toInvitationInfo} from "@/lib/invitationMail";
+import {isUnknownPassword} from "@/lib/invitations";
 import {isBotAccount} from "@/lib/accountStanding";
 import {VOLUNTEER_PRIVACY_VERSION} from "@/lib/volunteer-privacy";
 
@@ -48,8 +49,10 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
             lastReminderAt: true,
             onboardedAt: true,
             banned: true,
+            createdAt: true,
             volunteerInvitation: true,
-            _count: {select: {accounts: true, sessions: true}},
+            accounts: {select: {providerId: true, updatedAt: true}},
+            _count: {select: {sessions: true}},
         },
     });
 
@@ -101,7 +104,7 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
     const neverSignedInOf = (acc: typeof accountsWithLatestTicket[number]) =>
         acc.lastLoginAt || acc.onboardedAt || acc._count.sessions || lastTicketOf.has(acc.id) || signedBy.has(acc.id) || isBotAccount(acc.id) || acc.banned
             ? null
-            : {hasAccess: acc._count.accounts > 0, invitation: acc.volunteerInvitation && toInvitationInfo(acc.volunteerInvitation)};
+            : {hasAccess: acc.accounts.some(a => !isUnknownPassword(a, acc.createdAt)), invitation: acc.volunteerInvitation && toInvitationInfo(acc.volunteerInvitation)};
 
     // The default role is never offered: no role selected means no access
     const roles = await prisma.role.findMany({

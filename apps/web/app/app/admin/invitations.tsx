@@ -94,6 +94,9 @@ export function InvitationsDialog({users, onSent}: {
     const stateOf = (u: Invited) => invitationState(u.neverSignedIn, now);
     const counts = new Map(INVITATION_STATES.map(s => [s.value, all.filter(u => stateOf(u) === s.value).length]));
     const needHelp = all.filter(u => NEEDS_HELP.includes(stateOf(u))).length;
+    // Those of before 1.2.0: a link of one hour, long expired, and no reminder until sent again
+    const toRestart = all.filter(u => stateOf(u) === "unknown");
+    const [confirming, setConfirming] = useState(false);
     const text = search.trim().toLowerCase();
     const list = all.filter(u => (shown === "all" || stateOf(u) === shown)
         && (!text || u.name.toLowerCase().includes(text) || u.email.toLowerCase().includes(text)));
@@ -150,6 +153,24 @@ export function InvitationsDialog({users, onSent}: {
                     <p className="text-sm text-muted-foreground">Tout le monde s&apos;est déjà connecté.</p>
                 ) : (
                     <div className="space-y-4">
+                        {toRestart.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950">
+                                <p className="min-w-0 flex-1 basis-64">
+                                    {toRestart.length > 1
+                                        ? <><strong>{toRestart.length} invitations</strong> datent d&apos;avant le suivi : leurs liens ne duraient qu&apos;une heure. Relancez-les pour envoyer à chaque personne un lien valable 14 jours, suivi et rappelé.</>
+                                        : <><strong>1 invitation</strong> date d&apos;avant le suivi : son lien ne durait qu&apos;une heure. Relancez-la pour envoyer un lien valable 14 jours, suivi et rappelé.</>}
+                                </p>
+                                {confirming && !sending.size && <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>Annuler</Button>}
+                                <Button size="sm" disabled={sending.size > 0} onClick={() => {
+                                    if (!confirming) return setConfirming(true);
+                                    setConfirming(false);
+                                    void send(toRestart.map(u => u.id));
+                                }}>
+                                    {sending.size > 0 ? <Loader2 className="animate-spin"/> : <Send/>}
+                                    {confirming ? `Confirmer : envoyer ${toRestart.length} e-mail${toRestart.length > 1 ? "s" : ""}` : toRestart.length > 1 ? "Tout relancer" : "Relancer"}
+                                </Button>
+                            </div>
+                        )}
                         <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrer les invitations">
                             {filters.map(f => (
                                 <Button key={f.value} size="sm" variant={shown === f.value ? "default" : "outline"} aria-pressed={shown === f.value}

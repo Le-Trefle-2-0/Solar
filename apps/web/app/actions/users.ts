@@ -621,7 +621,7 @@ export async function resendInvitationsAction(userIds: string[]) {
     for (const [i, user] of users.filter(u => !isBotAccount(u.id)).entries()) {
         if (i) await new Promise(resolve => setTimeout(resolve, RESEND_PAUSE_MS));
         try {
-            results.push({id: user.id, invitation: await sendInvitationLink(user)});
+            results.push({id: user.id, invitation: await sendInvitationLink(user, true)});
         } catch (e) {
             console.error("[resendInvitations] link not created:", e);
         }

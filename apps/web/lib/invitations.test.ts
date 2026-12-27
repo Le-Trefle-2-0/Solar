@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {duration, invitationAdvice, invitationState, INVITATION_STEPS, invitationStep, type InvitationInfo} from "./invitations";
+import {duration, invitationAdvice, invitationState, INVITATION_STEPS, invitationStep, isUnknownPassword, type InvitationInfo} from "./invitations";
 
 const HOUR = 60 * 60 * 1000, DAY = 24 * HOUR;
 const now = Date.UTC(2026, 11, 27);
@@ -20,7 +20,7 @@ test("Where an invitation stands", () => {
     assert.equal(state(sent({sendError: "refused", expiresAt: now - 1})), "expired");
     assert.equal(state(sent({expiresAt: now - DAY}), true), "ready");
     // The random password of older accounts is not one they chose
-    assert.equal(state(null, true), "unknown");
+    assert.equal(state(null, true), "ready");
     assert.equal(state(null), "unknown");
 });
 
@@ -46,4 +46,13 @@ test("The step reached", () => {
     // Opened from an e-mail whose delivery is not confirmed yet
     assert.equal(step({openedAt: now}), "Lien ouvert");
     assert.equal(step({openedAt: now}, true), "Mot de passe choisi");
+});
+
+test("The random password of the first versions is not one they chose", () => {
+    const created = new Date(now);
+    const account = (providerId: string, later: number) => ({providerId, updatedAt: new Date(now + later)});
+    assert.equal(isUnknownPassword(account("credential", 40), created), true);
+    // Chosen from the e-mail, over the random one or not
+    assert.equal(isUnknownPassword(account("credential", 60_000), created), false);
+    assert.equal(isUnknownPassword(account("discord", 40), created), false);
 });

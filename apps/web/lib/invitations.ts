@@ -25,7 +25,7 @@ export interface InvitationInfo {
 export interface NeverSignedIn {
     /** A password was chosen, or Discord linked */
     hasAccess: boolean;
-    /** null: invited before invitations were followed */
+    /** null: invited before invitations were followed (before 1.2.0), with a link of one hour */
     invitation: InvitationInfo | null;
 }
 
@@ -34,16 +34,15 @@ export const INVITATION_STATES = [
     {value: "failed", label: "E-mail non reçu"},
     {value: "expired", label: "Lien expiré"},
     {value: "expiring", label: "Expire bientôt"},
-    {value: "unknown", label: "Ancienne invitation"},
+    {value: "unknown", label: "À relancer"},
     {value: "ready", label: "Mot de passe choisi"},
     {value: "pending", label: "En attente"},
 ] as const;
 export type InvitationState = typeof INVITATION_STATES[number]["value"];
 
 export function invitationState({hasAccess, invitation}: NeverSignedIn, now: number): InvitationState {
-    // Before invitations were followed, accounts were given a random password: it says nothing
-    if (!invitation) return "unknown";
     if (hasAccess) return "ready";
+    if (!invitation) return "unknown";
     if (invitation.expiresAt <= now) return "expired";
     if (invitation.sendError) return "failed";
     return invitation.expiresAt - now <= DAY ? "expiring" : "pending";
@@ -61,6 +60,14 @@ export function invitationStep(hasAccess: boolean, invitation: InvitationInfo): 
     if (hasAccess) return 4;
     if (invitation.openedAt) return 3;
     return invitation.delivery === "delivered" ? 2 : invitation.delivery === "sending" ? 0 : 1;
+}
+
+/**
+ * Up to 1.0.5, an account was created with a random password nobody knew, in the same instant as
+ * the account. It must not pass for one its owner chose, which takes an e-mail and longer.
+ */
+export function isUnknownPassword(account: {providerId: string; updatedAt: Date}, userCreatedAt: Date): boolean {
+    return account.providerId === "credential" && account.updatedAt.getTime() - userCreatedAt.getTime() < 5000;
 }
 
 /** "12 j 4 h", "5 h 20 min", "8 min" */
@@ -92,6 +99,6 @@ export function invitationAdvice(who: NeverSignedIn, now: number): string {
         case "ready":
             return "N'a plus qu'à se connecter, ou à passer par « Mot de passe oublié ».";
         case "unknown":
-            return "Compte créé avant le suivi des invitations : son lien a expiré, renvoyez l'invitation.";
+            return "Invitation envoyée avant le suivi, avec un lien d'une heure : renvoyez-la, le nouveau lien dure 14 jours.";
     }
 }
