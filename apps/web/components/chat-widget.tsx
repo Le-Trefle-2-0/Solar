@@ -13,6 +13,7 @@ import {FeedbackForm} from "@/components/feedback-form";
 import {VisitorCall} from "@/components/voice/visitor-call";
 import {solvePow} from "@/lib/pow";
 import {cn} from "@/lib/utils";
+import {browserServiceUrl} from "@/lib/service-url";
 
 type Msg = {
     id: number;
@@ -348,7 +349,7 @@ export default function ChatWidget() {
 
                 if (!socket && creds?.channelId && creds.uid && creds.exp && creds.sig) {
                     try {
-                        const envUrl = process.env.NEXT_PUBLIC_WS_URL as string | undefined;
+                        const envUrl = browserServiceUrl(process.env.NEXT_PUBLIC_WS_URL) || undefined;
                         let base = envUrl || window.location.origin;
                         const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
                         if (!envUrl && isLocal) base = 'http://localhost:5000';

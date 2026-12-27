@@ -15,7 +15,7 @@ ko() { echo "FAIL $*"; exit 1; }
 # The repository: a package.json and the deploy scripts, like Solar's
 SRC="$WORK/src"
 mkdir -p "$SRC/scripts/deploy" "$SRC/scripts/newrelic"
-cp "$HERE/solar-deploy.sh" "$HERE/ecosystem.config.cjs" "$SRC/scripts/deploy/"
+cp "$HERE/solar-deploy.sh" "$HERE/ecosystem.config.cjs" "$HERE/demo.sh" "$HERE/ecosystem.demo.config.cjs" "$SRC/scripts/deploy/"
 touch "$SRC/scripts/newrelic/preload.mjs"
 echo '{"name":"solar","version":"1.0.0"}' > "$SRC/package.json"
 git -C "$SRC" init --quiet -b stable
@@ -387,5 +387,28 @@ deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy with Statuspag
 grep -q "maintenance non annoncée" "$WORK/out" || ko "Statuspage down not reported"
 rm -f "$STUB_DIR/statuspage-down"
 ok "status page: maintenance announced and ended, never in the way of a deployment"
+
+# The review demo (demo.sh): never started by a deploy; when it runs, migrated on its own database
+# and reloaded with the new release
+new_commit nine > /dev/null
+: > "$STUB_LOG"
+deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy with the demo stopped"; }
+if grep -q "ecosystem.demo.config.cjs" "$STUB_LOG"; then ko "demo started by a deploy"; fi
+echo 'DATABASE_URL="mysql://solar:x@127.0.0.1:3306/solar_demo"' > "$SOLAR_HOME/shared/demo.env"
+echo '[{"name":"solar-web"},{"name":"demo-web"}]' > "$STUB_DIR/pm2.json"
+new_commit ten > /dev/null
+: > "$STUB_LOG"
+deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy with the demo running"; }
+grep -q "pm2 startOrReload $SOLAR_HOME/current/scripts/deploy/ecosystem.demo.config.cjs --update-env" "$STUB_LOG" || ko "running demo not reloaded"
+[ "$(grep -c "npx prisma migrate deploy" "$STUB_LOG")" = 2 ] || ko "demo database not migrated"
+# A demo.env aimed at another database: refused, the deploy still succeeds
+echo 'DATABASE_URL="mysql://solar:x@127.0.0.1:3306/solar"' > "$SOLAR_HOME/shared/demo.env"
+new_commit eleven > /dev/null
+: > "$STUB_LOG"
+deploy deploy > "$WORK/out" 2>&1 || { cat "$WORK/out"; ko "deploy with a wrong demo.env"; }
+[ "$(grep -c "npx prisma migrate deploy" "$STUB_LOG")" = 1 ] || ko "production database migrated twice by the demo"
+grep -q "pas une base de démo" "$WORK/out" || ko "wrong demo database not reported"
+rm -f "$STUB_DIR/pm2.json" "$SOLAR_HOME/shared/demo.env"
+ok "review demo: never started by a deploy, follows it when it runs, only on its own database"
 
 echo "$PASS tests passed"

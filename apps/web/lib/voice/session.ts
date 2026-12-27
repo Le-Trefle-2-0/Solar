@@ -4,6 +4,7 @@ import {Device} from "mediasoup-client";
 import {microphoneConstraints, readAudioPrefs, routeAudio} from "@/lib/audio-prefs";
 import type {Consumer, Producer, Transport} from "mediasoup-client/types";
 import {io, type Socket} from "socket.io-client";
+import {browserServiceUrl} from "@/lib/service-url";
 
 /**
  * Browser side of a voice room (shared by the volunteer app, the widget and the public voice
@@ -52,7 +53,7 @@ export const VOICE_ERRORS: Record<string, string> = {
 };
 
 export function voiceServiceUrl(): string {
-    const env = (process.env.NEXT_PUBLIC_VOICE_URL || "").trim();
+    const env = browserServiceUrl(process.env.NEXT_PUBLIC_VOICE_URL);
     if (env) return env.replace(/\/$/, "");
     return window.location.origin.replace(":3000", ":3003");
 }
