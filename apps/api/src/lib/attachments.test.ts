@@ -26,7 +26,7 @@ test('an image is known from its bytes, never from its name', () => {
 
 test('the name keeps what it says and takes the extension of what the file is', () => {
     assert.equal(attachmentName('photo vacances.JPEG', 'image/png'), 'photo vacances.png');
-    assert.equal(attachmentName('../../etc/passwd', 'image/gif'), '.._.._etc_passwd.gif');
+    assert.equal(attachmentName('../../etc/hosts', 'image/gif'), '.._.._etc_hosts.gif');
     assert.equal(attachmentName(null, 'image/webp'), 'image.webp');
 });
 

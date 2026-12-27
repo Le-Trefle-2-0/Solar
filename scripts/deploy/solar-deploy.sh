@@ -422,6 +422,11 @@ activate() {
         fail "déploiement de $(release_commit "$name") annulé (journaux : pm2 logs --lines 100)"
     fi
 
+    # The review demo, if it runs (scripts/deploy/demo.sh), follows the new release; never a reason to fail
+    if [ -f "$CURRENT/scripts/deploy/demo.sh" ]; then
+        SOLAR_HOME="$SOLAR_HOME" PM2="$PM2" NPX="$NPX" bash "$CURRENT/scripts/deploy/demo.sh" after-deploy || log "Démo : non mise à jour (solar-demo status)"
+    fi
+
     # This script updates itself from the release now in service
     if [ -f "$dir/scripts/deploy/solar-deploy.sh" ] && [ -d "$SOLAR_HOME/bin" ]; then
         install -m 0755 "$dir/scripts/deploy/solar-deploy.sh" "$SOLAR_HOME/bin/solar-deploy"

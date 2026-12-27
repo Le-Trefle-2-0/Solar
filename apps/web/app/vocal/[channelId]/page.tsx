@@ -6,9 +6,10 @@ import {useParams, useSearchParams} from "next/navigation";
 import {Loader2} from "lucide-react";
 import logo from "@/public/logo.svg";
 import {VisitorCall} from "@/components/voice/visitor-call";
+import {browserServiceUrl} from "@/lib/service-url";
 
 /** Same fallback as lib/api.ts (the visitor is not signed in). */
-const apiUrl = () => (process.env.NEXT_PUBLIC_API_URL || window.location.origin.replace(":3000", ":3001")).replace(/\/$/, "");
+const apiUrl = () => (browserServiceUrl(process.env.NEXT_PUBLIC_API_URL) || window.location.origin.replace(":3000", ":3001")).replace(/\/$/, "");
 
 type Token = {channelId: string; exp: number; t: string};
 type LinkState = {state: "checking"} | {state: "valid"; token: Token} | {state: "ended"} | {state: "invalid"};

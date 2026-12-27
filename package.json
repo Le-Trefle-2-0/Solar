@@ -55,7 +55,7 @@
     "version:bump": "node scripts/version.mjs",
     "version:check": "node scripts/version.mjs --check",
     "newrelic:leak-check": "node scripts/newrelic/leak-check/run.mjs",
-    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\" \"scripts/newrelic/*.test.mjs\" \"scripts/old-bot/*.test.mjs\" \"scripts/status/*.test.mjs\""
+    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/logs/*.test.mjs\" \"scripts/newrelic/*.test.mjs\" \"scripts/old-bot/*.test.mjs\" \"scripts/status/*.test.mjs\" \"scripts/demo/*.test.mjs\""
   },
   "overrides": {
     "@sveltejs/kit": "^2.70.4",
