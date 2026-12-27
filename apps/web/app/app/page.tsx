@@ -17,6 +17,7 @@ import {
     MessageSquareMore,
     MessagesSquare,
     Phone,
+    Sparkles,
     Users,
     UsersRound,
 } from "lucide-react";
@@ -29,6 +30,8 @@ import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
 import {PermanencePresence} from "@/components/permanence-presence";
 import {HomeLiveRefresh, PermanenceProgress} from "@/components/home/home-live";
 import {RegisterButton, ShiftActions} from "@/components/home/home-actions";
+import {changelogHighlights, latestChangelog} from "@/lib/changelog";
+import {currentVersion} from "@/lib/versions";
 import {cn} from "@/lib/utils";
 
 export const metadata = constructMetadata({
@@ -40,7 +43,7 @@ export const metadata = constructMetadata({
  * The volunteer's home: first what is going on (the permanence, with whether they are in it and
  * who is there), then what waits for them (their écoutes, transmissions, mentions, messages), their
  * next permanences (to leave one), where help is needed (to join), the coming week, the latest
- * exchanges, their own figures and shortcuts. The planning has one way in, the header's button. One column on a phone, up to four on a wide screen (the sections flow like a
+ * exchanges, their own figures, what is new in Solar and shortcuts. The planning has one way in, the header's button. One column on a phone, up to four on a wide screen (the sections flow like a
  * masonry). Read on the server, refreshed live (HomeLiveRefresh).
  */
 
@@ -82,6 +85,10 @@ export default async function Home() {
     const {now} = data;
     const evening = hourOf(now) >= 18 || hourOf(now) < 5;
     const intro = summary(data);
+    const news = latestChangelog(currentVersion());
+    const highlights = news ? changelogHighlights(news.markdown, 4) : [];
+    // The sentence before the first section, if there is one
+    const newsIntro = news?.markdown.split("\n").find(l => l.trim())?.match(/^[^#\-*].*/)?.[0];
 
     return (
         <div className="mx-auto w-full max-w-6xl px-4 pb-12 pt-4 sm:px-6 sm:pt-6 lg:px-8 2xl:max-w-[1760px] 3xl:max-w-[2800px] 3xl:px-12">
@@ -177,6 +184,20 @@ export default async function Home() {
                         <p className="px-4 pb-4 text-sm text-muted-foreground">Merci pour votre présence auprès des personnes qui nous contactent.</p>
                     )}
                 </Section>
+
+                {news && (
+                    <Section title={`Nouveautés de Solar ${news.version}`} icon={Sparkles}
+                             action={<Link href="/app/nouveautes" className="text-sm font-medium text-primary hover:underline">Tout voir</Link>}>
+                        <div className="space-y-2 p-4 text-sm">
+                            {newsIntro && <p className="text-muted-foreground">{newsIntro}</p>}
+                            {highlights.length > 0 && (
+                                <ul className="list-disc space-y-1 pl-5 marker:text-muted-foreground">
+                                    {highlights.map(h => <li key={h}>{h}</li>)}
+                                </ul>
+                            )}
+                        </div>
+                    </Section>
+                )}
 
                 <Section title="Accès rapide" icon={ChevronRight}>
                     <div className="grid grid-cols-2 gap-2 p-3">

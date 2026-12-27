@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {changelogVersions, parseChangelog, readChangelog, unseenVersions} from "./changelog";
+import {changelogHighlights, changelogVersions, latestChangelog, parseChangelog, readChangelog, unseenVersions} from "./changelog";
 
 test("a version's text loses its title; the template is not shown", () => {
     const c = parseChangelog("1.1.0", "# Solar 1.1.0\r\n\r\nUne phrase.\r\n\r\n## Nouveautés\r\n\r\n- **A** : b\r\n");
@@ -23,4 +23,12 @@ test("the project's own changelog is found and every file is readable", () => {
     assert.ok(versions.includes("1.1.0"));
     for (const v of versions) assert.ok(readChangelog(v), `changelog/${v}.md`);
     assert.equal(readChangelog("../package"), null);
+});
+
+test("the home's card: the version in service, never the next one, and the names of what is new", () => {
+    assert.equal(latestChangelog("1.1.1")?.version, "1.1.1");
+    assert.equal(latestChangelog("0.0.1"), null);
+    const text = "Une phrase.\n\n## Nouveautés\n\n- **Premier** : un **détail**.\n- Sans nom.\n- **Second** : deux.\n- **Troisième** : trois.";
+    assert.deepEqual(changelogHighlights(text, 2), ["Premier", "Second"]);
+    assert.deepEqual(changelogHighlights("Une phrase.", 3), []);
 });
