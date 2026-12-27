@@ -20,6 +20,7 @@ import {fieldsStoppedBy} from "./discordSyncFields";
 import {APIError} from "better-auth/api";
 import {allowResetEmail} from "./security/resetEmailLimit";
 import {escapeHtml} from "./security/escape";
+import {RESET_LINK_PREFIX} from "./security/invitationLink";
 import {TRUSTED_PROXIES} from "./security/clientAddress";
 import {isValidPseudo} from "./pseudo";
 import {oauthTwoFactor} from "./security/oauthTwoFactor";
@@ -202,6 +203,12 @@ export const auth = betterAuth({
         autoSignIn: true,
         // A new password closes every open session, including the one that may have leaked (#276)
         revokeSessionsOnPasswordReset: true,
+        // Any other link still pending goes too: an invitation's lasts for days, and must not be
+        // able to change a password chosen since from another link
+        async onPasswordReset({user}) {
+            await prisma.verification.deleteMany({where: {value: user.id, identifier: {startsWith: RESET_LINK_PREFIX}}})
+                .catch(e => console.error("[auth] pending reset links not removed:", e));
+        },
     },
     // Only used to confirm a new address from the settings page: the link goes to the new
     // address, and the e-mail changes once it is opened. Nothing is sent at sign-up.

@@ -14,6 +14,7 @@ import {broadcast} from "@/lib/broadcast";
 import {disconnectFromCalls, endTicketCalls} from "@/lib/voiceRooms";
 import {canLinkFile, isFileId} from "@/lib/security/fileAccess";
 import {escapeHtml} from "@/lib/security/escape";
+import {createInvitationLink, INVITATION_LINK_DAYS} from "@/lib/security/invitationLink";
 import {purgeDocuments} from "@/lib/security/documentRetention";
 import {listMissing, membershipFields, missingMembershipItems, normalizePhoneNumber} from "@/lib/membership";
 import {addYears} from "date-fns";
@@ -121,7 +122,7 @@ export async function inviteUserAction(formData: z.input<typeof inviteSchema>) {
                 <p>C'est un plaisir de vous accueillir sur la plateforme du Trèfle 2.0 !</p>
                 <p>Votre compte a été créé avec succès par un administrateur.</p>
                 <p>Dans quelques instants, vous allez recevoir un <strong>deuxième e-mail</strong> contenant un lien sécurisé pour définir votre mot de passe et accéder à votre espace.</p>
-                <p><strong>Note importante :</strong> ce lien est valable pendant <strong>1 heure</strong>. Passé ce délai, vous pourrez en demander un nouveau avec « Mot de passe oublié » sur la page de connexion.</p>
+                <p><strong>Note importante :</strong> ce lien est valable pendant <strong>${INVITATION_LINK_DAYS} jours</strong>. Passé ce délai, vous pourrez en demander un nouveau avec « Mot de passe oublié » sur la page de connexion.</p>
                 <p>À très vite sur Le Trèfle 2.0 !</p>
             `,
         });
@@ -142,30 +143,36 @@ export async function inviteUserAction(formData: z.input<typeof inviteSchema>) {
         // Add a small delay to ensure the welcome email is processed first by the recipient's mail server
         await new Promise(resolve => setTimeout(resolve, 2000));
 
-        // 3. Trigger Password Reset via Better-Auth
-        console.log(`[inviteAction] Triggering password reset for ${email}`);
-
+        // 3. Send the link to choose a first password. Not Better Auth's requestPasswordReset: its
+        // links last an hour, too short for an invitation
         try {
-            const api = auth.api;
-
-            // Based on better-auth structure, we try to find the password reset function
-            const forgetFn = api.requestPasswordReset
-
-            if (typeof forgetFn === 'function') {
-                await forgetFn({
-                    body: {
-                        email: email.toLowerCase(),
-                        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/auth/reset-password`,
-                    },
-                    headers: await headers()
-                });
-            } else {
-                throw new Error("Could not find password reset function on auth.api");
-            }
-        } catch (authError: any) {
-            console.error("[inviteAction] Auth API error:", authError);
-            // We don't throw here because the user is already created and welcome email sent
-            // but we should probably log it or handle it.
+            const url = await createInvitationLink(
+                await auth.$context,
+                userId,
+                `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/auth/reset-password`,
+            );
+            const {html} = renderEmailTemplate({
+                title: "Choisissez votre mot de passe",
+                content: `
+                    <p>Bonjour ${escapeHtml(name)},</p>
+                    <p>Votre compte Le Trèfle 2.0 est prêt : il ne vous reste qu'à choisir votre mot de passe.</p>
+                    <div style="text-align: center; margin: 30px 0;">
+                        <a href="${url}" class="button" style="color: white !important;">Choisir mon mot de passe</a>
+                    </div>
+                    <p>Ce lien est valable pendant <strong>${INVITATION_LINK_DAYS} jours</strong>. Passé ce délai, vous pourrez en demander un nouveau avec « Mot de passe oublié » sur la page de connexion.</p>
+                `,
+            });
+            const {error} = await resend.emails.send({
+                from: "Le Trèfle 2.0 <noreply@solar.letrefle.org>",
+                to: email,
+                subject: "Le Trèfle 2.0 - Choisissez votre mot de passe",
+                html,
+            });
+            if (error) console.error("[inviteAction] Invitation link email error:", error);
+        } catch (linkError) {
+            // Not thrown: the account exists and the welcome e-mail is sent, « Mot de passe oublié »
+            // still gives a link
+            console.error("[inviteAction] Invitation link error:", linkError);
         }
 
         const hideEmails = process.env.HIDE_EMAILS_IN_ADMIN === "true";
