@@ -91,7 +91,6 @@ export function ProductsTab({products, setProducts}: {products: AdminProduct[]; 
                 <>
                     <p className="text-sm text-muted-foreground">
                         Glissez les articles par leur poignée pour choisir leur ordre dans la boutique (au clavier : Alt + ↑ / ↓).
-                        Les trois premiers en vente s&apos;affichent sur la page d&apos;accueil.
                     </p>
                     <ul className="flex max-w-4xl flex-col gap-2">
                         {products.map((p, index) => {

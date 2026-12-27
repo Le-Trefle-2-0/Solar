@@ -3,6 +3,8 @@
  * pages, the actions and the PDFs. Nothing here reads the database.
  */
 
+import {companyNumberLabel, isFrance} from "./company";
+
 /** Settings key of the documents' configuration (JSON). */
 export const BILLING_SETTINGS_KEY = "billing_config";
 
@@ -254,6 +256,17 @@ export function amountInWords(cents: number): string {
     return centimes ? `${euroPart} et ${numberInWords(centimes)} centime${centimes > 1 ? "s" : ""}` : euroPart;
 }
 
+/** The company a document is made out to, besides its name and address */
+export interface DocumentCompany {
+    legalForm: string;
+    /** SIREN or SIRET, digits only; empty for a company abroad */
+    number: string;
+}
+
+/** "SAS", "SIREN : 732 829 320": what is printed about a company besides its name and address. */
+export const companyLines = (c: DocumentCompany | undefined): string[] =>
+    c ? [c.legalForm, c.number && companyNumberLabel(c.number)].filter(Boolean) : [];
+
 /** What an invoice says, frozen when it is issued. */
 export interface InvoiceContent {
     kind: "INVOICE" | "CREDIT_NOTE";
@@ -262,7 +275,17 @@ export interface InvoiceContent {
     /** For a credit note: the invoice it cancels */
     creditsNumber?: string;
     seller: BillingConfig["organization"];
-    buyer: {name: string; email: string; addressLines: string[]};
+    buyer: {
+        name: string;
+        email: string;
+        addressLines: string[];
+        /** Bought in the name of a company: `name` and `addressLines` are the company's */
+        company?: DocumentCompany;
+        /** The person who ordered for the company */
+        contact?: string;
+    };
+    /** Where the articles go, when it is not the buyer's address (companies) */
+    deliveryLines?: string[];
     orderReference: string;
     paidAt: string | null;
     lines: {label: string; quantity: number; unitCents: number; totalCents: number}[];
@@ -280,12 +303,15 @@ export interface InvoiceContent {
 /** What a tax receipt says, frozen when it is issued. */
 export interface ReceiptContent {
     number: string;
+    /** The cancelled receipt this one replaces */
+    replacesNumber?: string;
     issuedAt: string;
     organization: BillingConfig["organization"];
     quality: string;
     qualityDetail: string;
     articles: ReceiptArticle[];
-    donor: {name: string; addressLines: string[]};
+    /** With `company`, the receipt is the companies' one (Cerfa 16216, article 238 bis) */
+    donor: {name: string; addressLines: string[]; company?: DocumentCompany};
     amountCents: number;
     amountInWords: string;
     /** When the gift was paid */
@@ -307,9 +333,40 @@ export function donorAddressLines(d: {address?: string | null; postalCode?: stri
     const country = d.country?.trim();
     const lines = [d.address.trim(), `${d.postalCode.trim()} ${d.city.trim()}`];
     // HelloAsso gives ISO codes ("FRA"): France is not repeated
-    if (country && !/^(fr|fra|france)$/i.test(country)) lines.push(country);
+    if (country && !isFrance(country)) lines.push(country);
     return lines;
 }
+
+/** A donation's donor as stored; with a company name, the donor is the company. */
+export interface DonorDetails {
+    firstName?: string | null;
+    lastName?: string | null;
+    companyName?: string | null;
+    companyLegalForm?: string | null;
+    companyNumber?: string | null;
+    address?: string | null;
+    postalCode?: string | null;
+    city?: string | null;
+    country?: string | null;
+}
+
+/** Who a receipt is made out to, or null while something it must say is missing. */
+export function receiptDonor(d: DonorDetails): ReceiptContent["donor"] | null {
+    const addressLines = donorAddressLines(d);
+    if (!addressLines) return null;
+    const company = d.companyName?.trim();
+    if (company) {
+        const legalForm = d.companyLegalForm?.trim() ?? "", number = d.companyNumber ?? "";
+        if (!legalForm || (!number && isFrance(d.country))) return null;
+        return {name: company, addressLines, company: {legalForm, number}};
+    }
+    const name = `${d.firstName ?? ""} ${d.lastName ?? ""}`.trim();
+    return name ? {name, addressLines} : null;
+}
+
+/** The articles a donor's receipt cites: a company's reduction is always article 238 bis's. */
+export const articlesFor = (donor: ReceiptContent["donor"], articles: ReceiptArticle[]): ReceiptArticle[] =>
+    donor.company ? ["238 bis"] : articles;
 
 /** "12 mars 2026" in Paris time */
 export const longDate = (iso: string | Date) =>

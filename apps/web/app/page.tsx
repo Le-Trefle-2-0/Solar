@@ -9,8 +9,6 @@ import {DiscordSection} from "@/components/landing/discord";
 import {OrganizationTree} from "@/components/landing/organization";
 import {PublicFooter} from "@/components/landing/footer";
 import {ScrollReveal} from "@/components/landing/scroll-reveal";
-import {ShopSection} from "@/components/landing/shop";
-import {getPublicProducts, getShopConfig} from "@/lib/shopServer";
 
 import {constructMetadata} from "@/lib/metadata";
 import prisma from "@/lib/prisma";
@@ -24,15 +22,6 @@ export default async function Home() {
     const session = await auth.api.getSession({
         headers: await headers(),
     });
-
-    // The shop shows here only once it is open and has something to sell
-    const shopProducts = await getShopConfig()
-        .then(config => config.enabled ? getPublicProducts(3) : [])
-        .catch(e => {
-            // The home page never fails because of the shop
-            console.error("[shop] home page section unavailable:", e instanceof Error ? e.message : e);
-            return [];
-        });
 
     // Only what the page shows: this goes to every visitor (never the Discord ids nor the sync state)
     const rawCategories = await prisma.teamCategory.findMany({
@@ -78,11 +67,6 @@ export default async function Home() {
                 <ScrollReveal>
                     <AboutSection/>
                 </ScrollReveal>
-                {shopProducts.length > 0 && (
-                    <ScrollReveal>
-                        <ShopSection products={shopProducts}/>
-                    </ScrollReveal>
-                )}
                 <ScrollReveal>
                     <DiscordSection/>
                 </ScrollReveal>

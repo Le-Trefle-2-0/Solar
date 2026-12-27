@@ -21,6 +21,7 @@ import {
 import type {ShopOrder} from "../../../../generated/prisma";
 import {newAccessToken, newOrderReference} from "@/lib/shopTokens";
 import {getBillingConfig} from "@/lib/billingServer";
+import {companySchema} from "@/lib/company";
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -39,6 +40,8 @@ const orderSchema = z.object({
     postalCode: text(20).optional(),
     city: text(120).optional(),
     country: text(80).optional(),
+    /** Bought in the name of a company: the invoice, and the gift's receipt, are made out to it */
+    company: companySchema.optional(),
     comment: text(1000).optional(),
     promoCode: text(60).optional(),
     /** A donation added to the purchase, in cents (0: none) */
@@ -76,6 +79,9 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
         return {error: "Adresse de livraison incomplète."};
     }
 
+    const company = data.company;
+    const companyFields = company
+        ? {companyName: company.name, companyLegalForm: company.legalForm, companyNumber: company.number || null} : {};
     const reference = newOrderReference();
     const accessToken = newAccessToken();
     type Outcome =
@@ -114,6 +120,11 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
                     postalCode: shipping ? data.postalCode : null,
                     city: shipping ? data.city : null,
                     country: shipping ? data.country : null,
+                    ...companyFields,
+                    ...(company ? {
+                        billingAddress: company.address, billingPostalCode: company.postalCode,
+                        billingCity: company.city, billingCountry: company.country || null,
+                    } : {}),
                     comment: data.comment || null,
                     itemsCents: cart.itemsCents,
                     shippingCents,
@@ -124,7 +135,12 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
                     promoCode: promo?.code ?? null,
                     items: {create: cart.lines},
                     // Recorded with the order; it counts once the order is paid
-                    ...(donationCents ? {donation: {create: {amountCents: donationCents, source: "SHOP"}}} : {}),
+                    ...(donationCents ? {donation: {create: {
+                        amountCents: donationCents, source: "SHOP", ...companyFields,
+                        ...(company ? {
+                            address: company.address, postalCode: company.postalCode, city: company.city, country: company.country || null,
+                        } : {}),
+                    }}} : {}),
                 },
             });
             return {kind: "order", order};
@@ -171,6 +187,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
             metadata: {shopOrderId: order.id, reference},
             payer: {
                 email: data.email,
+                ...(company ? {companyName: company.name} : {}),
                 ...(firstName && lastName && firstName.toLowerCase() !== lastName.toLowerCase() ? {firstName, lastName} : {}),
             },
         });

@@ -65,7 +65,7 @@ export async function createHelloAssoCheckoutIntent(params: {
     containsDonation: boolean;
     metadata?: Record<string, any>;
     /** Prefills HelloAsso's form; personal data, never logged */
-    payer?: {firstName?: string; lastName?: string; email?: string};
+    payer?: {firstName?: string; lastName?: string; email?: string; companyName?: string};
 }): Promise<HelloAssoCheckoutIntentResponse> {
     const token = await getHelloAssoToken();
     const slug = process.env.HELLOASSO_ORGANIZATION_SLUG;

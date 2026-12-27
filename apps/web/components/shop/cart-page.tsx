@@ -14,6 +14,8 @@ import {cn} from "@/lib/utils";
 import {discountFor, formatPrice, MAX_ORDER_DONATION_CENTS, MAX_QUANTITY_PER_LINE, promoLabel, type PromoRule} from "@/lib/shop";
 import {type CartItem, refreshCart, setCartQuantity, useCart} from "@/lib/shop-cart";
 import {type CartView, checkPromoCode, getCartView, placeOrder} from "@/app/actions/shop";
+import {CompanyFields} from "@/components/company-fields";
+import {EMPTY_COMPANY} from "@/lib/company";
 import {ProductImage} from "./product-image";
 
 type Delivery = "SHIPPING" | "PICKUP";
@@ -28,6 +30,8 @@ export function CartPage() {
         firstName: "", lastName: "", email: "", phone: "",
         addressLine1: "", addressLine2: "", postalCode: "", city: "", country: "France", comment: "",
     });
+    const [asCompany, setAsCompany] = useState(false);
+    const [company, setCompany] = useState(EMPTY_COMPANY);
     const [accepted, setAccepted] = useState(false);
     const [sending, setSending] = useState(false);
     const [promoInput, setPromoInput] = useState("");
@@ -103,6 +107,7 @@ export function CartPage() {
                 lines: cart.map(i => ({variantId: i.variantId, quantity: i.quantity})),
                 delivery,
                 ...form,
+                ...(asCompany ? {company} : {}),
                 promoCode: promo?.code,
                 donationCents,
                 accepted: true,
@@ -272,6 +277,30 @@ export function CartPage() {
                                 </div>
                             </div>
                         )}
+                        <div className="flex flex-col gap-4 rounded-xl border p-4">
+                            <div className="flex items-center gap-2">
+                                <Checkbox id="as-company" checked={asCompany} onCheckedChange={v => setAsCompany(v === true)}/>
+                                <Label htmlFor="as-company">Je commande au nom d&apos;une entreprise</Label>
+                            </div>
+                            {asCompany && (
+                                <>
+                                    <CompanyFields value={company} onChange={setCompany}/>
+                                    {delivery === "SHIPPING" && (
+                                        <Button type="button" variant="outline" size="sm" className="self-start"
+                                                onClick={() => setCompany(c => ({
+                                                    ...c, address: [form.addressLine1, form.addressLine2].filter(Boolean).join(", ").slice(0, 255),
+                                                    postalCode: form.postalCode, city: form.city, country: form.country,
+                                                }))}>
+                                            Reprendre l&apos;adresse de livraison
+                                        </Button>
+                                    )}
+                                    <p className="text-sm text-muted-foreground">
+                                        La facture{view?.donation?.receipt ? ", et le reçu fiscal si vous ajoutez un don, seront établis" : " sera établie"} au
+                                        nom de l&apos;entreprise.
+                                    </p>
+                                </>
+                            )}
+                        </div>
                         <div className={field}>
                             <Label htmlFor="comment">Un mot pour nous <span className="text-muted-foreground">(facultatif)</span></Label>
                             <Textarea id="comment" rows={3} maxLength={1000} value={form.comment} onChange={set("comment")}/>
@@ -358,8 +387,9 @@ export function CartPage() {
                             {donationCents > 0 && view.donation.receipt && (
                                 <p className="text-xs text-muted-foreground">
                                     Ce don vous vaudra un reçu fiscal, envoyé avec votre confirmation de commande : il ouvre
-                                    droit à une réduction d&apos;impôt. Il est établi à l&apos;adresse de livraison, ou à
-                                    celle saisie sur HelloAsso.
+                                    droit à une réduction d&apos;impôt. {asCompany
+                                        ? "Il est établi au nom de l'entreprise."
+                                        : "Il est établi à l'adresse de livraison, ou à celle saisie sur HelloAsso."}
                                 </p>
                             )}
                         </fieldset>

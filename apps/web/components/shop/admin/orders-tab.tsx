@@ -8,6 +8,7 @@ import {Badge} from "@/components/ui/badge";
 import {Textarea} from "@/components/ui/textarea";
 import {useConfirm} from "@/components/ui/confirm-dialog";
 import {cn} from "@/lib/utils";
+import {companyLines, donorAddressLines} from "@/lib/billing";
 import {formatPrice, NEXT_STATUSES, ORDER_STATUS_LABELS} from "@/lib/shop";
 import {type AdminOrder, deleteOrder, setOrderNote, setOrderStatus} from "@/app/actions/shopAdmin";
 
@@ -132,7 +133,7 @@ function OrderRow({order, open, toggle, update}: {
             <button type="button" onClick={toggle} aria-expanded={open}
                     className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 p-4 text-left hover:bg-muted/50">
                 <span className="font-mono text-sm font-semibold">{order.reference}</span>
-                <span className="min-w-0 flex-1 truncate">{order.firstName} {order.lastName}</span>
+                <span className="min-w-0 flex-1 truncate">{order.firstName} {order.lastName}{order.companyName && ` (${order.companyName})`}</span>
                 <span className="text-sm text-muted-foreground">{count} article{count > 1 ? "s" : ""}</span>
                 <Badge variant="outline">{order.delivery === "PICKUP" ? "Retrait" : "Envoi"}</Badge>
                 <span className="font-medium tabular-nums">{formatPrice(order.totalCents)}</span>
@@ -177,6 +178,19 @@ function OrderRow({order, open, toggle, update}: {
                             </p>
                             {order.phone && <p className="flex items-center gap-1.5"><Phone className="size-3.5" aria-hidden/>{order.phone}</p>}
                         </div>
+                        {order.companyName && (
+                            <div>
+                                <h4 className="mb-1 font-semibold">Au nom de l&apos;entreprise</h4>
+                                <p className="select-all whitespace-pre-line">
+                                    {[order.companyName,
+                                        ...companyLines({legalForm: order.companyLegalForm ?? "", number: order.companyNumber ?? ""}),
+                                        ...donorAddressLines({
+                                            address: order.billingAddress, postalCode: order.billingPostalCode,
+                                            city: order.billingCity, country: order.billingCountry,
+                                        }) ?? []].join("\n")}
+                                </p>
+                            </div>
+                        )}
                         {order.delivery === "SHIPPING" && (
                             <div>
                                 <h4 className="mb-1 font-semibold">Adresse de livraison</h4>

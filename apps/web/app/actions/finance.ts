@@ -10,7 +10,8 @@ import {
     RECEIPT_ARTICLES,
     RECEIPT_QUALITIES,
 } from "@/lib/billing";
-import {emailReceipt, getBillingConfig, issueInvoiceForOrder, issueReceiptForDonation} from "@/lib/billingServer";
+import {type DonorUpdate, emailReceipt, getBillingConfig, issueInvoiceForOrder, issueReceiptForDonation, replaceReceipt} from "@/lib/billingServer";
+import {companySchema} from "@/lib/company";
 import {isFileId} from "@/lib/security/fileAccess";
 import {getFileMeta, storageFetch} from "@/lib/storageClient";
 
@@ -120,6 +121,9 @@ async function loadDonations(year: number) {
         email: d.email,
         firstName: d.firstName,
         lastName: d.lastName,
+        companyName: d.companyName,
+        companyLegalForm: d.companyLegalForm,
+        companyNumber: d.companyNumber,
         address: d.address,
         postalCode: d.postalCode,
         city: d.city,
@@ -182,23 +186,60 @@ export async function getFinanceData(year: number) {
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
-const donorSchema = z.object({
-    firstName: line(100).min(1, "Prénom requis"),
-    lastName: line(100).min(1, "Nom requis"),
-    email: z.union([z.literal(""), z.string().trim().email("E-mail invalide").max(255)]),
-    address: line(255).min(1, "Adresse requise"),
-    postalCode: line(20).min(1, "Code postal requis"),
-    city: line(120).min(1, "Ville requise"),
-    country: line(80),
-});
+const donorEmail = z.union([z.literal(""), z.string().trim().email("E-mail invalide").max(255)]);
+
+/** A person, or a company with the person who gave for it. */
+const donorSchema = z.discriminatedUnion("kind", [
+    z.object({
+        kind: z.literal("person"),
+        firstName: line(100).min(1, "Prénom requis"),
+        lastName: line(100).min(1, "Nom requis"),
+        email: donorEmail,
+        address: line(255).min(1, "Adresse requise"),
+        postalCode: line(20).min(1, "Code postal requis"),
+        city: line(120).min(1, "Ville requise"),
+        country: line(80),
+    }),
+    z.object({kind: z.literal("company"), firstName: line(100), lastName: line(100), email: donorEmail, company: companySchema}),
+]);
+
+export type DonorInput = z.input<typeof donorSchema>;
+
+function donorFields(donor: z.output<typeof donorSchema>): DonorUpdate {
+    const person = {firstName: donor.firstName || null, lastName: donor.lastName || null, email: donor.email || null};
+    if (donor.kind === "person") {
+        return {
+            ...person, companyName: null, companyLegalForm: null, companyNumber: null,
+            address: donor.address, postalCode: donor.postalCode, city: donor.city, country: donor.country || null,
+        };
+    }
+    const c = donor.company;
+    return {
+        ...person, companyName: c.name, companyLegalForm: c.legalForm, companyNumber: c.number || null,
+        address: c.address, postalCode: c.postalCode, city: c.city, country: c.country || null,
+    };
+}
 
 /** Completes or corrects a donor's details; a receipt already in force keeps what it says. */
-export async function updateDonor(donationId: string, input: z.input<typeof donorSchema>) {
+export async function updateDonor(donationId: string, input: DonorInput) {
     await requireFinance();
     const parsed = donorSchema.safeParse(input);
     if (!parsed.success) return {error: parsed.error.issues[0]?.message || "Données invalides"};
-    await prisma.donation.update({where: {id: donationId}, data: {...parsed.data, email: parsed.data.email || null}});
+    await prisma.donation.update({where: {id: donationId}, data: donorFields(parsed.data)});
     return {success: true};
+}
+
+/** Corrects a receipt in force: it is cancelled and a new one, with the donor given, replaces it. */
+export async function reissueReceipt(receiptId: string, input: DonorInput, reason: string, send: boolean) {
+    await requireFinance();
+    const parsed = donorSchema.safeParse(input);
+    if (!parsed.success) return {error: parsed.error.issues[0]?.message || "Données invalides"};
+    const why = reason.trim().slice(0, 200);
+    if (!why) return {error: "Indiquez le motif de la modification"};
+    const result = await replaceReceipt(receiptId, donorFields(parsed.data), why);
+    if ("error" in result) return result;
+    const sent = send ? await emailReceipt(result.id).catch(() => false) : false;
+    return {success: true, number: result.number, sent};
 }
 
 /** Issues a donation's receipt by hand (whatever the automatic settings), and sends it if asked. */

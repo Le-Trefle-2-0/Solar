@@ -90,18 +90,17 @@ async function toPublic(products: Awaited<ReturnType<typeof findProducts>>): Pro
     }));
 }
 
-function findProducts(where: {active?: boolean; slug?: string}, take?: number) {
+function findProducts(where: {active?: boolean; slug?: string}) {
     return prisma.shopProduct.findMany({
         where,
         include: productInclude,
         orderBy: [{order: "asc"}, {createdAt: "desc"}],
-        take,
     });
 }
 
 /** Products shown in the shop (with at least one variant). */
-export async function getPublicProducts(take?: number): Promise<PublicProduct[]> {
-    const products = await toPublic(await findProducts({active: true}, take));
+export async function getPublicProducts(): Promise<PublicProduct[]> {
+    const products = await toPublic(await findProducts({active: true}));
     return products.filter(p => p.variants.length > 0);
 }
 
@@ -259,6 +258,8 @@ async function sendOrderEmails(orderId: string) {
         + `${escapeHtml(order.addressLine1 ?? "")}<br>${order.addressLine2 ? `${escapeHtml(order.addressLine2)}<br>` : ""}`
         + `${escapeHtml(`${order.postalCode ?? ""} ${order.city ?? ""}`)}<br>${escapeHtml(order.country ?? "")}</p>`;
 
+    const company = order.companyName ? `<p>Commande passée au nom de ${escapeHtml(order.companyName)}.</p>` : "";
+
     const {files, sent} = await orderAttachments(order.id);
     const documents = [
         sent.invoices.length && "votre facture",
@@ -268,7 +269,7 @@ async function sendOrderEmails(orderId: string) {
         title: `Commande ${order.reference} confirmée`,
         content: `<p>Bonjour ${escapeHtml(order.firstName)},</p>`
             + `<p>Merci pour votre commande à la boutique du Trèfle 2.0 ! Votre paiement est bien reçu.</p>`
-            + `<ul>${lines}</ul>${totals}${delivery}`
+            + `${company}<ul>${lines}</ul>${totals}${delivery}`
             + (order.donationCents ? `<p>Merci aussi pour votre don, qui soutient l'écoute gratuite et anonyme.</p>` : "")
             + (documents ? `<p>Vous trouverez en pièce jointe ${documents}.</p>` : "")
             + (order.totalCents > 0 ? `<p>Votre reçu de paiement vous est envoyé par HelloAsso.</p>` : "")
@@ -287,7 +288,7 @@ async function sendOrderEmails(orderId: string) {
     if (config.notifyEmail) {
         const {html: team} = renderEmailTemplate({
             title: `Nouvelle commande ${order.reference}`,
-            content: `<p>Une commande vient d'être payée (${formatPrice(order.totalCents)}).</p><ul>${lines}</ul>${delivery}`
+            content: `<p>Une commande vient d'être payée (${formatPrice(order.totalCents)}).</p>${company}<ul>${lines}</ul>${delivery}`
                 + `<p>Retrouvez-la dans Solar, menu Boutique.</p>`,
         });
         await resend.emails.send({
