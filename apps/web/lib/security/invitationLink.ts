@@ -20,13 +20,14 @@ interface LinkContext {
 }
 
 /** Same row and same address as Better Auth's own /request-password-reset, but for the lifetime. */
-export async function createInvitationLink(ctx: LinkContext, userId: string, redirectTo: string): Promise<string> {
+export async function createInvitationLink(ctx: LinkContext, userId: string, redirectTo: string): Promise<{url: string; expiresAt: Date}> {
     const token = randomBytes(24).toString("hex");
+    const expiresAt = new Date(Date.now() + INVITATION_LINK_DAYS * 24 * 60 * 60 * 1000);
     const created = await ctx.internalAdapter.createVerificationValue({
         identifier: `${RESET_LINK_PREFIX}${token}`,
         value: userId,
-        expiresAt: new Date(Date.now() + INVITATION_LINK_DAYS * 24 * 60 * 60 * 1000),
+        expiresAt,
     });
     if (!created) throw new Error("The invitation link was not created");
-    return `${ctx.baseURL}/reset-password/${token}?callbackURL=${encodeURIComponent(redirectTo)}`;
+    return {url: `${ctx.baseURL}/reset-password/${token}?callbackURL=${encodeURIComponent(redirectTo)}`, expiresAt};
 }

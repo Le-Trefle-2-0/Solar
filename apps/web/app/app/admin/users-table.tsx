@@ -108,6 +108,7 @@ import {
 } from "./users-bulk";
 import {BulkInviteDialog} from "./bulk-invite";
 import {MemberDocumentsDialog} from "./member-documents";
+import {InvitationBadge, InvitationsDialog} from "./invitations";
 import {MembershipRegisterDialog} from "./membership-register";
 import {format} from "date-fns";
 import {fr} from "date-fns/locale";
@@ -575,7 +576,9 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                 const reminded = row.original.lastReminderAt;
                 return (
                     <div className="flex flex-col">
-                        <span>{at ? new Date(at).toLocaleDateString('fr-FR') : "Inconnue"}</span>
+                        {row.original.neverSignedIn
+                            ? <span className="flex justify-center"><InvitationBadge who={row.original.neverSignedIn}/></span>
+                            : <span>{at ? new Date(at).toLocaleDateString('fr-FR') : "Inconnue"}</span>}
                         {reminded && <span className="text-xs text-muted-foreground">Relancé le {new Date(reminded).toLocaleDateString('fr-FR')}</span>}
                     </div>
                 );
@@ -777,9 +780,15 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
 
             const userData = result.user!;
 
-            toast.success("Invitation envoyée", {
-                description: `Un email a été envoyé à ${formData.email} pour configurer son mot de passe.`
-            });
+            if (!result.invitation || result.invitation.sendError) {
+                toast.error("Compte créé, mais l'e-mail n'est pas parti", {
+                    description: `Vérifiez l'adresse ${formData.email}, puis renvoyez l'invitation depuis « Invitations ».`
+                });
+            } else {
+                toast.success("Invitation envoyée", {
+                    description: `Un email a été envoyé à ${formData.email} pour configurer son mot de passe.`
+                });
+            }
 
             setUsers((prev) => [
                 ...prev,
@@ -789,6 +798,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     email: userData.email,
                     role: (userData.role as string),
                     lastTicketTimestamp: 0,
+                    neverSignedIn: {hasAccess: false, invitation: result.invitation ?? null},
                 },
             ]);
 
@@ -889,6 +899,10 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                         </AlertDialogContent>
                     </AlertDialog>
                     <MemberDocumentsDialog volunteers={users.length}/>
+                    <InvitationsDialog users={users} onSent={sent => setUsers(prev => prev.map(u => {
+                        const invitation = sent.get(u.id);
+                        return invitation ? {...u, neverSignedIn: {hasAccess: !!u.neverSignedIn?.hasAccess, invitation}} : u;
+                    }))}/>
                     <MembershipRegisterDialog/>
                     <BulkInviteDialog roles={availableRoles} onInvited={(accounts) => setUsers(prev => [...prev, ...accounts])}/>
                     <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

@@ -47,7 +47,7 @@ const choose = (token: string) => auth.handler(new Request(`${SITE}/api/auth/res
 test("An invitation opened 13 days later still sets the first password, once", async (t) => {
     t.mock.timers.enable({apis: ["Date"], now: Date.now()});
     invite("tardif");
-    const url = await createInvitationLink(await auth.$context, "tardif", `${SITE}/auth/reset-password`);
+    const {url} = await createInvitationLink(await auth.$context, "tardif", `${SITE}/auth/reset-password`);
     t.mock.timers.tick(13 * DAY);
     const token = (await open(url)).get("token");
     assert.ok(token);
@@ -59,7 +59,7 @@ test("An invitation opened 13 days later still sets the first password, once", a
 test("After 14 days, it is refused", async (t) => {
     t.mock.timers.enable({apis: ["Date"], now: Date.now()});
     invite("oublie");
-    const url = await createInvitationLink(await auth.$context, "oublie", `${SITE}/auth/reset-password`);
+    const {url} = await createInvitationLink(await auth.$context, "oublie", `${SITE}/auth/reset-password`);
     t.mock.timers.tick(14 * DAY + 1000);
     assert.equal((await open(url)).get("error"), "INVALID_TOKEN");
 });

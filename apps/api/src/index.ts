@@ -23,6 +23,7 @@ import {startBotHealthCheck} from './lib/botHealth.js';
 import {startLatenessCheck} from './lib/lateness.js';
 import {startBugReportSync} from './lib/bugReportSync.js';
 import {startInterviewReminders} from './lib/recruitmentInterviews.js';
+import {startInvitationNotices} from './lib/invitationNotices.js';
 import {startScheduledMessages} from './routes/v1/scheduledMessages.js';
 import {startLiveActivitySync} from './lib/liveActivity.js';
 
@@ -127,6 +128,8 @@ startLatenessCheck();
 startBugReportSync();
 startBotHealthCheck();
 startInterviewReminders();
+// Volunteers who have not used their invitation: a day before its link expires, then once it has
+startInvitationNotices();
 // Messages written earlier, sent at the time their author chose
 startScheduledMessages();
 // The permanence's Live Activity on managers' iPhones, kept current with the app closed (APNs)

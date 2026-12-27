@@ -126,8 +126,37 @@ model User {
   interviews             RecruitmentInterviewParticipant[]
   interviewerOf          RecruitmentInterviewer[]
   interviewAvailability  RecruitmentAvailability[]
+  volunteerInvitation    VolunteerInvitation?
 
   @@map("user")
+}
+
+/// The latest invitation sent to a volunteer: a link to choose a first password. Better Auth erases
+/// the links themselves once used or expired; this remembers them for the Invitations panel
+/// (Bénévoles page) and the e-mails before and after expiry (apps/api/src/lib/invitationNotices.ts).
+/// Erased once they have signed in; accounts invited before it existed have none.
+model VolunteerInvitation {
+  userId              String    @id
+  /// Of the latest link
+  sentAt              DateTime
+  expiresAt           DateTime
+  /// Links sent in all, the first included
+  sentCount           Int       @default(1)
+  /// The first time the page of the latest link was opened (the link itself, no tracker)
+  openedAt            DateTime?
+  reminderSentAt      DateTime?
+  expiredNoticeSentAt DateTime?
+  /// Why the latest e-mail about it could not be sent
+  sendError           String?   @db.VarChar(300)
+  /// Resend's id of the link's e-mail, to ask whether it arrived
+  emailId             String?   @db.VarChar(64)
+  /// "sending", "sent" (Resend has it), "delivered" (the recipient's mail server has it) or
+  /// "bounced". Never whether the e-mail was opened: that takes a tracking pixel, so consent
+  delivery            String    @default("sending") @db.VarChar(16)
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("volunteer_invitation")
 }
 
 model Role {
