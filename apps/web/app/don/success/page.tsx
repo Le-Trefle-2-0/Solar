@@ -15,6 +15,7 @@ import {confirmDonationPayment, getBillingConfig} from "@/lib/billingServer";
 export const dynamic = "force-dynamic";
 
 export const metadata = constructMetadata({
+    share: "merci-don",
     title: "Votre don",
     noIndex: true,
 });

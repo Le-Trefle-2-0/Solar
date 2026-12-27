@@ -11,7 +11,7 @@ import {Button} from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = constructMetadata({title: "Votre commande - Boutique", noIndex: true});
+export const metadata = constructMetadata({share: "commande", title: "Votre commande - Boutique", noIndex: true});
 
 type Props = {
     params: Promise<{id: string}>;

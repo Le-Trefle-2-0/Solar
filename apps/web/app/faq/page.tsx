@@ -8,6 +8,7 @@ import {HelpCircle} from "lucide-react";
 import {constructMetadata} from "@/lib/metadata";
 
 export const metadata = constructMetadata({
+    share: "faq",
     title: "FAQ",
     description: "Tout ce que vous devez savoir sur Le Trèfle 2.0, notre fonctionnement et nos services d'écoute.",
 });

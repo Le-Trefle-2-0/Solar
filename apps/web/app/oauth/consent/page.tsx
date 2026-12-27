@@ -7,7 +7,7 @@ import {constructMetadata} from "@/lib/metadata";
 import {MCP_CONSENT_PAGE, SCOPE_LABELS} from "@/lib/mcp/config";
 import {ConsentView, ConsentMessage} from "./view";
 
-export const metadata = constructMetadata({title: "Autoriser une application", noIndex: true, brand: "solar"});
+export const metadata = constructMetadata({share: "connexion", title: "Autoriser une application", noIndex: true, brand: "solar"});
 export const dynamic = "force-dynamic";
 
 type Search = Record<string, string | string[] | undefined>;

@@ -9,6 +9,7 @@ import {constructMetadata} from "@/lib/metadata";
 import {usesSolarApplications} from "@/lib/recruitmentWorkflow";
 
 export const metadata = constructMetadata({
+    share: "confidentialite",
     title: "Politique de Confidentialité",
     description: "Comment nous protégeons vos données et respectons votre vie privée au sein du Trèfle 2.0.",
 });
