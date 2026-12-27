@@ -57,7 +57,7 @@ export default async function VolunteerPrivacyPage() {
                                     bannière pour les afficher ; rien de Solar n&apos;est envoyé à Discord, ni votre nom complet ni vos
                                     informations d&apos;adhésion.</li>
                                 <li><strong>Votre adhésion</strong> : prénom, nom, date de naissance, numéro de téléphone, adresse, pièce d&apos;identité et extrait de
-                                    casier judiciaire, ainsi que leur état de vérification.</li>
+                                    casier judiciaire (jusqu&apos;à leur validation seulement), ainsi que leur état de vérification.</li>
                                 <li><strong>Vos signatures</strong> : l&apos;acceptation de cette notice et des documents de l&apos;association
                                     (statuts, règlement intérieur…), avec la date, le nom que vous avez saisi, l&apos;adresse IP et le navigateur
                                     utilisés, comme preuve.</li>
@@ -119,7 +119,9 @@ export default async function VolunteerPrivacyPage() {
                                     supprimez votre compte (ou un responsable le fait) : vos données personnelles, documents d&apos;identité et accès sont effacés aussitôt ; vos
                                     messages restent dans l&apos;historique des écoutes, sans votre nom, selon la durée de conservation des écoutes.</li>
                                 <li>Le suivi de votre invitation : effacé après votre première connexion.</li>
-                                <li>Vos documents d&apos;adhésion : seulement les derniers en date ; un document remplacé est supprimé.</li>
+                                <li>Votre pièce d&apos;identité et votre extrait de casier judiciaire : le temps de leur vérification. Chaque
+                                    document est supprimé dès qu&apos;il est validé ; nous ne gardons que le fait qu&apos;il l&apos;a été, et la date.
+                                    Un document remplacé est supprimé aussi.</li>
                                 <li>Le registre des anciens bénévoles et vos signatures (date, nom saisi, adresse IP, navigateur, document et
                                     version signés) : pendant votre engagement, puis <strong>5 ans après votre départ</strong> (délai de
                                     prescription), comme preuve ; ils sont ensuite effacés automatiquement.</li>
