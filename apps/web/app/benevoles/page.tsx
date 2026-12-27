@@ -71,7 +71,8 @@ export default async function BenevolesPage() {
                                                     className="text-2xl md:text-4xl mb-4">{recruitment.title}</CardTitle>
                                                 <div
                                                     className="text-muted-foreground line-clamp-3 mb-8 text-lg prose prose-snippet dark:prose-invert max-w-none">
-                                                    <ReactMarkdown>
+                                                    {/* The whole card is a link: one written in the text cannot be another */}
+                                                    <ReactMarkdown components={{a: ({children}) => <span>{children}</span>}}>
                                                         {recruitment.shortDescription || recruitment.description}
                                                     </ReactMarkdown>
                                                 </div>

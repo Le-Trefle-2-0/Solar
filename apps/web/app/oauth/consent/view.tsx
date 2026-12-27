@@ -8,6 +8,7 @@ import {Bot, Check, ShieldAlert} from "lucide-react";
 import {Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle} from "@/components/ui/card";
 import {Button} from "@/components/ui/button";
 import {getWebBase} from "@/lib/api";
+import {errorText} from "@/lib/error-text";
 
 // This page's own client: its plugin adds the page's signed OAuth query to each request, which
 // the site's other forms must never send
@@ -53,7 +54,7 @@ export function ConsentView({clientName, clientSite, account, scopes}: {
         // On success the client follows the redirect back to the application
         const {error} = await oauthClient.oauth2.consent({accept});
         if (error) {
-            setError(error.message || "La demande n’a pas pu aboutir. Relancez la connexion depuis votre application.");
+            setError(errorText(error, "La demande n’a pas pu aboutir. Relancez la connexion depuis votre application."));
             setBusy(null);
         }
     };

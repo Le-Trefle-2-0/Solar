@@ -68,7 +68,7 @@ function ConfirmContent() {
                     <div className="flex flex-col items-center space-y-4 py-4 text-center">
                         <AlertCircle className="h-12 w-12 text-red-500" />
                         <p className="text-lg font-medium">Une erreur est survenue</p>
-                        <p className="text-red-600 text-sm bg-red-50 p-3 rounded-md border border-red-100 w-full">
+                        <p className="text-red-800 text-sm bg-red-50 p-3 rounded-md border border-red-100 w-full">
                             {errorMessage}
                         </p>
                     </div>

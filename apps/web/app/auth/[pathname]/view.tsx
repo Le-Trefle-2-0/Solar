@@ -17,6 +17,7 @@ import {Checkbox} from "@/components/ui/checkbox";
 import {Alert, AlertDescription} from "@/components/ui/alert";
 import {authErrorMessage, discordErrorMessage, isExpiredChallenge} from "@/lib/authErrors";
 import {safeDestination, TWO_FACTOR_PARAM} from "@/lib/authRedirect";
+import {errorText} from "@/lib/error-text";
 
 export function AuthView({pathname}: { pathname: string }) {
     const isSignUp = pathname === "sign-up";
@@ -118,7 +119,7 @@ export function AuthView({pathname}: { pathname: string }) {
             onRequest: () => setLoading(true),
             onResponse: () => setLoading(false),
             onError: (ctx) => {
-                toast.error(ctx.error.message || "Une erreur est survenue");
+                toast.error(errorText(ctx.error, "Une erreur est survenue"));
             },
             onSuccess: () => {
                 toast.success("Compte créé avec succès !");
@@ -247,11 +248,11 @@ export function AuthView({pathname}: { pathname: string }) {
             });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
-                throw new Error(data?.message || "Une erreur est survenue");
+                throw new Error(errorText(data, "Une erreur est survenue"));
             }
             toast.success("E-mail de réinitialisation envoyé !");
         } catch (err: any) {
-            toast.error(err?.message || "Une erreur est survenue");
+            toast.error(errorText(err, "Une erreur est survenue"));
         } finally {
             setLoading(false);
         }
@@ -281,12 +282,12 @@ export function AuthView({pathname}: { pathname: string }) {
             });
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
-                throw new Error(data?.message || "Échec de la réinitialisation");
+                throw new Error(errorText(data, "Échec de la réinitialisation"));
             }
             toast.success("Mot de passe mis à jour avec succès !");
             router.push("/auth/sign-in");
         } catch (err: any) {
-            toast.error(err?.message || "Échec de la réinitialisation");
+            toast.error(errorText(err, "Échec de la réinitialisation"));
         } finally {
             setLoading(false);
         }

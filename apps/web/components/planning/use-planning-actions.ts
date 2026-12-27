@@ -4,6 +4,7 @@ import {useState} from 'react';
 import {toast} from 'sonner';
 import {apiFetch} from '@/lib/api';
 import {useConfirm} from '@/components/ui/confirm-dialog';
+import {errorText} from "@/lib/error-text";
 
 const post = (url: string, body: object) => apiFetch(url, {method: 'POST', body: JSON.stringify(body)});
 
@@ -44,7 +45,7 @@ export function usePlanningActions(onChanged: () => void | Promise<void>) {
             await onChanged();
             return true;
         } catch (e: any) {
-            toast.error(e?.message || "L'action n'a pas abouti. Réessayez dans un instant.");
+            toast.error(errorText(e, "L'action n'a pas abouti. Réessayez dans un instant."));
             return false;
         } finally {
             setBusy(null);

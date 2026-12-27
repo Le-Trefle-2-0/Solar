@@ -16,6 +16,7 @@ import {DateRange} from "react-day-picker";
 import {Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, Pie, PieChart, XAxis, YAxis} from "recharts";
 import {ChartConfig, ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent,} from "@/components/ui/chart";
 import {EngagementSection} from "./engagement";
+import {LoadError} from "@/components/ui/load-error";
 
 interface StatsData {
     volume: number;
@@ -128,6 +129,8 @@ export function StatsView() {
     });
     const [data, setData] = useState<StatsData | null>(null);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
     const [manualInterval, setManualInterval] = useState<string | null>(null);
 
     const getInterval = (range: DateRange | undefined, manual = manualInterval) => {
@@ -152,14 +155,25 @@ export function StatsView() {
         setLoading(true);
         apiFetch(`/v1/admin/stats${query}`)
             // An older answer arriving late never replaces the one for the period now shown
-            .then(res => current && setData(res))
-            .catch(e => console.error("Failed to fetch stats", e))
+            .then(res => {
+                if (!current) return;
+                setData(res);
+                setFailed(false);
+            })
+            .catch(e => {
+                console.error("Failed to fetch stats", e);
+                // Not the figures of another period under this one's dates, nor zeros
+                if (current) {
+                    setData(null);
+                    setFailed(true);
+                }
+            })
             .finally(() => current && setLoading(false));
         return () => {
             current = false;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [date, manualInterval]);
+    }, [date, manualInterval, attempt]);
 
     const formatSeconds = (seconds: number) => {
         const h = Math.floor(seconds / 3600);
@@ -177,7 +191,7 @@ export function StatsView() {
         {label: "2 ans", days: 730, name: "Deux dernières années"},
     ];
 
-    if (loading && !data) {
+    if (loading && !data && !failed) {
         return (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[1, 2, 3, 4].map((i) => (
@@ -417,6 +431,9 @@ export function StatsView() {
                 </div>
             </div>
 
+            {!data ? (
+                <LoadError title="Les statistiques n'ont pas pu être chargées" onRetry={() => setAttempt(n => n + 1)}/>
+            ) : (<>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <Card>
                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -605,6 +622,7 @@ export function StatsView() {
             )}
 
             {date?.from && date?.to && <EngagementSection from={date.from} to={date.to} interval={getInterval(date)}/>}
+            </>)}
         </div>
     );
 }

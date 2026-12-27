@@ -12,6 +12,7 @@ import {ChartConfig, ChartContainer, ChartLegend, ChartLegendContent, ChartToolt
 import {Input} from "@/components/ui/input";
 import {Skeleton} from "@/components/ui/skeleton";
 import {apiFetch} from "@/lib/api";
+import {LoadError} from "@/components/ui/load-error";
 
 /**
  * The volunteers' engagement (GET /v1/admin/stats/engagement): counts and rates over the period
@@ -88,12 +89,19 @@ function Figure({label, value, hint}: { label: string; value: string; hint?: str
 
 export function EngagementSection({from, to, interval}: { from: Date; to: Date; interval: string }) {
     const [data, setData] = useState<Engagement | null>(null);
+    const [failed, setFailed] = useState(false);
     const [markerDate, setMarkerDate] = useState("");
     const [markerLabel, setMarkerLabel] = useState("");
 
     const load = useCallback(() => {
         const query = `?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}&interval=${interval}`;
-        return apiFetch(`/v1/admin/stats/engagement${query}`).then((res: Engagement) => setData(res), () => setData(null));
+        return apiFetch(`/v1/admin/stats/engagement${query}`).then((res: Engagement) => {
+            setData(res);
+            setFailed(false);
+        }, () => {
+            setData(null);
+            setFailed(true);
+        });
     }, [from, to, interval]);
 
     useEffect(() => {
@@ -136,6 +144,7 @@ export function EngagementSection({from, to, interval}: { from: Date; to: Date; 
         }
     };
 
+    if (failed) return <LoadError title="L'engagement n'a pas pu être chargé" onRetry={() => void load()}/>;
     if (!data) {
         return <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-28"/>)}</div>;
     }

@@ -15,6 +15,7 @@ import {usePointerReorder} from "@/hooks/use-pointer-reorder";
 import {IconPicker} from "@/components/ui/icon-picker";
 import {ALL_PERMISSIONS, PERMISSION_METADATA} from "@/lib/permissions";
 import {toast} from "sonner";
+import {errorText} from "@/lib/error-text";
 
 interface Role {
     id: string;
@@ -165,7 +166,7 @@ export function RolesManager() {
             }
         } catch (error: any) {
             // The API refused (hierarchy, permission not held, duplicate name...): show why and reload the truth
-            toast.error(error.message || "Erreur lors de l'enregistrement");
+            toast.error(errorText(error, "Erreur lors de l'enregistrement"));
             if (!role.id?.startsWith("new-")) fetchRoles();
         }
     };
@@ -176,7 +177,7 @@ export function RolesManager() {
         try {
             await apiFetch("/v1/admin/roles/reorder", {method: "POST", body: JSON.stringify({ids})});
         } catch (error: any) {
-            toast.error(error.message || "Erreur lors de la mise à jour de l'ordre");
+            toast.error(errorText(error, "Erreur lors de la mise à jour de l'ordre"));
         }
         fetchRoles();
     };
@@ -224,7 +225,7 @@ export function RolesManager() {
             toast.success("Rôle supprimé");
             fetchRoles(false);
         } catch (error: any) {
-            toast.error(error.message || "Erreur lors de la suppression");
+            toast.error(errorText(error, "Erreur lors de la suppression"));
         }
     };
 
@@ -242,7 +243,7 @@ export function RolesManager() {
             toast.success("Rôles réinitialisés");
             fetchRoles(false);
         } catch (error: any) {
-            toast.error(error.message || "Erreur lors de la réinitialisation");
+            toast.error(errorText(error, "Erreur lors de la réinitialisation"));
         }
     };
 
@@ -320,9 +321,9 @@ export function RolesManager() {
             {confirmDialog}
             <Card className="md:col-span-1 flex flex-col md:max-h-[var(--fit-height,calc(100dvh-2rem))]">
                 <CardHeader>
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                         <CardTitle>Rôles</CardTitle>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             {me?.isOwner && (
                                 <Button size="sm" variant="outline" onClick={handleReset}
                                         title="Rétablir les rôles par défaut">

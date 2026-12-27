@@ -62,7 +62,7 @@ function ChipAction({label, onClick, tone, disabled, children}: {
                     "inline-flex size-5 items-center justify-center rounded-full transition-colors disabled:opacity-50",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     tone === 'accept'
-                        ? "text-green-700 hover:bg-green-100 dark:text-green-400 dark:hover:bg-green-950"
+                        ? "text-green-800 hover:bg-green-100 dark:text-green-400 dark:hover:bg-green-950"
                         : "text-red-600 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-950",
                 )}>
             {children}
@@ -224,7 +224,7 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
 
     return (
         // A container: its slots lay out from the card's own width (a narrow column of the week too)
-        <article className={cn("@container rounded-2xl border bg-card", (over || cancelled) && "opacity-70",
+        <article className={cn("@container rounded-2xl border bg-card", (over || cancelled) && "opacity-85",
             cancelled && "border-dashed")}
                  aria-label={`${event.title}, ${format(start, 'HH:mm')} à ${format(end, 'HH:mm')}${cancelled ? ', annulée' : ''}`}>
             {/*
@@ -326,7 +326,7 @@ export function PermanenceCard({event, viewer, roles, actions, now, onChanged}: 
                                                   style={{width: `${Math.max(filled, 0.04) * 100}%`}}/>
                                         </span>
                                         <span className={cn("text-xs tabular-nums",
-                                            slot.registrationsCount >= slot.goalCount ? "text-green-700 dark:text-green-400" : "text-muted-foreground")}>
+                                            slot.registrationsCount >= slot.goalCount ? "text-green-800 dark:text-green-400" : "text-muted-foreground")}>
                                             {slot.registrationsCount}/{slot.goalCount}
                                             <span className="sr-only"> inscrits, objectif {slot.goalCount}</span>
                                         </span>
