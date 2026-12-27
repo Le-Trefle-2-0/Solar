@@ -7,81 +7,24 @@ import Link from "next/link";
 import {ChevronLeft, ExternalLink, Gift, Handshake} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {notFound} from "next/navigation";
+import {PARTNERS} from "@/lib/partners";
+import {constructMetadata} from "@/lib/metadata";
 import {ScrollReveal} from "@/components/landing/scroll-reveal";
 
-const partnersData: Record<string, any> = {
-    "academie-montpellier": {
-        name: "Académie de Montpellier",
-        logo: "/partners/Ac_Montpellier.png",
-        description: "L'Académie de Montpellier soutient nos par une contribution financière de nos activités par le Fond pour le Développement de la Vie Associative (FDVA2).",
-        website: "https://www.ac-montpellier.fr/",
-        principle: "Cette subvention nous permet de financer le fonctionnement global de notre association",
-        benefits: [
-            "500€ de subvention en 2023",
-            "1500€ de subvention en 2025"
-        ],
-        counterparts: [
-            "Mise en avant de leur soutien"
-        ]
-    },
-    "discord": {
-        name: "Discord",
-        logo: "/partners/Discord.png",
-        description: "Discord est la plateforme technique sur laquelle repose notre organisation et notre service d'écoute",
-        website: "https://discord.com/",
-        principle: "Discord nous fournit les outils nécessaires pour créer un environnement d'échange et de chat en temps réel, essentiel à notre fonctionnement interne.",
-        benefits: [
-            "Infrastructure de communication robuste et gratuite.",
-            "Possibilité de développer des outils sur mesure (bots) pour l'anonymisation.",
-            "Plateforme familière pour les jeunes (15-25 ans).",
-            "Mise en avant de nos service et notre sérieux par le programme Partenaires"
-        ],
-        counterparts: []
-    },
-    "education-nationale": {
-        name: "Éducation Nationale",
-        logo: "/partners/Educ_Nat.png",
-        description: "L'Éducation Nationale soutient nos par une contribution financière de nos activités par le Fond pour le Développement de la Vie Associative (FDVA2).",
-        website: "https://education.gouv.fr/",
-        principle: "Cette subvention nous permet de financer le fonctionnement global de notre association",
-        benefits: [
-            "500€ de subvention en 2023",
-            "1500€ de subvention en 2025"
-        ],
-        counterparts: [
-            "Mise en avant de leur soutien"
-        ]
-    },
-    "microsoft-365": {
-        name: "Microsoft 365",
-        logo: "/partners/Microsoft_365.png",
-        description: "Microsoft nous accompagne dans notre transformation numérique et la gestion administrative de l'association.",
-        website: "https://www.microsoft.com/fr-fr/microsoft-365",
-        principle: "Utilisation de la suite collaborative pour coordonner nos équipes de bénévoles et gérer nos projets au quotidien.",
-        benefits: [
-            "Accès aux outils professionnels (Teams, SharePoint, Office) via le programme pour associations.",
-            "Sécurisation des documents internes et des données administratives.",
-        ],
-        counterparts: []
-    },
-    "microsoft-azure": {
-        name: "Microsoft Azure",
-        logo: "/partners/Microsoft_Azure.png",
-        description: "Microsoft Azure héberge nos services web et nos bases de données de manière sécurisée.",
-        website: "https://azure.microsoft.com/",
-        principle: "Externalisation de notre infrastructure serveur sur un cloud sécurisé et performant.",
-        benefits: [
-            "Crédits cloud offerts via le programme de mécénat de Microsoft.",
-            "Haute disponibilité de notre site vitrine et de nos API.",
-            "Conformité RGPD facilitée par les certifications de l'hébergeur."
-        ],
-        counterparts: []
-    }
-};
+type Props = {params: Promise<{ slug: string }>};
 
-export default async function PartnerPage({params}: { params: Promise<{ slug: string }> }) {
+const partnerOf = (slug: string) => Object.hasOwn(PARTNERS, slug) ? PARTNERS[slug] : null;
+
+export async function generateMetadata({params}: Props) {
     const {slug} = await params;
-    const partner = partnersData[slug];
+    const partner = partnerOf(slug);
+    if (!partner) return constructMetadata({title: "Page introuvable", noIndex: true});
+    return constructMetadata({title: `${partner.name}, partenaire`, description: partner.description, share: `partenaire-${slug}`});
+}
+
+export default async function PartnerPage({params}: Props) {
+    const {slug} = await params;
+    const partner = partnerOf(slug);
 
     if (!partner) {
         notFound();

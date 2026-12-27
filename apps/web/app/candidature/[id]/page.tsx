@@ -1,5 +1,6 @@
 import Image from "next/image";
 import type {Metadata} from "next";
+import {constructMetadata} from "@/lib/metadata";
 import prisma from "@/lib/prisma";
 import logo from "@/public/logo.svg";
 import {isValidApplicationLink} from "@/lib/security/applicationLink";
@@ -10,8 +11,7 @@ import {CandidaturePortal} from "@/components/recruitments/candidature-portal";
 import {InterviewBooking} from "@/components/recruitments/interview-booking";
 
 export const metadata: Metadata = {
-    title: "Votre candidature | Le Trèfle 2.0",
-    robots: {index: false, follow: false},
+    ...constructMetadata({title: "Votre candidature", noIndex: true, share: "candidature"}),
     // The link carries its signature: never sent on to another site
     referrer: "no-referrer",
 };

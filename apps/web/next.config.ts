@@ -18,6 +18,9 @@ function commit(): string {
     }
 }
 
+/** The programs that fetch a link's preview: Discord, X, WhatsApp and Signal, iMessage and Facebook, Slack, Telegram, LinkedIn, Teams, Mastodon, Bluesky */
+const PREVIEW_BOTS = '.*(Discordbot|Twitterbot|WhatsApp|facebookexternalhit|Slackbot|TelegramBot|LinkedInBot|SkypeUriPreview|Mastodon|Bluesky|Cardyb).*';
+
 const nextConfig: NextConfig = {
     /* config options here */
     images: {
@@ -81,6 +84,13 @@ const nextConfig: NextConfig = {
                     has: [{type: 'query', key: 'frame_id'}, {type: 'query', key: 'instance_id'}],
                     destination: '/discord/activity',
                 },
+                // A link to Solar, shared: what fetches its preview is not signed in, and would only get the sign-in
+                // page's. It gets a page that says which page this is, and nothing of what is in it (lib/share/pages.ts)
+                ...['/app/:path*', '/settings/:path*'].map(source => ({
+                    source,
+                    has: [{type: 'header' as const, key: 'user-agent', value: PREVIEW_BOTS}],
+                    destination: `/apercu/solar${source}`,
+                })),
             ],
             afterFiles: [
                 {

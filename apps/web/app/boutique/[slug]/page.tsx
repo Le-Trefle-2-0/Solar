@@ -3,6 +3,7 @@ import Link from "next/link";
 import {notFound} from "next/navigation";
 import {ArrowLeft} from "lucide-react";
 import {constructMetadata} from "@/lib/metadata";
+import {productPreview} from "@/lib/share/previews";
 import {isSlug} from "@/lib/shop";
 import {getPublicProduct, getShopConfig} from "@/lib/shopServer";
 import {ShopShell} from "@/components/shop/shop-shell";
@@ -15,12 +16,9 @@ type Props = {params: Promise<{slug: string}>};
 export async function generateMetadata({params}: Props): Promise<Metadata> {
     const {slug} = await params;
     const product = isSlug(slug) ? await getPublicProduct(slug) : null;
-    if (!product) return constructMetadata({title: "Boutique", noIndex: true});
-    return constructMetadata({
-        title: `${product.name} - Boutique`,
-        description: product.description.slice(0, 160),
-        ...(product.images[0] ? {image: `/api/boutique/images/${product.images[0].fileId}`} : {}),
-    });
+    if (!product) return constructMetadata({title: "Boutique", noIndex: true, share: "boutique"});
+    const preview = productPreview(product);
+    return constructMetadata({title: `${product.name} - Boutique`, description: preview.description, preview});
 }
 
 export default async function ProductPage({params}: Props) {

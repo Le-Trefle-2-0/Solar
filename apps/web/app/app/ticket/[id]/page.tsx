@@ -1,4 +1,4 @@
-import {redirect} from "next/navigation";
+import {notFound} from "next/navigation";
 import {Chat} from "@/components/chat";
 import prisma from "@/lib/prisma";
 import {getAccess} from "@/lib/userPermissions";
@@ -24,7 +24,7 @@ export default async function TicketChat({
 }) {
     const {id} = await params;
     const access = await getAccess();
-    if (!access || typeof id !== "string" || id.length > 64) redirect("/app");
+    if (!access || typeof id !== "string" || id.length > 64) notFound();
 
     const ticket = await prisma.ticket.findUnique({
         where: {channelId: id},
@@ -38,7 +38,7 @@ export default async function TicketChat({
     });
     const allowed = !!ticket
         && mayReadTicket(access, {...ticket, approvedSpectator: ticket.spectators.length > 0}, await ticketPeople());
-    if (!ticket || !allowed) redirect("/app");
+    if (!ticket || !allowed) notFound();
 
     return (
         <Page title={`Écoute ${String(ticket.id).padStart(5, "0")}`} description="Suivi de l'écoute" className="p-0" hideHeader>

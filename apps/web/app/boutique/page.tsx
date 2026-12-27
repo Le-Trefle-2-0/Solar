@@ -7,6 +7,7 @@ import {ProductCard} from "@/components/shop/product-card";
 export const dynamic = "force-dynamic";
 
 export const metadata = constructMetadata({
+    share: "boutique",
     title: "Boutique",
     description: "La boutique du Trèfle 2.0 : chaque achat soutient notre service d'écoute gratuit et anonyme.",
 });
