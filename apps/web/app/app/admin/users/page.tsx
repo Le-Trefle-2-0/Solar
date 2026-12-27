@@ -9,6 +9,9 @@ import {redirect} from "next/navigation";
 import {constructMetadata} from "@/lib/metadata";
 import {truncateEmail} from "@/lib/utils";
 import {Page} from "@/components/ui";
+import {toInvitationInfo} from "@/lib/invitationMail";
+import {isUnknownPassword} from "@/lib/invitations";
+import {isBotAccount} from "@/lib/accountStanding";
 import {VOLUNTEER_PRIVACY_VERSION} from "@/lib/volunteer-privacy";
 
 async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
@@ -44,6 +47,12 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
             casierRejectReason: true,
             lastLoginAt: true,
             lastReminderAt: true,
+            onboardedAt: true,
+            banned: true,
+            createdAt: true,
+            volunteerInvitation: true,
+            accounts: {select: {providerId: true, updatedAt: true}},
+            _count: {select: {sessions: true}},
         },
     });
 
@@ -91,6 +100,12 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
         ];
     };
 
+    // Sign-ins are only dated since lastLoginAt exists: any other trace of use counts as one
+    const neverSignedInOf = (acc: typeof accountsWithLatestTicket[number]) =>
+        acc.lastLoginAt || acc.onboardedAt || acc._count.sessions || lastTicketOf.has(acc.id) || signedBy.has(acc.id) || isBotAccount(acc.id) || acc.banned
+            ? null
+            : {hasAccess: acc.accounts.some(a => !isUnknownPassword(a, acc.createdAt)), invitation: acc.volunteerInvitation && toInvitationInfo(acc.volunteerInvitation)};
+
     // The default role is never offered: no role selected means no access
     const roles = await prisma.role.findMany({
         where: {name: {not: DEFAULT_ROLE}},
@@ -107,6 +122,7 @@ async function getData(): Promise<{ users: DisplayAccount[], roles: any[] }> {
                 role: acc.role as string,
                 lastTicketTimestamp: lastTicketOf.get(acc.id) ?? 0,
                 lastLoginAt: acc.lastLoginAt?.getTime() ?? null,
+                neverSignedIn: neverSignedInOf(acc),
                 lastReminderAt: acc.lastReminderAt?.getTime() ?? null,
                 documentsStatus: acc.documentsStatus,
                 documentsSentAt: acc.documentsSentAt,

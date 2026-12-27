@@ -27,6 +27,8 @@ export function AuthView({pathname}: { pathname: string }) {
     const [otp, setOtp] = useState("");
     const [newPassword, setNewPassword] = useState("");
     const [token, setToken] = useState("");
+    /** A reset or invitation link that expired or was already used: Better Auth sends no token */
+    const [deadLink, setDeadLink] = useState(false);
     /** « Se souvenir de cet appareil » : no code asked here for 30 days */
     const [trustDevice, setTrustDevice] = useState(false);
     /** Where to go once signed in: the page the sign-in was for, on this site */
@@ -61,6 +63,7 @@ export function AuthView({pathname}: { pathname: string }) {
         if (pathname === "reset-password") {
             const t = params.get("token");
             if (t) setToken(t);
+            else setDeadLink(true);
         }
         const next = safeDestination(params.get("callbackURL"));
         setDestination(next);
@@ -297,7 +300,7 @@ export function AuthView({pathname}: { pathname: string }) {
             : (pathname === "forgot-password"
                 ? "Entrez votre e-mail pour recevoir un lien de réinitialisation"
                 : (pathname === "reset-password"
-                    ? "Entrez votre nouveau mot de passe ci-dessous"
+                    ? (deadLink ? "Ce lien n'est plus valable" : "Entrez votre nouveau mot de passe ci-dessous")
                     : "Entrez votre e-mail pour vous connecter à votre compte")));
 
     return (
@@ -398,7 +401,19 @@ export function AuthView({pathname}: { pathname: string }) {
                                 )}
                                 {/* A first invitation: Discord offered instead of a password */}
                                 {pathname === "reset-password" && token && <DiscordWelcome token={token}/>}
-                                <form
+                                {deadLink ? (
+                                    <div className="space-y-4">
+                                        <Alert role="alert">
+                                            <AlertDescription>
+                                                Ce lien a expiré ou a déjà servi. Demandez-en un nouveau avec l&apos;adresse
+                                                e-mail de votre compte : il arrive en quelques minutes et reste valable une heure.
+                                            </AlertDescription>
+                                        </Alert>
+                                        <Button asChild className="w-full">
+                                            <Link href="/auth/forgot-password">Recevoir un nouveau lien</Link>
+                                        </Button>
+                                    </div>
+                                ) : <form
                                     onSubmit={isSignUp ? handleSignUp : (pathname === "forgot-password" ? handleForgotPassword : (pathname === "reset-password" ? handleResetPassword : handleSignIn))}
                                     className="space-y-4">
                                     {isSignUp && (
@@ -470,7 +485,7 @@ export function AuthView({pathname}: { pathname: string }) {
                                         {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}
                                         {isSignUp ? "S'inscrire" : (pathname === "forgot-password" ? "Envoyer le lien" : (pathname === "reset-password" ? "Réinitialiser" : "Se connecter"))}
                                     </Button>
-                                </form>
+                                </form>}
 
                                 {pathname === "sign-in" && (
                                     <div className="space-y-2">
