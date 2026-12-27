@@ -383,6 +383,17 @@ html, body {
     }
 }
 
+/* The 404 page's clover: its fourth leaf comes off once, when the page opens (components/errors/clover.tsx) */
+@keyframes clover-leaf-off {
+    from {
+        transform: none;
+    }
+}
+
+.clover-leaf-off {
+    animation: clover-leaf-off 0.9s cubic-bezier(0.3, 1.3, 0.5, 1) 0.35s backwards;
+}
+
 /* Reduced motion asked by the system: no pulsing, sliding or scrolling animations (WCAG 2.3.3) */
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {

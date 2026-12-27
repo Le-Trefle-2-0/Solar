@@ -2,7 +2,7 @@ import {HistoryChat} from "@/components/history/history-chat";
 import {can, getAccess} from "@/lib/userPermissions";
 import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
-import {redirect} from "next/navigation";
+import {notFound, redirect} from "next/navigation";
 
 import {constructMetadata} from "@/lib/metadata";
 import {Page} from "@/components/ui";
@@ -26,7 +26,7 @@ export default async function HistoryDetailPage({
     // Permission-based: role names grant nothing by themselves
     const access = await getAccess();
     if (!access || !can(access.permissions, 'management.ticket_history')) {
-        redirect("/app");
+        notFound();
     }
 
     const {channelId} = await params;

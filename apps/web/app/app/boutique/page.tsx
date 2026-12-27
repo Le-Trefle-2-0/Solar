@@ -1,4 +1,4 @@
-import {redirect} from "next/navigation";
+import {notFound} from "next/navigation";
 import {can, getAccess} from "@/lib/userPermissions";
 import {constructMetadata} from "@/lib/metadata";
 import {Page} from "@/components/ui";
@@ -11,7 +11,7 @@ export const metadata = constructMetadata({title: "Boutique", noIndex: true});
 
 export default async function ShopAdminPage() {
     const access = await getAccess();
-    if (!access || !can(access.permissions, "shop.manage")) redirect("/app");
+    if (!access || !can(access.permissions, "shop.manage")) notFound();
     const data = await getShopAdminData();
     return (
         <Page title="Boutique" description="Les commandes et les articles de la boutique du site">

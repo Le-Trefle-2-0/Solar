@@ -2,7 +2,7 @@ import prisma from "@/lib/prisma";
 import {can, getAccess} from "@/lib/userPermissions";
 import {HistoryTable} from "../../history/history-table";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
-import {redirect} from "next/navigation";
+import {notFound} from "next/navigation";
 import {Avatar, AvatarFallback, AvatarImage, Page} from "@/components/ui";
 
 import {constructMetadata} from "@/lib/metadata";
@@ -21,13 +21,13 @@ export default async function UserDetail({
     // Profiles and their listening history: for those who manage accounts or see members (#270)
     const access = await getAccess();
     if (!access || !(can(access.permissions, "management.manage_accounts") || can(access.permissions, "users.read_all"))) {
-        return redirect("/app");
+        notFound();
     }
     const user = await prisma.user.findUnique({
         where: {id},
         select: {id: true, name: true, displayUsername: true, image: true, createdAt: true},
     });
-    if (!user) return redirect("/app")
+    if (!user) notFound()
 
     return (
         <Page title={`Profil de ${user.displayUsername || user.name}`} description={`ID: ${user.id}`}>

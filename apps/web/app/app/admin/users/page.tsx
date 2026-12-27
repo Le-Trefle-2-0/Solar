@@ -5,7 +5,7 @@ import {DisplayAccount, type Lateness} from "@/lib/interface";
 import prisma from "@/lib/prisma";
 import {auth} from "@/lib/auth";
 import {headers} from "next/headers";
-import {redirect} from "next/navigation";
+import {notFound, redirect} from "next/navigation";
 import {constructMetadata} from "@/lib/metadata";
 import {truncateEmail} from "@/lib/utils";
 import {Page} from "@/components/ui";
@@ -167,7 +167,7 @@ export default async function AdminUsersPage() {
     // Permission-based: role names grant nothing by themselves
     const access = await getAccess();
     if (!access || !can(access.permissions, 'management.manage_accounts')) {
-        redirect("/app");
+        notFound();
     }
 
     const {users, roles} = await getData()

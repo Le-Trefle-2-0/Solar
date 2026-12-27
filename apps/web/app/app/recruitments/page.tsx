@@ -1,5 +1,5 @@
 import {can, getAccess} from "@/lib/userPermissions";
-import {redirect} from "next/navigation";
+import {notFound, redirect} from "next/navigation";
 import {getCategories, getMemberRoles, getRecruitments, getReviewerCandidates} from "@/lib/recruitmentQueries";
 import {CategoryManager} from "@/components/recruitments/category-manager";
 import {RecruitmentClient} from "@/components/recruitments/recruitment-client";
@@ -18,7 +18,7 @@ export const metadata = constructMetadata({
 export default async function RecruitmentsPage() {
     // Permission-based: role names grant nothing by themselves
     const access = await getAccess();
-    if (!access) redirect("/app");
+    if (!access) notFound();
     const solar = await usesSolarApplications();
     if (!can(access.permissions, 'recruitments.manage')) {
         // Recruiters handle applications, without configuring the recruitments

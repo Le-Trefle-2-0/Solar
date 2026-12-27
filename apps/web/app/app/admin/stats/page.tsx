@@ -1,7 +1,7 @@
 import {auth} from "@/lib/auth";
 import {can, getAccess} from "@/lib/userPermissions";
 import {headers} from "next/headers";
-import {redirect} from "next/navigation";
+import {notFound, redirect} from "next/navigation";
 import {Page} from "@/components/ui";
 import {constructMetadata} from "@/lib/metadata";
 import {StatsView} from "./view";
@@ -21,7 +21,7 @@ export default async function StatsPage() {
     // Permission-based: role names grant nothing by themselves
     const access = await getAccess();
     if (!access || !can(access.permissions, 'management.view_stats')) {
-        redirect("/app");
+        notFound();
     }
 
     return (
