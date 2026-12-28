@@ -1,4 +1,4 @@
-import {redirect} from "next/navigation";
+import {notFound, redirect} from "next/navigation";
 import {getAccess} from "@/lib/userPermissions";
 import {resolveChannels} from "@/lib/channel-resolve";
 
@@ -11,10 +11,10 @@ export default async function MessageLink({params}: {params: Promise<{channelId:
     const access = await getAccess();
     if (!access) redirect("/auth/sign-in");
     const id = Number(messageId);
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(channelId) || !Number.isInteger(id) || id <= 0) redirect("/app");
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(channelId) || !Number.isInteger(id) || id <= 0) notFound();
 
     const [ref] = await resolveChannels(access, [channelId]);
-    if (!ref || ref.locked || !ref.href) redirect("/app");
+    if (!ref || ref.locked || !ref.href) notFound();
     // A past permanence has no page of its own: its day in the planning
     if (ref.href.startsWith("/app/planning")) redirect(ref.href);
     redirect(`${ref.href}${ref.href.includes("?") ? "&" : "?"}message=${id}`);

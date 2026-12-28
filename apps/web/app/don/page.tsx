@@ -8,6 +8,7 @@ import {Heart} from "lucide-react";
 import {constructMetadata} from "@/lib/metadata";
 
 export const metadata = constructMetadata({
+    share: "don",
     title: "Faire un don",
     description: "Soutenez Le Trèfle 2.0. Vos dons nous permettent de maintenir nos services d'écoute gratuits et anonymes.",
 });

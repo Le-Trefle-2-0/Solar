@@ -17,7 +17,7 @@ export default async function ApplicationPage({params}: {params: Promise<{id: st
     if (!access) redirect("/auth/sign-in");
     // Applications still go by e-mail (the switch in Recrutement): these pages wait for it
     if (!await usesSolarApplications()) redirect("/app/recruitments");
-    if (!can(access.permissions, "recruitments.manage") && !can(access.permissions, "recruitments.review")) redirect("/app");
+    if (!can(access.permissions, "recruitments.manage") && !can(access.permissions, "recruitments.review")) notFound();
 
     const {id} = await params;
     const application = await getApplication(access, id);

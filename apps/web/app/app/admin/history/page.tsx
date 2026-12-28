@@ -1,7 +1,7 @@
 import {auth} from "@/lib/auth";
 import {can, getAccess} from "@/lib/userPermissions";
 import {headers} from "next/headers";
-import {redirect} from "next/navigation";
+import {notFound, redirect} from "next/navigation";
 import {HistoryTable} from "./history-table";
 import {Page} from "@/components/ui";
 
@@ -22,7 +22,7 @@ export default async function HistoryPage() {
     // Permission-based: role names grant nothing by themselves
     const access = await getAccess();
     if (!access || !can(access.permissions, 'management.ticket_history')) {
-        redirect("/app");
+        notFound();
     }
 
     return (

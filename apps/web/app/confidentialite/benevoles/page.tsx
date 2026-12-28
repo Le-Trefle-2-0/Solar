@@ -8,6 +8,7 @@ import {constructMetadata} from "@/lib/metadata";
 import {VOLUNTEER_PRIVACY_VERSION} from "@/lib/volunteer-privacy";
 
 export const metadata = constructMetadata({
+    share: "confidentialite-benevoles",
     title: "Confidentialité des bénévoles",
     description: "Comment Le Trèfle 2.0 traite les données de ses bénévoles dans Solar.",
 });

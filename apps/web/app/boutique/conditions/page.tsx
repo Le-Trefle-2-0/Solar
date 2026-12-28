@@ -2,6 +2,7 @@ import {constructMetadata} from "@/lib/metadata";
 import {ShopShell} from "@/components/shop/shop-shell";
 
 export const metadata = constructMetadata({
+    share: "conditions",
     title: "Conditions de vente - Boutique",
     description: "Conditions générales de vente de la boutique du Trèfle 2.0.",
 });

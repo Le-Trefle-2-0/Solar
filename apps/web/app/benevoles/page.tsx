@@ -12,6 +12,7 @@ import ReactMarkdown from "react-markdown";
 import {constructMetadata} from "@/lib/metadata";
 
 export const metadata = constructMetadata({
+    share: "benevoles",
     title: "Devenir Bénévole",
     description: "Rejoignez l'aventure Le Trèfle 2.0 et donnez de votre temps pour une cause qui a du sens. Découvrez nos opportunités de bénévolat.",
 });

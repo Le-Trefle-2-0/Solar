@@ -14,6 +14,7 @@ import {constructMetadata} from "@/lib/metadata";
 import prisma from "@/lib/prisma";
 
 export const metadata = constructMetadata({
+    share: "accueil",
     title: "Le Trèfle 2.0 - Services d'écoute et de soutien moral",
     description: "Soutien moral et écoute anonyme par l'association Le Trèfle 2.0. Échangez gratuitement et en toute sécurité avec nos écoutants.",
 });

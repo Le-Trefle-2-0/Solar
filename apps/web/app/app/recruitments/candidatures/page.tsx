@@ -1,4 +1,4 @@
-import {redirect} from "next/navigation";
+import {notFound, redirect} from "next/navigation";
 import {usesSolarApplications} from "@/lib/recruitmentWorkflow";
 import {Page} from "@/components/ui";
 import {constructMetadata} from "@/lib/metadata";
@@ -16,7 +16,7 @@ export default async function ApplicationsPage({searchParams}: {searchParams: Pr
     // Applications still go by e-mail (the switch in Recrutement): these pages wait for it
     if (!await usesSolarApplications()) redirect("/app/recruitments");
     const manages = can(access.permissions, "recruitments.manage");
-    if (!manages && !can(access.permissions, "recruitments.review")) redirect("/app");
+    if (!manages && !can(access.permissions, "recruitments.review")) notFound();
 
     const {recruitments, applications} = await getApplications(access);
     const {recrutement} = await searchParams;

@@ -68,6 +68,9 @@
     },
     "@discord/embedded-app-sdk": {
       "zod": "^4.6.7"
+    },
+    "prisma": {
+      "mysql2": "^3.27.0"
     }
   },
   "dependencies": {
