@@ -36,7 +36,7 @@ export const PARTNERS: Readonly<Record<string, Partner>> = {
             "Infrastructure de communication robuste et gratuite.",
             "Possibilité de développer des outils sur mesure (bots) pour l'anonymisation.",
             "Plateforme familière pour les jeunes (15-25 ans).",
-            "Mise en avant de nos service et notre sérieux par le programme Partenaires"
+            "Mise en avant de nos services et de notre sérieux par le programme Partenaires"
         ],
         counterparts: []
     },
