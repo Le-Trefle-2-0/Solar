@@ -36,7 +36,7 @@ winreg = "0.56"
 tauri-winrt-notification = "0.8"
 # Adding "SolarDesktop/<version>" to WebView2's user agent (lib.rs). The versions Tauri already uses.
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_System_Com"] }
+windows = { version = "0.101", features = ["Win32_System_Com"] }
 
 [profile.release]
 codegen-units = 1
