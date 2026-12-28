@@ -22,13 +22,13 @@ export default function NotFound() {
             <PublicHeader session={null}/>
             <main id="contenu" className="flex flex-1 items-center">
                 <ErrorView
-                    state="missing"
+                    pose="lost"
                     title="Cette page est introuvable"
                     actions={<Button asChild size="lg"><Link href="/">Retour à l&apos;accueil</Link></Button>}
                     footer={<NeedToTalk/>}
                 >
                     <p>
-                        Une feuille s&apos;est détachée du trèfle : l&apos;adresse est peut-être incomplète, ou la page a
+                        Folio a cherché partout, sans la trouver : l&apos;adresse est peut-être incomplète, ou la page a
                         été déplacée ou retirée.
                     </p>
                     <p>

@@ -1,10 +1,11 @@
 import type {ReactNode} from "react";
-import {Clover, type CloverState} from "@/components/errors/clover";
+import {Folio} from "@/components/folio";
+import type {FolioPose} from "@/lib/folio";
 import {cn} from "@/lib/utils";
 
-/** What every error page shows: the clover, what happened, and where to go from there. */
-export function ErrorView({state, title, children, actions, footer, className}: {
-    state: CloverState;
+/** What every error page shows: Folio, what happened, and where to go from there. */
+export function ErrorView({pose, title, children, actions, footer, className}: {
+    pose: FolioPose;
     title: string;
     children: ReactNode;
     actions?: ReactNode;
@@ -19,7 +20,7 @@ export function ErrorView({state, title, children, actions, footer, className}: 
                 {actions && <div className="mt-8 flex flex-wrap gap-3">{actions}</div>}
                 {footer && <div className="mt-8 border-t pt-5 text-sm leading-relaxed text-muted-foreground">{footer}</div>}
             </div>
-            <Clover state={state} className="order-1 h-auto w-44 md:order-2 md:w-full"/>
+            <Folio pose={pose} className="order-1 h-auto w-52 md:order-2 md:w-full"/>
         </div>
     );
 }

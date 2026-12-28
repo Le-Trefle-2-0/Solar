@@ -13,7 +13,7 @@ export function AppNotFound({title, children, back}: {
     return (
         <div className="flex flex-1 items-center overflow-y-auto">
             <ErrorView
-                state="missing"
+                pose="lost"
                 title={title}
                 className="max-w-4xl"
                 actions={<>

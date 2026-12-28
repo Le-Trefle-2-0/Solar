@@ -1,12 +1,13 @@
 /**
- * The picture of a shared link: a few words and the association's clover at work, 1200 × 630 (the size
+ * The picture of a shared link: a few words and Folio, the mascot, at work, 1200 × 630 (the size
  * every app expects). The scene is SVG text; only the words are laid out, by next/og.
  */
 
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {ImageResponse} from "next/og";
-import {CLOVER_PATH} from "@/components/errors/clover";
+import {CLOVER_PATH} from "@/lib/clover-path";
+import {folioSvg, type FolioPose} from "@/lib/folio";
 import {SHARE_ICONS, type ShareIcon} from "@/lib/share/icons";
 import type {ShareArt} from "@/lib/share/pages";
 
@@ -29,16 +30,9 @@ const COLOURS: Record<ShareArt, {bg: string; shade: string; text: string}> = {
     solar: {bg: INK, shade: "#2B2B2B", text: PAPER},
 };
 
-type Mood = "smile" | "closed" | "none";
-
-/** The clover, `size` wide, centred on (x, y) */
-function clover(x: number, y: number, size: number, {fill = GREEN, mood = "smile" as Mood, turn = 0} = {}) {
-    const eyes = mood === "closed"
-        ? '<path d="M33 45q4 4 8 0M59 45q4 4 8 0"/>'
-        : '<g fill="#202020" stroke="none"><circle cx="37" cy="44" r="3.4"/><circle cx="63" cy="44" r="3.4"/></g>';
-    const face = mood === "none" ? "" : `<g fill="none" stroke="${INK}" stroke-width="2.8" stroke-linecap="round">${eyes}<path d="M43 54q7 7 14 0"/></g>`;
-    return `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${size / 100}) translate(-50 -49)"><path d="${CLOVER_PATH}" fill="${fill}"/>${face}</g>`;
-}
+/** Folio, `size` wide, the middle of the body at (x, y) */
+const folio = (pose: FolioPose, x: number, y: number, size: number, turn = 0) =>
+    `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${size / 128}) translate(-64 -62.4)">${folioSvg(pose)}</g>`;
 
 const bubble = (x: number, y: number, w: number, h: number, fill: string, tail: "left" | "right") => {
     const inset = Math.min(w, h) / 2.6 + 12;
@@ -52,32 +46,30 @@ const icon = (name: ShareIcon, x: number, y: number, size: number, stroke: strin
 const line = (x: number, y: number, w: number, fill: string, h = 16) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${fill}"/>`;
 
 const SCENES: Record<ShareArt, (page: {icon?: ShareIcon; logo?: string}) => string> = {
-    listen: () => bubble(925, 74, 210, 128, PAPER, "left")
-        + [0, 1, 2].map(i => `<circle cx="${980 + i * 50}" cy="138" r="13" fill="#1F4A37"/>`).join("")
-        + clover(890, 385, 370, {mood: "closed", turn: -6})
-        + heart(1098, 330, 74, "#F3B8A8", 14),
-    team: () => clover(1085, 262, 190, {fill: "#3A7536", mood: "none", turn: 12})
-        + clover(738, 262, 170, {fill: "#F6F6F6", turn: -10})
-        + clover(888, 372, 300, {turn: -4})
-        + clover(1062, 474, 200, {fill: "#F6F6F6", mood: "closed", turn: 8}),
-    heart: () => heart(905, 345, 440, "#C8452F", -6) + clover(905, 322, 230, {mood: "closed", turn: -6})
-        + heart(1110, 150, 70, "#C8452F", 16) + heart(700, 505, 50, "#C8452F", -18),
-    bag: () => `<path d="M812 268V212a93 93 0 0 1 186 0v56" fill="none" stroke="${INK}" stroke-width="18" stroke-linecap="round"/>
-        <path d="M735 246h340l30 300a26 26 0 0 1-26 28H731a26 26 0 0 1-26-28Z" fill="${PAPER}"/>
-        <circle cx="812" cy="284" r="11" fill="${INK}"/><circle cx="998" cy="284" r="11" fill="${INK}"/>` + clover(905, 426, 210),
-    question: () => bubble(745, 92, 350, 330, PAPER, "right")
-        + `<path d="M868 212a53 53 0 1 1 76 48c-18 9-24 19-24 38" fill="none" stroke="#4A3F7A" stroke-width="30" stroke-linecap="round"/><circle cx="920" cy="354" r="19" fill="#4A3F7A"/>`
-        + clover(790, 478, 210, {turn: -10}),
+    listen: () => bubble(925, 60, 210, 128, PAPER, "left")
+        + [0, 1, 2].map(i => `<circle cx="${980 + i * 50}" cy="124" r="13" fill="#1F4A37"/>`).join("")
+        + folio("care", 880, 372, 440, -4) + heart(1118, 330, 74, "#F3B8A8", 14),
+    team: () => folio("hello", 722, 250, 250, -6) + folio("cheer", 1080, 240, 250, 6) + folio("point", 900, 400, 380),
+    heart: () => heart(905, 345, 440, "#C8452F", -6) + folio("cheer", 905, 330, 330, -4)
+        + heart(1130, 130, 70, "#C8452F", 16) + heart(690, 525, 50, "#C8452F", -18),
+    bag: () => folio("cheer", 905, 214, 350)
+        // Folio looks out of the bag, whose front hides the feet
+        + `<path d="M735 296h340l30 250a26 26 0 0 1-26 28H731a26 26 0 0 1-26-28Z" fill="${PAPER}"/>
+        <path d="M842 352a63 63 0 0 0 126 0" fill="none" stroke="${INK}" stroke-width="14" stroke-linecap="round"/>
+        <circle cx="842" cy="348" r="11" fill="${INK}"/><circle cx="968" cy="348" r="11" fill="${INK}"/>`,
+    question: () => bubble(905, 60, 230, 220, PAPER, "left")
+        + `<g transform="translate(1020 172) scale(.62) translate(-906 -268)"><path d="M868 212a53 53 0 1 1 76 48c-18 9-24 19-24 38" fill="none" stroke="#4A3F7A" stroke-width="32" stroke-linecap="round"/><circle cx="920" cy="354" r="20" fill="#4A3F7A"/></g>`
+        + folio("think", 840, 384, 430, -4),
     document: () => `<g transform="rotate(5 905 320)"><path d="M757 92h222l74 74v368a22 22 0 0 1-22 22H757a22 22 0 0 1-22-22V114a22 22 0 0 1 22-22Z" fill="${PAPER}"/><path d="M979 92l74 74h-52a22 22 0 0 1-22-22Z" fill="#AEB9A5"/>`
         + line(778, 166, 150, INK, 20) + [226, 266, 306, 346].map((y, i) => line(778, y, [232, 214, 232, 130][i], "#C3CCBC")).join("") + "</g>"
-        + clover(1040, 476, 210, {turn: 10}),
-    lock: () => `<path d="M812 300V222a93 93 0 0 1 186 0v78" fill="none" stroke="#AFC1DC" stroke-width="34"/><rect x="725" y="282" width="360" height="286" rx="44" fill="#F4C95D"/>` + clover(905, 424, 218, {mood: "closed"}),
+        + folio("hello", 1060, 440, 300, 4),
+    lock: () => `<path d="M812 300V222a93 93 0 0 1 186 0v78" fill="none" stroke="#AFC1DC" stroke-width="34"/><rect x="725" y="282" width="360" height="286" rx="44" fill="#F4C95D"/>` + folio("calm", 905, 432, 290),
     partners: ({logo}) => logo
-        ? `<rect x="720" y="112" width="360" height="300" rx="44" fill="#FFFFFF"/><image href="${logo}" x="765" y="152" width="270" height="220" preserveAspectRatio="xMidYMid meet"/>` + clover(1062, 456, 230, {turn: 8})
-        : clover(800, 350, 270, {turn: -8}) + clover(1010, 300, 270, {fill: "#3A7536", mood: "none", turn: 10}) + heart(905, 190, 80, "#C8452F"),
-    letter: () => `<rect x="706" y="222" width="400" height="300" rx="28" fill="${PAPER}"/>` + clover(905, 232, 230, {turn: -5})
+        ? `<rect x="720" y="112" width="360" height="300" rx="44" fill="#FFFFFF"/><image href="${logo}" x="765" y="152" width="270" height="220" preserveAspectRatio="xMidYMid meet"/>` + folio("cheer", 1070, 440, 280, 6)
+        : folio("hello", 780, 370, 330, -4) + folio("cheer", 1036, 340, 330, 4) + heart(905, 130, 80, "#C8452F"),
+    letter: () => `<rect x="706" y="222" width="400" height="300" rx="28" fill="${PAPER}"/>` + folio("cheer", 905, 292, 350, -4)
         + `<path d="M706 262L906 412L1106 262V494a28 28 0 0 1-28 28H734a28 28 0 0 1-28-28Z" fill="#FFFFFF"/><path d="M716 512L872 386M1096 512L940 386" stroke="#E4DCD2" stroke-width="8" stroke-linecap="round"/>`,
-    phone: () => `<rect x="775" y="62" width="262" height="506" rx="46" fill="${INK}"/><rect x="791" y="78" width="230" height="474" rx="32" fill="#CFE5CC"/>` + clover(906, 252, 176, {mood: "closed"})
+    phone: () => `<rect x="775" y="62" width="262" height="506" rx="46" fill="${INK}"/><rect x="791" y="78" width="230" height="474" rx="32" fill="#CFE5CC"/>` + folio("hello", 906, 250, 220)
         + `<circle cx="906" cy="446" r="44" fill="#3A7536"/><path d="M888 430c0 22 14 36 36 36l6-14-13-8-6 5c-5-2-8-5-10-10l5-6-8-13Z" fill="${PAPER}"/>
         <path d="M738 190q-34 62 0 124M694 158q-52 94 0 188M1074 190q34 62 0 124M1118 158q52 94 0 188" fill="none" stroke="${GREEN}" stroke-width="14" stroke-linecap="round"/>`,
     solar: ({icon: name = "home"}) => `<circle cx="900" cy="322" r="196" fill="none" stroke="${PAPER}" stroke-width="26"/><circle cx="1038" cy="184" r="66" fill="${INK}"/><circle cx="1038" cy="184" r="42" fill="#F4C95D"/>`
@@ -87,8 +79,8 @@ const SCENES: Record<ShareArt, (page: {icon?: ShareIcon; logo?: string}) => stri
 function scene(art: ShareArt, page: {icon?: ShareIcon; logo?: string}) {
     const {bg, shade} = COLOURS[art];
     return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="${bg}"/>`
-        // The clover again, far larger than the picture: its leaves give the background its curves
-        + clover(905, 345, 900, {fill: shade, mood: "none", turn: 14}) + SCENES[art](page) + "</svg>";
+        // The association's clover, far larger than the picture: its leaves give the background its curves
+        + `<path transform="translate(905 345) rotate(14) scale(9) translate(-50 -49)" d="${CLOVER_PATH}" fill="${shade}"/>` + SCENES[art](page) + "</svg>";
 }
 
 const dataUri = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;

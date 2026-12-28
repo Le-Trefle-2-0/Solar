@@ -1,6 +1,6 @@
 "use client";
 
-import {Clover} from "@/components/errors/clover";
+import {Folio} from "@/components/folio";
 
 const CSS = `
 :root { color-scheme: light dark; --bg: #f6f6f6; --text: #202020; --soft: #525252; }
@@ -26,7 +26,7 @@ export default function GlobalError() {
         <title>Le site ne répond pas | Le Trèfle 2.0</title>
         <style dangerouslySetInnerHTML={{__html: CSS}}/>
         <main>
-            <Clover state="loose" width={150}/>
+            <Folio pose="broken" width={190}/>
             <h1>Le site n&apos;a pas pu s&apos;afficher</h1>
             <p>Le problème vient de notre côté, pas de votre appareil. Rechargez la page dans une minute.</p>
             <p><button type="button" onClick={() => window.location.reload()}>Recharger la page</button></p>
