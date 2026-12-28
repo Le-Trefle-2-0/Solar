@@ -753,7 +753,7 @@ export default function SettingsPage() {
                                             <p id="pseudo-help" className="text-xs text-muted-foreground">
                                                 {discordFields.name
                                                     ? "Suit votre pseudo Discord. Modifier votre pseudo arrête sa synchronisation avec Discord."
-                                                    : "Le nom affiché dans Solar. Laissé vide, c'est votre nom complet."}
+                                                    : "Le nom affiché dans Solar. Laissé vide, c'est votre nom complet, et votre prénom seul sur Discord (Chat bénévoles)."}
                                             </p>
                                         </div>
                                     </div>

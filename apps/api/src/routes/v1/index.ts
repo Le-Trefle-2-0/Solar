@@ -7,6 +7,7 @@ import {registerTicketsRoutes} from './tickets.js';
 import {registerKeysRoutes} from './keys.js';
 import {registerMessageRoutes} from './message.js';
 import {registerAttachmentRoutes} from './attachments.js';
+import {registerAvatarRoutes} from './avatars.js';
 import {registerReactionsRoutes} from './reactions.js';
 import {registerEventsRoutes} from './events.js';
 import {registerAdminRoutes} from './admin.js';
@@ -50,6 +51,7 @@ export async function registerV1Routes(app: FastifyInstance) {
     await registerKeysRoutes(app);
     await registerMessageRoutes(app);
     await registerAttachmentRoutes(app);
+    await registerAvatarRoutes(app);
     await registerScheduledMessagesRoutes(app);
     await registerTeamLoadRoutes(app);
     await registerReactionsRoutes(app);

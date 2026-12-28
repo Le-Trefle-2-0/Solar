@@ -55,8 +55,8 @@ export default async function VolunteerPrivacyPage() {
                                 <li><strong>Votre compte</strong> : nom, pseudo, adresse e-mail, rôles, photo de profil, moyens de connexion
                                     (mot de passe chiffré, clés de sécurité, double authentification, compte Discord si vous le liez).
                                     Si vous activez la synchronisation avec Discord, Solar y lit votre pseudo, votre photo et votre
-                                    bannière pour les afficher ; rien de Solar n&apos;est envoyé à Discord, ni votre nom complet ni vos
-                                    informations d&apos;adhésion.</li>
+                                    bannière pour les afficher ; cette synchronisation n&apos;envoie rien de Solar à Discord, ni votre nom
+                                    complet ni vos informations d&apos;adhésion.</li>
                                 <li><strong>Votre adhésion</strong> : prénom, nom, date de naissance, numéro de téléphone, adresse, pièce d&apos;identité et extrait de
                                     casier judiciaire (jusqu&apos;à leur validation seulement), ainsi que leur état de vérification.</li>
                                 <li><strong>Vos signatures</strong> : l&apos;acceptation de cette notice et des documents de l&apos;association
@@ -106,8 +106,8 @@ export default async function VolunteerPrivacyPage() {
                                 <li>l&apos;envoi des notifications sur téléphone (Expo, puis Apple ou Google), qui ne contiennent jamais le
                                     contenu d&apos;une écoute ;</li>
                                 <li>Discord, si vous y liez votre compte, et pour le « Chat bénévoles » quand il est relié à un salon
-                                    du serveur de l&apos;association : vos messages y sont copiés sous votre pseudo (jamais votre nom
-                                    complet), et ceux écrits sur Discord sont copiés dans Solar.</li>
+                                    du serveur de l&apos;association : vos messages y sont copiés sous votre pseudo, ou votre prénom si
+                                    vous n&apos;en avez pas choisi (jamais votre nom complet), avec votre photo de profil, et ceux écrits sur Discord sont copiés dans Solar.</li>
                             </ul>
                             <p className="mb-6">
                                 Certains de ces prestataires sont établis hors de l&apos;Union européenne ; les transferts sont alors encadrés par
