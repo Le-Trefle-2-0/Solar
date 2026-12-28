@@ -3,6 +3,7 @@ import {prisma} from '../prisma.js';
 import {attachmentContent} from './attachments.js';
 import {VOLUNTEERS_CHANNEL_ID} from './channelAccess.js';
 import {getDiscordCredentials} from './discordBotCredentials.js';
+import {memberAvatarUrl} from './memberAvatar.js';
 
 /**
  * The volunteers' chat ("Bénévoles") bridged with a channel of the association's Discord, so a
@@ -11,12 +12,12 @@ import {getDiscordCredentials} from './discordBotCredentials.js';
  *   /v1/bot/volunteers/messages). Written by someone whose Discord account is linked to Solar, it
  *   is that member's message; otherwise it keeps their Discord name and avatar (externalAuthor).
  * - Solar → Discord: each message written in Solar goes to the channel through a webhook the bot
- *   creates there, under the member's pseudo and, when their profile follows Discord, their
- *   Discord avatar.
+ *   creates there, under the member's pseudo (their first name when they have not chosen one) and
+ *   with their photo: the Discord one when their profile follows it, their Solar one otherwise.
  *
  * The channel is one of the server the bot is set up on (the same as the écoutes').
  *
- * Only pseudos go to Discord: never a full name nor anything of the membership.
+ * Only that name and photo go to Discord: never a full name nor anything of the membership.
  */
 
 export const VOLUNTEERS_BRIDGE_KEY = 'volunteers_discord_bridge';
@@ -63,6 +64,16 @@ export const bridgeActive = (b: VolunteersBridge) => b.enabled && !!b.channelId 
 const SHARED_CHANNELS: Record<string, string> = {'1': 'Discussion BE libre', benevoles: 'Chat bénévoles'};
 
 /**
+ * The name a member has on Discord: their pseudo, or their first name when they have not chosen
+ * one (Solar then shows their full name, which stays inside Solar).
+ */
+export function bridgeName(u: {displayUsername: string | null; firstName: string | null; name: string}): string | null {
+    const firstName = u.firstName?.trim() || u.name.trim().split(/\s+/)[0];
+    // An account named after its e-mail address: never sent
+    return u.displayUsername?.trim() || (firstName && !firstName.includes('@') ? firstName : null);
+}
+
+/**
  * "<@solarId>" mentions: the member's Discord mention when linked, "@pseudo" otherwise. "<#solarId>"
  * channel mentions: "#Discussion BE libre" or "#Chat bénévoles", and "#salon Solar" for any other
  * (an écoute's number never reaches Discord).
@@ -76,16 +87,15 @@ export function toDiscordText(content: string, discordIdOf: Map<string, string>,
         .replace(/<#([A-Za-z0-9_-]{1,128})>/g, (_, id: string) => `#${SHARED_CHANNELS[id] ?? 'salon Solar'}`);
 }
 
-/** A Solar message as Discord text: members mentioned by their Discord mention when linked, by their pseudo otherwise. */
+/** A Solar message as Discord text: members mentioned by their Discord mention when linked, by their name there otherwise. */
 async function discordText(content: string): Promise<{text: string; users: string[]}> {
     const ids = [...new Set([...content.matchAll(/<@([A-Za-z0-9_-]{1,128})>/g)].map(m => m[1]))];
     const mentioned = ids.length ? await prisma.user.findMany({
         where: {id: {in: ids}},
-        select: {id: true, name: true, displayUsername: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
+        select: {id: true, name: true, firstName: true, displayUsername: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
     }) : [];
     const discordIdOf = new Map(mentioned.flatMap(u => (u.accounts[0] ? [[u.id, u.accounts[0].accountId] as [string, string]] : [])));
-    // The pseudo only: the full name stays inside Solar, never on the bridged Discord channel
-    const nameOf = new Map(mentioned.map(u => [u.id, u.displayUsername || 'membre']));
+    const nameOf = new Map(mentioned.map(u => [u.id, bridgeName(u) ?? 'membre']));
     return {text: toDiscordText(content, discordIdOf, nameOf).slice(0, 2000), users: [...discordIdOf.values()]};
 }
 
@@ -126,25 +136,25 @@ export async function relayToDiscord(
 
     const author = await prisma.user.findUnique({
         where: {id: message.userId},
-        select: {name: true, displayUsername: true, discordSync: true, discordSyncImage: true, discordAvatarHash: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
+        select: {name: true, firstName: true, displayUsername: true, image: true, discordSync: true, discordSyncImage: true, discordAvatarHash: true, accounts: {where: {providerId: 'discord'}, select: {accountId: true}}},
     });
     if (!author) return null;
     const authorDiscordId = author.accounts[0]?.accountId;
 
     const {text, users} = await discordText(message.content);
 
-    // The Discord avatar, when the photo follows Discord (Solar's photos are not public URLs): the
-    // server's one when it came from the association's server
+    // The Discord avatar, when the photo follows Discord (the server's one when it came from the
+    // association's server); otherwise the Solar photo, at a signed address
     const [kind, hash] = (author.discordAvatarHash ?? '').split(':');
     const follows = author.discordSync && author.discordSyncImage && authorDiscordId && hash;
     const guildId = follows && kind === 'guild' ? (await getDiscordCredentials().catch(() => null))?.guildId : null;
     const avatarUrl = follows && kind === 'user' ? `https://cdn.discordapp.com/avatars/${authorDiscordId}/${hash}.webp?size=128`
         : follows && guildId ? `https://cdn.discordapp.com/guilds/${guildId}/users/${authorDiscordId}/avatars/${hash}.webp?size=128`
-            : undefined;
+            : memberAvatarUrl(message.userId, author.image);
 
     const payload = {
         content: text,
-        username: (author.displayUsername || 'Membre de Solar').slice(0, 80),
+        username: (bridgeName(author) ?? 'Membre de Solar').slice(0, 80),
         ...(avatarUrl ? {avatar_url: avatarUrl} : {}),
         // Pings only the members mentioned, never @everyone or roles
         allowed_mentions: {parse: [], users},

@@ -1,12 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {bridgeActive, bridgeSchema, parseBridge, toDiscordText} from './volunteersBridge.js';
+import {bridgeActive, bridgeName, bridgeSchema, parseBridge, toDiscordText} from './volunteersBridge.js';
 
 const HOOK = 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz_0123-ABC';
 
 test('mentions: the Discord mention of a linked member, the pseudo otherwise', () => {
     const text = toDiscordText('Salut <@u1> et <@u2> !', new Map([['u1', '111111111111111111']]), new Map([['u2', 'Marie']]));
     assert.equal(text, 'Salut <@111111111111111111> et @Marie !');
+});
+
+test('name on Discord: the pseudo, else the first name, never the full name nor an e-mail address', () => {
+    assert.equal(bridgeName({displayUsername: 'Rem', firstName: 'Rémy', name: 'Rémy Exemple'}), 'Rem');
+    assert.equal(bridgeName({displayUsername: null, firstName: 'Jean Marie', name: 'Jean Marie Exemple'}), 'Jean Marie');
+    assert.equal(bridgeName({displayUsername: '', firstName: null, name: 'Rémy Exemple'}), 'Rémy');
+    assert.equal(bridgeName({displayUsername: null, firstName: null, name: 'remy@example.org'}), null);
+    assert.equal(bridgeName({displayUsername: null, firstName: null, name: ''}), null);
 });
 
 test('channel mentions: the shared chats by name, any other unnamed (never an écoute on Discord)', () => {
