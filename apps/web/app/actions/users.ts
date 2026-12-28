@@ -17,7 +17,7 @@ import {escapeHtml} from "@/lib/security/escape";
 import {INVITATION_LINK_DAYS, RESET_LINK_PREFIX} from "@/lib/security/invitationLink";
 import {sendInvitationLink} from "@/lib/invitationMail";
 import type {InvitationInfo} from "@/lib/invitations";
-import {purgeDocuments} from "@/lib/security/documentRetention";
+import {approveDocuments, purgeDocuments} from "@/lib/security/documentRetention";
 import {listMissing, membershipFields, missingMembershipItems, normalizePhoneNumber} from "@/lib/membership";
 import {addYears} from "date-fns";
 import {pendingAgreements} from "@/lib/agreements";
@@ -32,7 +32,7 @@ const inviteSchema = z.object({
     requestMembership: z.boolean().default(true),
 });
 
-const DOCUMENT_CHANGED = "Le document a changé depuis son ouverture : rechargez la page pour voir le nouveau fichier.";
+const DOCUMENT_CHANGED = "Ce dossier a changé depuis son ouverture (document renvoyé ou déjà vérifié) : rechargez la page.";
 
 /** The volunteer's current file differs from the one the reviewer examined (#254). */
 function documentChanged(
@@ -268,7 +268,8 @@ export async function submitDocumentsAction(data: {
 }
 
 /**
- * Approves documents. `examinedFileIds` are the files the reviewer had on screen: if the volunteer
+ * Approves documents, and deletes their files at once: only the validation is kept, never the ID card
+ * nor the criminal record. `examinedFileIds` are the files the reviewer had on screen: if the volunteer
  * sent another file meanwhile, nothing is approved (#254).
  */
 export async function validateDocumentsAction(
@@ -288,38 +289,24 @@ export async function validateDocumentsAction(
     }
 
     try {
-        const updateData: any = {};
-        if (type === 'idCard' || type === 'all') {
-            updateData.idCardStatus = "validated";
-            updateData.idCardRejectReason = null;
-        }
-        if (type === 'casier' || type === 'all') {
-            updateData.casierStatus = "validated";
-            updateData.casierRejectReason = null;
-        }
-
-        // If both are validated, mark global status as validated
-        const user = await prisma.user.findUnique({where: {id: userId}});
+        const user = await prisma.user.findUnique({
+            where: {id: userId},
+            select: {idCardFileId: true, idCardStatus: true, casierFileId: true, casierStatus: true},
+        });
         if (!user) return {error: "User not found"};
         if (documentChanged(user, type, examinedFileIds)) return {error: DOCUMENT_CHANGED};
 
-        const newIdCardStatus = updateData.idCardStatus || user.idCardStatus;
-        const newCasierStatus = updateData.casierStatus || user.casierStatus;
+        // Once checked, the files are no longer needed: deleted with the validation
+        const approved = await approveDocuments(userId, user, type === 'all' ? ['idCard', 'casier'] : [type]);
+        if (!approved) return {error: DOCUMENT_CHANGED};
+        // Uploads left from an abandoned sending go too (#272)
+        await purgeDocuments([userId])
+            .catch(e => console.error("[validateDocumentsAction] document purge failed:", e));
 
-        if (newIdCardStatus === 'validated' && newCasierStatus === 'validated') {
-            updateData.documentsStatus = "validated";
-            updateData.documentsValidatedAt = new Date();
-        }
-
-        await prisma.user.update({
-            where: {id: userId},
-            data: updateData,
-        });
-
-        await notifyDocumentsUpdate(userId, updateData.documentsStatus || 'partial');
+        await notifyDocumentsUpdate(userId, approved.complete ? 'validated' : 'partial');
 
         // complete: every document now validated, the review is over
-        return {success: true, complete: updateData.documentsStatus === "validated"};
+        return {success: true, complete: approved.complete};
     } catch (e: any) {
         console.error("[validateDocumentsAction] Error:", e);
         return {error: "Les documents n'ont pas pu être validés."};
