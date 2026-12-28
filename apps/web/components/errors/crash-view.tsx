@@ -50,7 +50,7 @@ export function CrashView({error, retry, inApp, className}: {
 
     return (
         <ErrorView
-            state="loose"
+            pose="broken"
             title={text.title}
             className={className}
             actions={<>

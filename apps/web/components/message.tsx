@@ -49,6 +49,7 @@ import {
     ContextMenuSeparator,
     ContextMenuTrigger
 } from "@/components/ui/context-menu";
+import {errorText} from "@/lib/error-text";
 
 export function Message(props: {
     prevDate: number,
@@ -190,7 +191,7 @@ export function Message(props: {
             if (!res.success) return toast("Erreur lors de l'ajout de la réaction")
             socket?.emit("reaction", {channelId, reaction: res.reaction});
             // setReactionList((reactions) => [...reactions, res.reaction]);
-        });
+        }).catch(e => toast.error(errorText(e, "La réaction n'a pas pu être ajoutée.")));
     }
 
     const handleSaveEdit = async () => {

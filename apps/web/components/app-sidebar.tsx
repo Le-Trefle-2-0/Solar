@@ -255,7 +255,7 @@ export function AppSidebar({pendingDocsCount = 0, unreadChannelIds = [], pending
     ]
 
     useEffect(() => {
-        const updateSession = () => apiFetch('/v1/auth/get-session').then(res => setSession(res));
+        const updateSession = () => apiFetch('/v1/auth/get-session').then(res => setSession(res), () => undefined);
         updateSession();
 
         if (!socket) return;

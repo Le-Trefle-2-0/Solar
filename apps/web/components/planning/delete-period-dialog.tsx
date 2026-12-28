@@ -19,6 +19,7 @@ import {
 } from '@/components/ui';
 import {apiFetch} from '@/lib/api';
 import {periodBounds, periodSummary} from '@/lib/planning';
+import {errorText} from "@/lib/error-text";
 
 type Preview = { count: number; volunteers: number };
 
@@ -56,7 +57,7 @@ export function DeletePeriodDialog({defaultFrom, onDeleted}: { defaultFrom: Date
         let current = true;
         apiFetch(`/v1/events/period?${query}`)
             .then(res => { if (current) setLoaded({query, preview: {count: res.count ?? 0, volunteers: res.volunteers ?? 0}}); })
-            .catch(e => { if (current) toast.error(e?.message || "L'aperçu n'a pas pu être chargé."); });
+            .catch(e => { if (current) toast.error(errorText(e, "L'aperçu n'a pas pu être chargé.")); });
         return () => { current = false; };
     }, [open, query]);
 

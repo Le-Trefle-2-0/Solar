@@ -13,6 +13,7 @@ import {
     Send,
     ShieldAlert,
     TvMinimalPlay,
+    Plus,
     UserRoundPlus,
     X,
     ArrowLeft,
@@ -99,6 +100,8 @@ import {presenceLook} from "@/lib/presence";
 import {applyPresenceEvent, isDoNotDisturb, loadPresences, presenceOf, useNow, usePresences} from "@/lib/presence-store";
 import {ON_DUTY_EARLY_MS} from "@/lib/quiet-time";
 import {MentionWarningDialog, type QuietMention, ScheduleButton, ScheduledList, useScheduledMessages, whenLabel} from "@/components/chat-schedule";
+import {errorText} from "@/lib/error-text";
+import {LoadError} from "@/components/ui/load-error";
 
 /** "Nouveaux messages" divider: cleared once it has been fully on screen. One observer, cleaned up. */
 function UnreadSeparator({onSeen}: { onSeen: () => void }) {
@@ -135,6 +138,12 @@ function UnreadSeparator({onSeen}: { onSeen: () => void }) {
  * Suivi de permanence): the height of its box, no members' column, and keys typed on the page are
  * left to it.
  */
+/**
+ * The conversation's toolbar floats over it from tablets up. On phones it would cover the messages: a
+ * row above them, clear of the menu button.
+ */
+const TOOLBAR_ON_PHONES = "max-md:static max-md:order-first max-md:shrink-0 max-md:pl-10";
+
 export function Chat(props: { channelID: string, statusID: number, compact?: boolean }) {
     const {channelID, statusID, compact = false} = props;
     const [status, setStatus] = useState(statusID);
@@ -174,6 +183,8 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
     const {socket, setChannelID} = useSocket();
     const router = useRouter();
     const [emojiOpen, setEmojiOpen] = useState(false);
+    /** On phones, the buttons beside the box are shown on demand */
+    const [toolsOpen, setToolsOpen] = useState(false);
     const [gifOpen, setGifOpen] = useState(false);
     const [showTyping, setShowTyping] = useState(false);
     const [typingUsers, setTypingUsers] = useState<{ id: string; name: string; image: string | null }[]>([]);
@@ -191,6 +202,9 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
     const [chat, setChat] = useState<MsgWithID[]>([])
     const [availableCategories, setAvailableCategories] = useState<string[]>([]);
     const [loadingMessages, setLoadingMessages] = useState(true)
+    /** Several tries failed: said in the place of the messages, while the tries go on */
+    const [loadFailed, setLoadFailed] = useState(false)
+    const [loadAttempt, setLoadAttempt] = useState(0)
     const [skeletonItems, setSkeletonItems] = useState<{ nameW: number; line1W: number; line2W: number }[]>([])
     const INITIAL_LIMIT = 60
     const [hasMore, setHasMore] = useState(true)
@@ -297,7 +311,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
             return true;
         } catch (error) {
             console.error("Error saving message:", error);
-            toast.error((error as Error)?.message || "Le message n'a pas pu être envoyé. Réessayez.");
+            toast.error(errorText(error, "Le message n'a pas pu être envoyé. Réessayez."));
             return false;
         }
     };
@@ -356,7 +370,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
             void scheduled.reload();
             return true;
         } catch (error) {
-            toast.error((error as Error)?.message || "Le message n'a pas pu être programmé.");
+            toast.error(errorText(error, "Le message n'a pas pu être programmé."));
             return false;
         }
     };
@@ -910,6 +924,8 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
         let timer: NodeJS.Timeout | null = null;
         // Backoff between failed loads: doubles up to 10 s (local, so each retry sees the last value)
         let delay = 1000;
+        let failures = 0;
+        setLoadFailed(false);
 
         const load = async () => {
             if (cancelled) return;
@@ -923,6 +939,8 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                         if (res.success && res.members) {
                             setAllMembers(res.members.map((u: any) => ({...u, role: getHighestRole(u.role)})));
                         }
+                    })
+                    .catch(() => {
                     });
 
                 const data: MsgWithID[] = await apiFetch(`/v1/messages/${channelID}?limit=${INITIAL_LIMIT}`);
@@ -930,6 +948,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                 setChat(data);
                 setHasMore(Array.isArray(data) && data.length >= INITIAL_LIMIT);
                 setLoadingMessages(false);
+                setLoadFailed(false);
                 delay = 1000;
 
                 // Fetch supplemental data after messages succeed (best-effort)
@@ -951,7 +970,8 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
 
             } catch (e) {
                 if (cancelled) return;
-                // Keep skeleton visible and retry with exponential backoff
+                // A short cut goes unnoticed behind the skeleton; a lasting one is said. Tried again either way
+                if (++failures >= 2) setLoadFailed(true);
                 timer = setTimeout(() => {
                     if (!cancelled) load();
                 }, delay);
@@ -976,7 +996,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
             cancelled = true;
             if (timer) clearTimeout(timer);
         }
-    }, [channelID]);
+    }, [channelID, loadAttempt]);
 
     useEffect(() => {
         try {
@@ -1226,7 +1246,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                     forbidden: "Vous n'avez pas le droit d'attribuer les écoutes.",
                     not_present: "Ce bénévole n'a pas rejoint la permanence.",
                     busy: "Ce bénévole est déjà en écoute : une seule à la fois.",
-                } as Record<string, string>)[e.message] ?? e.message,
+                } as Record<string, string>)[e.message] ?? errorText(e, "Réessayez dans un instant."),
             });
         }).finally(() => setAssigning(false));
     }
@@ -1268,7 +1288,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                 socket?.emit('update')
             }, 2000)
         }).catch((e: Error) => {
-            toast.error("La transmission n'a pas été envoyée", {description: e.message === "forbidden" ? "Vous n'avez pas accès à cette écoute." : e.message});
+            toast.error("La transmission n'a pas été envoyée", {description: e.message === "forbidden" ? "Vous n'avez pas accès à cette écoute." : errorText(e, "Réessayez dans un instant.")});
         })
     }
 
@@ -1338,8 +1358,12 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                      aria-busy={loadingMessages || loadingOlder}>
                     {/* Room for the toolbars floating above (none in a direct conversation, which has its header,
                         nor in the permanence's chat in a panel, whose voice channel is in the panel's header) */}
-                    <div className={cn("shrink-0", isDirect || (compact && status === 0 && !isVolunteers && channelID !== "1") ? "h-2" : "h-28")}/>
-                    {loadingMessages ? (
+                    <div className={cn("shrink-0", isDirect || (compact && status === 0 && !isVolunteers && channelID !== "1") ? "h-2" : "h-2 md:h-28")}/>
+                    {loadingMessages && loadFailed ? (
+                        <LoadError className="my-8" title="Les messages n'ont pas pu être chargés"
+                                   detail="Le serveur ne répond pas. Un nouvel essai part tout seul dans quelques secondes."
+                                   onRetry={() => setLoadAttempt(n => n + 1)}/>
+                    ) : loadingMessages ? (
                         <div className="flex flex-col gap-4 px-2 py-2">
                             {skeletonItems.map((item, i) => (
                                 <div key={i} className="flex items-start gap-3">
@@ -1465,29 +1489,29 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                     // one too. Other channels: the écoute toolbar. The volunteers' chat and channel 1 can be
                     // emptied (#330); the permanence chat moves to the next permanence on its own
                     status === 0 ? (isVolunteers ? (
-                        <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
+                        <div className={cn("absolute top-6 right-6 flex flex-row gap-2 z-20", TOOLBAR_ON_PHONES)}>
                             <PermanenceVoiceControls channelId={channelID} label="Vocal du chat bénévoles"/>
                             <PurgeChannelButton channelId={channelID}/>
                         </div>
                     ) : channelID === "1" ? (
-                        <div className="absolute top-6 right-6 flex flex-row gap-2 z-20">
+                        <div className={cn("absolute top-6 right-6 flex flex-row gap-2 z-20", TOOLBAR_ON_PHONES)}>
                             <PurgeChannelButton channelId={channelID}/>
                         </div>
                     ) : !isDirect && !compact && (
                         // In a panel, the page around it has the presence, the trainees and the voice channel (in the panel's header)
-                        <div className="absolute right-6 flex flex-row flex-wrap justify-end gap-2 z-20 top-6 left-14 md:left-6">
+                        <div className={cn("absolute right-6 flex flex-row flex-wrap justify-end gap-2 z-20 top-6 left-14 md:left-6", TOOLBAR_ON_PHONES)}>
                             <SpectatePanel channelId={channelID} state={spectate} reload={reloadSpectate}/>
                             <PermanencePresence/>
                             <PermanenceVoiceControls channelId={channelID}/>
                         </div>
                     )) : observation ? (
-                        <div className="absolute top-6 left-14 md:left-6 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
+                        <div className={cn("absolute top-6 left-14 md:left-6 right-6 flex flex-row flex-wrap justify-end gap-2 z-20", TOOLBAR_ON_PHONES)}>
                             <ObservationBar request={observation} onEnded={reloadSpectate}/>
                             {timers}
                         </div>
                     ) :
                         // Wraps on narrow screens rather than running under the menu button
-                        <div className="absolute top-6 left-14 md:left-6 right-6 flex flex-row flex-wrap justify-end gap-2 z-20">
+                        <div className={cn("absolute top-6 left-14 md:left-6 right-6 flex flex-row flex-wrap justify-end gap-2 z-20", TOOLBAR_ON_PHONES)}>
                             {/* The referent: back to « Suivi de permanence », the écoute shrinking into its card there */}
                             {canAttribute && !compact && (
                                 <Button variant="outline" className="mr-auto" onClick={() => diveOut(router, channelID)}
@@ -1891,7 +1915,12 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                               setDragOver(false);
                               attachmentDrafts.add(e.dataTransfer.files);
                           } : undefined}
-                          className={cn('flex flex-row w-full gap-2 items-center rounded-lg', dragOver && 'ring-2 ring-primary ring-offset-2')}>
+                          className={cn('flex flex-row flex-wrap w-full gap-x-1 sm:gap-x-2 items-center rounded-lg sm:flex-nowrap', dragOver && 'ring-2 ring-primary ring-offset-2')}>
+                        <Button type="button" variant="ghost" size="icon" className="sm:hidden" aria-expanded={toolsOpen} aria-controls="message-tools"
+                                aria-label={toolsOpen ? "Masquer les options du message" : "Emoji, GIF, image, envoi programmé"}
+                                disabled={status == 3 || status == 4} onClick={() => setToolsOpen(o => !o)}>
+                            <Plus className={cn("transition-transform", toolsOpen && "rotate-45")} aria-hidden/>
+                        </Button>
                         {/* min-w-0: the box sizes itself to its text (field-sizing), placeholder included; without
                             it, a long placeholder widened the row until WebKit laid it out again on hover */}
                         <div className="relative flex-1 min-w-0">
@@ -2121,6 +2150,8 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                             />
                         </div>
 
+                        {/* Phones: under the box, and only once asked for: beside it they left it a few words wide */}
+                        <div id="message-tools" className={cn("sm:contents", toolsOpen ? "order-last flex basis-full justify-around pt-1" : "hidden")}>
                         <Popover onOpenChange={setEmojiOpen} open={emojiOpen}>
                             <PopoverTrigger asChild>
                                 <Button type="button" variant="ghost" size="icon" aria-label="Insérer un emoji" disabled={status == 3 || status == 4}>
@@ -2168,6 +2199,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                         {canSchedule && (
                             <ScheduleButton disabled={!currentMsg.trim() || attachmentDrafts.drafts.length > 0} onSchedule={scheduleDraft}/>
                         )}
+                        </div>
                         <Button type="submit" variant="ghost" size="icon" aria-label="Envoyer le message" disabled={status == 3 || status == 4}>
                             <Send aria-hidden/>
                         </Button>
@@ -2301,7 +2333,10 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                         )}
                     </div>
                     <small className="text-sm leading-none font-medium">
-                        {presenceShown
+                        {allMembers.length === 0
+                            // Whoever reads this is a member: none means not read yet
+                            ? (loadFailed ? "Membres indisponibles" : "Chargement des membres…")
+                            : presenceShown
                             ? `${onlineMemberCount} membre${onlineMemberCount >= 2 ? "s" : ""} connecté${onlineMemberCount >= 2 ? "s" : ""}`
                             : `${allMembers.length} membre${allMembers.length >= 2 ? "s" : ""}`}
                     </small>
@@ -2355,12 +2390,11 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                                             name={user.username}
                                             image={user.image}
                                             className={cn(
-                                                "flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-opacity",
-                                                !user.isOnline && "opacity-50"
+                                                "flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700",
                                             )}
                                         >
                                             <div className="relative">
-                                                <Avatar className="h-8 w-8 rounded-lg border">
+                                                <Avatar className={cn("h-8 w-8 rounded-lg border", !user.isOnline && "grayscale")}>
                                                     <AvatarImage src={user.image || ""} alt={user.username}/>
                                                     <AvatarFallback
                                                         className="rounded-lg bg-primary text-primary-foreground font-bold">
@@ -2377,8 +2411,8 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                                                     );
                                                 })()}
                                             </div>
-                                            <span className="text-sm text-gray-900 dark:text-gray-100 truncate"
-                                                  style={colorOf(user.role) ? {color: colorOf(user.role)!} : undefined}>
+                                            <span className={cn("text-sm truncate", user.isOnline ? "text-foreground" : "text-muted-foreground")}
+                                                  style={user.isOnline && colorOf(user.role) ? {color: colorOf(user.role)!} : undefined}>
                                                 {user.username}
                                             </span>
                                         </MemberProfileCard>

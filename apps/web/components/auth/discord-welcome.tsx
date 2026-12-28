@@ -6,6 +6,7 @@ import {toast} from "sonner";
 import {Button} from "@/components/ui/button";
 import {authClient} from "@/lib/auth-client";
 import {beginDiscordWelcomeAction, invitationForTokenAction} from "@/app/actions/discord-welcome";
+import {errorText} from "@/lib/error-text";
 
 /** A long random password, never shown: it only opens the first session before Discord is linked. */
 function throwawayPassword(): string {
@@ -37,9 +38,9 @@ export function DiscordWelcome({token}: {token: string}) {
             // The invitation's link opens the first session...
             const password = throwawayPassword();
             const reset = await authClient.resetPassword({newPassword: password, token});
-            if (reset.error) throw new Error(reset.error.message || "Ce lien d'invitation n'est plus valable");
+            if (reset.error) throw new Error(errorText(reset.error, "Ce lien d'invitation n'est plus valable"));
             const signedIn = await authClient.signIn.email({email: invitation.email, password});
-            if (signedIn.error) throw new Error(signedIn.error.message || "Connexion impossible");
+            if (signedIn.error) throw new Error(errorText(signedIn.error, "Connexion impossible"));
             await beginDiscordWelcomeAction();
             // ...then Discord is linked; the password is removed when coming back
             const linked = await authClient.linkSocial({
@@ -48,7 +49,7 @@ export function DiscordWelcome({token}: {token: string}) {
                 // Cancelled or refused: the same page says so, instead of Better Auth's error page
                 errorCallbackURL: "/auth/discord-welcome",
             });
-            if (linked.error) throw new Error(linked.error.message || "Discord n'a pas pu être associé");
+            if (linked.error) throw new Error(errorText(linked.error, "Discord n'a pas pu être associé"));
         } catch (e) {
             toast.error((e as Error).message);
             setBusy(false);

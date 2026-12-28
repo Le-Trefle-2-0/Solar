@@ -318,7 +318,7 @@ export function PlanningView() {
                                                             <button type="button" onClick={() => openWeek(day)}
                                                                     title={`${format(new Date(e.start), 'HH:mm')}–${format(new Date(e.end), 'HH:mm')} · ${cancelled ? 'annulée' : s.label}`}
                                                                     className={cn("flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] hover:bg-muted",
-                                                                        mine && !cancelled && "bg-main/15 font-medium", cancelled && "opacity-70")}>
+                                                                        mine && !cancelled && "bg-main/15 font-medium", cancelled && "opacity-85")}>
                                                                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full",
                                                                     cancelled ? "border border-muted-foreground" : STAFFING_DOT[s.tone])}/>
                                                                 <span className={cn("tabular-nums", cancelled && "line-through")}>{format(new Date(e.start), "HH'h'mm")}</span>

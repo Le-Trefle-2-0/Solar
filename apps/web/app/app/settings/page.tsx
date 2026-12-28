@@ -70,6 +70,8 @@ import {cn} from "@/lib/utils";
 import {setFirstPasswordAction} from "@/app/actions/account-security";
 import {authErrorMessage} from "@/lib/authErrors";
 import {useTour} from "@/components/tour/tour-provider";
+import {errorText} from "@/lib/error-text";
+import {LoadError} from "@/components/ui/load-error";
 
 /** How long the settings take to go back behind the app when closed (settings-out in globals.css) */
 const SETTINGS_OUT_MS = 150;
@@ -142,7 +144,7 @@ export default function SettingsPage() {
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [close]);
-    const {data: session, isPending} = useSession();
+    const {data: session, isPending, refetch: refetchSession} = useSession();
     const [loading, setLoading] = useState(false);
 
     // 2FA States
@@ -215,8 +217,20 @@ export default function SettingsPage() {
         }
     }, [session]);
 
-    if (isPending) return null;
-    if (!session) return null;
+    // Never a blank window: Escape and the cross still close it
+    if (!session) {
+        return (
+            <div role="region" aria-label="Paramètres" className="fixed inset-0 z-40 flex items-center justify-center bg-background p-4">
+                <button type="button" onClick={close} aria-label="Fermer les paramètres"
+                        className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-full border border-foreground/30 hover:bg-foreground/10">
+                    <X className="size-4" aria-hidden/>
+                </button>
+                {isPending
+                    ? <p role="status" className="text-sm text-muted-foreground">Chargement…</p>
+                    : <LoadError title="Vos paramètres n'ont pas pu être chargés" onRetry={() => void refetchSession()}/>}
+            </div>
+        );
+    }
 
     const user = session.user;
 
@@ -251,7 +265,7 @@ export default function SettingsPage() {
             setLoading(false);
 
             if (error) {
-                toast.error(error.message || "Erreur lors de la mise à jour de l'image");
+                toast.error(errorText(error, "Erreur lors de la mise à jour de l'image"));
             } else {
                 toast.success("Photo de profil mise à jour");
                 if (discordFields.image) setSyncRefresh(n => n + 1);
@@ -283,7 +297,7 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
-            toast.error(error.code === "INVALID_DISPLAY_USERNAME" ? PSEUDO_ERROR : error.message || "Erreur lors de la mise à jour");
+            toast.error(error.code === "INVALID_DISPLAY_USERNAME" ? PSEUDO_ERROR : errorText(error, "Erreur lors de la mise à jour"));
         } else {
             toast.success("Profil mis à jour avec succès");
             if (pseudoChanged && discordFields.name) setSyncRefresh(n => n + 1);
@@ -308,7 +322,7 @@ export default function SettingsPage() {
             if (error.code === "SESSION_NOT_FRESH") {
                 return void askToSignInAgain("Par sécurité, reconnectez-vous avant de changer d'adresse e-mail.", "account");
             }
-            toast.error(error.message || "Erreur lors du changement d'e-mail");
+            toast.error(errorText(error, "Erreur lors du changement d'e-mail"));
         } else {
             toast.success("Un e-mail de confirmation a été envoyé à votre nouvelle adresse");
         }
@@ -431,7 +445,7 @@ export default function SettingsPage() {
             if ("code" in error && error.code === "SESSION_NOT_FRESH") {
                 setIsTwoFactorDialogOpen(false);
                 resetTwoFactorStates();
-                return void askToSignInAgain(error.message || "Par sécurité, reconnectez-vous avec Discord, puis activez la double authentification.", "security");
+                return void askToSignInAgain(errorText(error, "Par sécurité, reconnectez-vous avec Discord, puis activez la double authentification."), "security");
             }
             toast.error(passwordError(error, "La double authentification n'a pas pu être activée."));
             setTwoFactorStep("password");
@@ -565,7 +579,7 @@ export default function SettingsPage() {
         setLoading(false);
 
         if (error) {
-            toast.error(error.message || "Erreur lors de la déconnexion");
+            toast.error(errorText(error, "Erreur lors de la déconnexion"));
         } else {
             toast.success("Session révoquée");
             fetchSessions();
@@ -585,7 +599,7 @@ export default function SettingsPage() {
             if (error.code === "SESSION_NOT_FRESH") {
                 return void askToSignInAgain("Par sécurité, reconnectez-vous avant d'associer Discord.", "account");
             }
-            toast.error(error.message || "Erreur lors de l'association Discord");
+            toast.error(errorText(error, "Erreur lors de l'association Discord"));
         }
     };
 
@@ -624,8 +638,8 @@ export default function SettingsPage() {
                 <Tabs value={section} onValueChange={openSection} orientation="vertical"
                       className="flex h-full w-full flex-col gap-0 md:flex-row">
                     {/* The menu: a column on the left (its grey reaching the window's edge); a row on phones */}
-                    <aside className="relative shrink-0 border-b bg-muted/70 md:flex md:flex-[1_0_232px] md:justify-end md:overflow-y-auto md:border-b-0">
-                        <div className="overflow-x-auto pr-14 md:w-[232px] md:overflow-visible md:py-14 md:pl-5 md:pr-2">
+                    <aside className="relative flex shrink-0 items-center border-b bg-muted/70 md:items-stretch md:flex-[1_0_232px] md:justify-end md:overflow-y-auto md:border-b-0">
+                        <div className="min-w-0 flex-1 overflow-x-auto md:w-[232px] md:flex-none md:overflow-visible md:py-14 md:pl-5 md:pr-2">
                             <p className="hidden px-2.5 pb-4 text-lg font-semibold md:block">Paramètres</p>
                             <TabsList aria-label="Sections des paramètres"
                                       className="flex h-auto w-max items-stretch justify-start gap-1 rounded-none border-0 bg-transparent p-2 shadow-none md:w-full md:flex-col md:gap-0.5 md:p-0">
@@ -661,7 +675,7 @@ export default function SettingsPage() {
                         </div>
                         {/* Phones: closing sits at the end of the menu's row */}
                         <button type="button" onClick={close} aria-label="Fermer les paramètres"
-                                className="absolute right-2 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full border border-foreground/30 text-foreground/70 hover:bg-foreground/10 md:hidden">
+                                className="mx-2 flex size-9 shrink-0 items-center justify-center rounded-full border border-foreground/30 text-foreground/70 hover:bg-foreground/10 md:hidden">
                             <X className="size-4" aria-hidden/>
                         </button>
                     </aside>
@@ -681,7 +695,7 @@ export default function SettingsPage() {
                             </CardHeader>
                             <CardContent className="space-y-6">
                                 <form onSubmit={handleUpdateProfile} className="space-y-4">
-                                    <div className="flex items-center gap-6 pb-4">
+                                    <div className="flex flex-wrap items-center gap-x-6 gap-y-4 pb-4">
                                         <Avatar className="h-24 w-24 border-2 border-main">
                                             <AvatarImage src={user.image || ""} alt={user.name}/>
                                             <AvatarFallback className="text-2xl bg-primary text-primary-foreground">

@@ -861,7 +861,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     <Button
                         variant="outline"
                         size="sm"
-                        className="h-9 gap-1 text-amber-600 border-amber-200 hover:bg-amber-50"
+                        className="h-9 gap-1 text-amber-800 border-amber-300 hover:bg-amber-50 dark:text-amber-300 dark:border-amber-700 dark:hover:bg-amber-950"
                         onClick={() => setAllRenewalAlertOpen(true)}
                     >
                         <FileClock size={16}/> Renouvellement général
@@ -1071,7 +1071,39 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     setRowSelection({});
                 }}
             />
-            <div className="rounded-md border">
+            {/* Phones: one card per volunteer, where the table showed little more than names */}
+            <ul className="space-y-3 md:hidden" aria-label="Bénévoles">
+                {table.getRowModel().rows.map(row => {
+                    const cells = row.getVisibleCells();
+                    const cell = (id: string) => {
+                        const c = cells.find(x => x.column.id === id);
+                        return c && flexRender(c.column.columnDef.cell, c.getContext());
+                    };
+                    return (
+                        <li key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}
+                            className="rounded-xl border bg-card p-3 data-[state=selected]:border-primary data-[state=selected]:bg-primary/10">
+                            <div className="flex items-center gap-3">
+                                {cell("select")}
+                                <div className="min-w-0 flex-1">
+                                    <div className="truncate text-base">{cell("name")}</div>
+                                    {columnVisibility.email !== false && <p className="truncate text-sm text-muted-foreground">{row.original.email}</p>}
+                                </div>
+                                {cell("actions")}
+                            </div>
+                            <dl className="mt-3 grid gap-2 border-t pt-3 text-sm">
+                                {cells.filter(c => !["select", "name", "email", "actions"].includes(c.column.id)).map(c => (
+                                    <div key={c.id} className="flex min-w-0 items-center justify-between gap-3">
+                                        <dt className="shrink-0 text-muted-foreground">{COLUMN_LABELS[c.column.id] ?? c.column.id}</dt>
+                                        <dd className="min-w-0 text-right">{flexRender(c.column.columnDef.cell, c.getContext())}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </li>
+                    );
+                })}
+                {!table.getRowModel().rows.length && <li className="rounded-xl border p-8 text-center text-sm">Aucun résultat</li>}
+            </ul>
+            <div className="hidden rounded-md border md:block">
                 <Table>
                     <TableHeader>
                         {table.getHeaderGroups().map((headerGroup) => (

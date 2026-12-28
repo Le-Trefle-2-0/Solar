@@ -11,6 +11,7 @@ import {useSocket} from "@/context/Socket";
 import {usePermissions} from "@/hooks/use-permissions";
 import {useVoiceStatus} from "@/hooks/use-voice-status";
 import {cn} from "@/lib/utils";
+import {errorText} from "@/lib/error-text";
 
 /**
  * An open voice channel, like a Discord one, for every volunteer: a permanence's, or the
@@ -129,7 +130,7 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
             // Where the person comes from is not the volunteer's business: the same words either way
             toast.success("Écoute passée en vocal : la personne est invitée à rejoindre l'appel.");
         } catch (e: any) {
-            toast.error(e?.message || "Impossible de passer en vocal");
+            toast.error(errorText(e, "Impossible de passer en vocal"));
         } finally {
             setBusy(false);
         }
@@ -150,7 +151,7 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
             setLink(null);
             toast.success("Vocal arrêté : l'écoute continue par écrit.");
         } catch (e: any) {
-            toast.error(e?.message || "Impossible d'arrêter le vocal");
+            toast.error(errorText(e, "Impossible d'arrêter le vocal"));
         } finally {
             setBusy(false);
         }
@@ -172,7 +173,7 @@ export function TicketVoiceControls({channelId, status, voice, assignedUserId, c
                 });
             }
         } catch (e: any) {
-            toast.error(e?.message || "Impossible de demander du soutien");
+            toast.error(errorText(e, "Impossible de demander du soutien"));
         } finally {
             setBusy(false);
         }

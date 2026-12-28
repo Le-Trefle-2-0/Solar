@@ -45,6 +45,7 @@ import {useSocket} from "@/context/Socket";
 import {useVoice} from "@/context/Voice";
 import {apiFetch} from "@/lib/api";
 import {cn} from "@/lib/utils";
+import {LoadError} from "@/components/ui/load-error";
 
 /**
  * "Suivi de permanence" (#338): the active manager runs the permanence from here. A board of
@@ -691,6 +692,8 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     const {join: joinVoice} = useVoice();
     // What the server says; on the fictional board (`demoAt`: when it was opened), its own data instead
     const [livePresence, setPresence] = useState<PresenceState | null>(null);
+    /** The last reading failed: what is shown, if anything, may be out of date */
+    const [failed, setFailed] = useState(false);
     const [liveTickets, setTickets] = useState<BoardTicket[]>([]);
     const {state: spectate, reload: reloadSpectate} = useSpectate();
     const [liveToday, setToday] = useState<Today | null>(null);
@@ -784,11 +787,22 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     const liveSupport = useSupportRequests();
 
     const load = useCallback(() => Promise.all([
-        apiFetch("/v1/permanence/presence").then(setPresence, () => undefined),
+        apiFetch("/v1/permanence/presence").then(res => {
+            setPresence(res);
+            return true;
+        }, () => false),
         apiFetch("/v1/permanence/reception").then(setReception, () => undefined),
         // The active managers only: anyone else gets nothing (#333)
-        apiFetch("/v1/permanence/board").then(res => setTickets(res?.tickets ?? []), () => setTickets([])),
-    ]), []);
+        apiFetch("/v1/permanence/board").then(res => {
+            setTickets(res?.tickets ?? []);
+            return true;
+        }, e => {
+            // Refused: not for this reader. Otherwise the écoutes last read stay, never "none"
+            if (e?.status !== 401 && e?.status !== 403) return false;
+            setTickets([]);
+            return true;
+        }),
+    ]).then(([presenceRead, , boardRead]) => setFailed(!presenceRead || !boardRead)), []);
 
     useEffect(() => {
         const first = setTimeout(() => void load(), 0);
@@ -829,6 +843,10 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
             .then((res: Today) => setToday({volume: res.volume, totalDuration: res.totalDuration}), () => undefined);
     }, [mayStats]);
 
+    if (!livePresence && failed) {
+        return <LoadError title="La permanence n'a pas pu être chargée" onRetry={() => void load()}/>;
+    }
+
     if (!livePresence || !layoutReady) {
         return (
             <div className="space-y-4">
@@ -863,6 +881,11 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
         </div>
     ) : null;
 
+    const stale = failed && !demo ? (
+        <LoadError inline title="L'affichage n'est peut-être plus à jour" onRetry={() => void load()}
+                   detail="Le serveur ne répond pas. Un nouvel essai part chaque minute."/>
+    ) : null;
+
     const {permanence, team} = presence;
     if (!permanence) {
         // Closed early by mistake, or the team is back: it runs again until its planned end
@@ -890,6 +913,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
         };
         return (
             <>
+                {stale}
                 <Card>
                     <CardHeader>
                         <CardTitle>{closed ? "Permanence fermée" : "Aucune permanence en cours"}</CardTitle>
@@ -918,7 +942,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
     if (!presence.me?.manager) {
         const managers = presence.managers ?? [];
         return (
-            <Card>
+            <>{stale}<Card>
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2"><ShieldCheck className="size-5" aria-hidden/> Réservé au référent de la permanence</CardTitle>
                     <CardDescription>
@@ -930,7 +954,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4"><PermanencePresence/>{arrangeOffline}</CardContent>
-            </Card>
+            </Card></>
         );
     }
 
@@ -1395,6 +1419,7 @@ export function LiveView({mayStats}: { mayStats: boolean }) {
             <div className="flex min-w-0 flex-1 flex-col gap-4 xl:min-h-0">
                 {confirmDialog}
                 {reinforcementDialog}
+                {stale}
 
                 {/* The permanence in one line, who runs it and the team, the frequent actions; the rare ones in « ⋯ ».
                     Hidden while arranging (kept, not reloaded), the bar to arrange in its place */}

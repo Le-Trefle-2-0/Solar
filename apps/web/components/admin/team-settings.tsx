@@ -50,6 +50,7 @@ import {
     SelectValue,
     Checkbox
 } from "@/components/ui";
+import {errorText} from "@/lib/error-text";
 
 interface TeamPerson {
     id: string;
@@ -240,7 +241,7 @@ export function TeamSettings() {
             fetchData();
             return res.person as TeamPerson;
         } catch (error: any) {
-            toast.error("Import impossible", {description: error?.message});
+            toast.error("Import impossible", {description: errorText(error, "Réessayez dans un instant.")});
             return null;
         } finally {
             setSaving(false);
@@ -258,7 +259,7 @@ export function TeamSettings() {
             if (editingPerson?.id === id) setEditingPerson(person);
             fetchData();
         } catch (error: any) {
-            toast.error("Synchronisation impossible", {description: error?.message});
+            toast.error("Synchronisation impossible", {description: errorText(error, "Réessayez dans un instant.")});
         } finally {
             setSyncingId(null);
         }
@@ -277,7 +278,7 @@ export function TeamSettings() {
             if (editingPerson?.id === id) setEditingPerson({...editingPerson, discordId: null, discordSyncedAt: null, discordSyncError: null});
             fetchData();
         } catch (error: any) {
-            toast.error("Erreur", {description: error?.message});
+            toast.error("Erreur", {description: errorText(error, "Réessayez dans un instant.")});
         } finally {
             setSaving(false);
         }

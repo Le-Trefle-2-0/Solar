@@ -14,6 +14,7 @@ import "@blocknote/shadcn/style.css";
 import "@blocknote/core/fonts/inter.css";
 import {ScheduleDialog, SendConfirmationDialog} from "./newsletter-dialogs";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
+import {errorText} from "@/lib/error-text";
 
 // Dynamically import BlockNote to avoid SSR issues
 const BlockNoteEditor = dynamic(() => import("@blocknote/shadcn").then(m => m.BlockNoteView), {ssr: false});
@@ -144,7 +145,7 @@ export default function NewsletterEditorInner({id, initialNewsletter, volunteerC
                 scheduledAt: scheduledAtOverride || prev.scheduledAt
             }));
         } catch (error: any) {
-            toast.error("Erreur lors de l'enregistrement: " + error.message);
+            toast.error(errorText(error, "La newsletter n'a pas pu être enregistrée."));
         } finally {
             setSaving(false);
         }
@@ -176,7 +177,7 @@ export default function NewsletterEditorInner({id, initialNewsletter, volunteerC
             setNewsletter((prev: any) => ({...prev, status: 'sent'}));
             setSendDialogOpen(false);
         } catch (error: any) {
-            toast.error("Erreur lors de l'envoi: " + error.message);
+            toast.error(errorText(error, "La newsletter n'a pas pu être envoyée."));
         } finally {
             setSending(false);
         }
@@ -199,11 +200,11 @@ export default function NewsletterEditorInner({id, initialNewsletter, volunteerC
                     scheduledAt: date.toISOString()
                 })
             });
-            toast.success("Newsletter programmée pour le " + date.toLocaleString());
+            toast.success("Newsletter programmée pour le " + date.toLocaleString("fr-FR", {dateStyle: "long", timeStyle: "short"}));
             setNewsletter((prev: any) => ({...prev, status: 'scheduled', scheduledAt: date.toISOString()}));
             setScheduleDialogOpen(false);
         } catch (error: any) {
-            toast.error("Erreur lors de la programmation: " + error.message);
+            toast.error(errorText(error, "La newsletter n'a pas pu être programmée."));
         } finally {
             setSaving(false);
         }
@@ -218,7 +219,7 @@ export default function NewsletterEditorInner({id, initialNewsletter, volunteerC
             toast.success("Programmation annulée");
             setNewsletter((prev: any) => ({...prev, status: 'draft', scheduledAt: null}));
         } catch (error: any) {
-            toast.error("Erreur lors de l'annulation: " + error.message);
+            toast.error(errorText(error, "La programmation n'a pas pu être annulée."));
         } finally {
             setSaving(false);
         }

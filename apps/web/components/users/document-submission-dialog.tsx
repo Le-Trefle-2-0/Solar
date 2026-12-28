@@ -226,12 +226,12 @@ export function DocumentSubmissionDialog({
                                 : "Pour accéder à la plateforme, vous devez soumettre vos informations administratives."}
                     </DialogDescription>
                     {user?.idCardStatus === 'rejected' && (
-                        <div className="p-2 bg-red-50 border border-red-200 rounded text-xs text-red-600">
+                        <div className="p-2 bg-red-50 border border-red-200 rounded text-xs text-red-800">
                             <strong>Pièce d'identité refusée :</strong> {user.idCardRejectReason}
                         </div>
                     )}
                     {user?.casierStatus === 'rejected' && (
-                        <div className="p-2 bg-red-50 border border-red-200 rounded text-xs text-red-600 mt-2">
+                        <div className="p-2 bg-red-50 border border-red-200 rounded text-xs text-red-800 mt-2">
                             <strong>Casier judiciaire refusé :</strong> {user.casierRejectReason}
                         </div>
                     )}

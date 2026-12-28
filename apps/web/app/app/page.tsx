@@ -357,7 +357,7 @@ function WeekList({week, now}: {week: HomeWeekEvent[]; now: Date}) {
                                                       e.mine && "border-main/60 bg-main/15 font-medium")}>
                                                 {span(e.start, e.end)}
                                                 {e.goal > 0 && (
-                                                    <span className={cn(full ? "text-muted-foreground" : "text-amber-700 dark:text-amber-400")}>
+                                                    <span className={cn(full ? "text-muted-foreground" : "text-amber-800 dark:text-amber-400")}>
                                                         {e.filled}/{e.goal}
                                                     </span>
                                                 )}
@@ -378,7 +378,7 @@ function WeekList({week, now}: {week: HomeWeekEvent[]; now: Date}) {
 function Stat({label, value, alert}: {label: string; value: number; alert?: boolean}) {
     return (
         <div className={cn("rounded-xl border bg-background/70 px-3 py-2.5", alert && "border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/40")}>
-            <dd className={cn("text-2xl font-bold tabular-nums", alert && "text-amber-700 dark:text-amber-300")}>{value}</dd>
+            <dd className={cn("text-2xl font-bold tabular-nums", alert && "text-amber-800 dark:text-amber-300")}>{value}</dd>
             <dt className="text-xs text-muted-foreground">{label}</dt>
         </div>
     );
@@ -461,7 +461,7 @@ function TodoRow({todo, now}: {todo: HomeTodo; now: Date}) {
     })();
     const tones = {
         green: "bg-main/15 text-[#3b7037] dark:text-main",
-        amber: "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
+        amber: "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
         blue: "bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300",
         muted: "bg-muted text-muted-foreground",
     };
@@ -508,7 +508,7 @@ function ShiftRow({shift, now, canLeave}: {shift: HomeShift; now: Date; canLeave
                     {shift.withdrawal
                         ? <Badge variant="outline">Départ demandé</Badge>
                         : shift.status === "pending"
-                            ? <Badge variant="outline" className="border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-300">En attente</Badge>
+                            ? <Badge variant="outline" className="border-amber-300 text-amber-800 dark:border-amber-700 dark:text-amber-300">En attente</Badge>
                             : <span className="text-xs text-muted-foreground">{relative(shift.start, now)}</span>}
                 </span>
             </span>
@@ -536,7 +536,7 @@ function NeedRow({need, now, canJoin}: {need: HomeNeed; now: Date; canJoin: bool
             <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{dayLabel(need.start, now)} · {span(need.start, need.end)}</span>
                 <span className="block truncate text-sm text-muted-foreground">{need.title}</span>
-                <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
+                <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-400">
                     {need.slots.map(s => `il manque ${s.left} · ${slotName(s)}`).join(" — ")}
                 </span>
             </span>
