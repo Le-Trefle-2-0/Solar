@@ -96,7 +96,8 @@ export function InvitationsDialog({users, onSent}: {
     const needHelp = all.filter(u => NEEDS_HELP.includes(stateOf(u))).length;
     // Those of before 1.2.0: a link of one hour, long expired, and no reminder until sent again
     const toRestart = all.filter(u => stateOf(u) === "unknown");
-    const [confirming, setConfirming] = useState(false);
+    /** Several e-mails leave at once: which of the two buttons waits for its second click */
+    const [confirming, setConfirming] = useState<"restart" | "list" | null>(null);
     const text = search.trim().toLowerCase();
     const list = all.filter(u => (shown === "all" || stateOf(u) === shown)
         && (!text || u.name.toLowerCase().includes(text) || u.email.toLowerCase().includes(text)));
@@ -132,12 +133,15 @@ export function InvitationsDialog({users, onSent}: {
         ...INVITATION_STATES.map(s => ({...s, count: counts.get(s.value) ?? 0})).filter(s => s.count || s.value === shown)];
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={next => {
+            setOpen(next);
+            setConfirming(null);
+        }}>
             <DialogTrigger asChild>
                 <Button variant="outline" className="gap-1">
                     <MailQuestion/> Invitations
                     {needHelp > 0 && (
-                        <span className="rounded bg-amber-600 px-1.5 text-xs leading-5 text-white" title={`${needHelp} à aider`} suppressHydrationWarning>{needHelp}</span>
+                        <span className="rounded bg-amber-700 px-1.5 text-xs leading-5 text-white" title={`${needHelp} à aider`} suppressHydrationWarning>{needHelp}</span>
                     )}
                 </Button>
             </DialogTrigger>
@@ -160,32 +164,46 @@ export function InvitationsDialog({users, onSent}: {
                                         ? <><strong>{toRestart.length} invitations</strong> datent d&apos;avant le suivi : leurs liens ne duraient qu&apos;une heure. Relancez-les pour envoyer à chaque personne un lien valable 14 jours, suivi et rappelé.</>
                                         : <><strong>1 invitation</strong> date d&apos;avant le suivi : son lien ne durait qu&apos;une heure. Relancez-la pour envoyer un lien valable 14 jours, suivi et rappelé.</>}
                                 </p>
-                                {confirming && !sending.size && <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>Annuler</Button>}
+                                {confirming === "restart" && !sending.size && <Button variant="ghost" size="sm" onClick={() => setConfirming(null)}>Annuler</Button>}
                                 <Button size="sm" disabled={sending.size > 0} onClick={() => {
-                                    if (!confirming) return setConfirming(true);
-                                    setConfirming(false);
+                                    if (confirming !== "restart") return setConfirming("restart");
+                                    setConfirming(null);
                                     void send(toRestart.map(u => u.id));
                                 }}>
                                     {sending.size > 0 ? <Loader2 className="animate-spin"/> : <Send/>}
-                                    {confirming ? `Confirmer : envoyer ${toRestart.length} e-mail${toRestart.length > 1 ? "s" : ""}` : toRestart.length > 1 ? "Tout relancer" : "Relancer"}
+                                    {confirming === "restart" ? `Confirmer : envoyer ${toRestart.length} e-mail${toRestart.length > 1 ? "s" : ""}` : toRestart.length > 1 ? "Tout relancer" : "Relancer"}
                                 </Button>
                             </div>
                         )}
                         <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrer les invitations">
                             {filters.map(f => (
                                 <Button key={f.value} size="sm" variant={shown === f.value ? "default" : "outline"} aria-pressed={shown === f.value}
-                                        onClick={() => setShown(f.value)}>
+                                        onClick={() => {
+                                            setShown(f.value);
+                                            setConfirming(null);
+                                        }}>
                                     {f.label} <span className="tabular-nums opacity-70">{f.count}</span>
                                 </Button>
                             ))}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Rechercher un nom ou un e-mail..."
+                            <Input value={search} onChange={e => {
+                                setSearch(e.target.value);
+                                setConfirming(null);
+                            }} placeholder="Rechercher un nom ou un e-mail..."
                                    aria-label="Rechercher une invitation" className="max-w-xs"/>
                             {(shown === "expired" || shown === "failed" || shown === "unknown") && list.length > 1 && (
-                                <Button size="sm" className="ml-auto" disabled={sending.size > 0} onClick={() => void send(list.map(u => u.id))}>
-                                    {sending.size > 0 ? <Loader2 className="animate-spin"/> : <Send/>} Renvoyer aux {list.length}
-                                </Button>
+                                <div className="ml-auto flex flex-wrap items-center gap-2">
+                                    {confirming === "list" && !sending.size && <Button variant="ghost" size="sm" onClick={() => setConfirming(null)}>Annuler</Button>}
+                                    <Button size="sm" disabled={sending.size > 0} onClick={() => {
+                                        if (confirming !== "list") return setConfirming("list");
+                                        setConfirming(null);
+                                        void send(list.map(u => u.id));
+                                    }}>
+                                        {sending.size > 0 ? <Loader2 className="animate-spin"/> : <Send/>}
+                                        {confirming === "list" ? `Confirmer : envoyer ${list.length} e-mails` : `Renvoyer aux ${list.length}`}
+                                    </Button>
+                                </div>
                             )}
                         </div>
                         {list.length === 0 && <p className="text-sm text-muted-foreground">Personne ici.</p>}

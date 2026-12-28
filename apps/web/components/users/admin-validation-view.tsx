@@ -108,6 +108,7 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                 updatedAccount.casierFileId = null;
             }
             
+            const validated = `${currentDoc.title} ${currentDoc.id === 'idCard' ? "validée" : "validé"}`;
             const complete = 'complete' in res && res.complete;
             if (complete) {
                 updatedAccount.documentsStatus = 'validated';
@@ -127,11 +128,11 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
             if (!next) {
                 // Nothing else of this file to decide (the other one refused, or not asked for):
                 // back to the list for the next file
-                toast.success(`${currentDoc.title} validé : plus rien à vérifier pour ${localAccount.name}`);
+                toast.success(`${validated} : plus rien à vérifier pour ${localAccount.name}`);
                 onClose();
                 return;
             }
-            toast.success(`${currentDoc.title} validé`);
+            toast.success(validated);
             // On to the document still waiting
             setActiveDoc(next.id as 'idCard' | 'casier');
         } catch (error) {
@@ -151,7 +152,7 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                 toast.error(res.error);
                 return;
             }
-            toast.success(`${currentDoc.title} refusé`);
+            toast.success(`${currentDoc.title} ${currentDoc.id === 'idCard' ? "refusée" : "refusé"}`);
             
             const updatedAccount = {...localAccount};
             if (currentDoc.id === 'idCard') {
@@ -343,7 +344,9 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                         {/* We use a modified version of SecureDocumentPreview that allows scrolling */}
                         <div className="flex-1 overflow-auto p-4 md:p-8 flex justify-center">
                             <div className="w-full max-w-5xl h-fit min-h-full">
+                                {/* One frame per file: the type and the error of the previous one must not carry over */}
                                 <DocumentFrame 
+                                    key={currentDoc.fileId!}
                                     fileId={currentDoc.fileId!} 
                                     filename={`${currentDoc.title} - ${localAccount.firstName} ${localAccount.lastName}`} 
                                 />
