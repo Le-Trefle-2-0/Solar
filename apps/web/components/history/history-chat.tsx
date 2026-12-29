@@ -28,6 +28,7 @@ import {Message} from "@/components/message";
 import {useSession} from "@/lib/auth-client";
 import {cn} from "@/lib/utils";
 import {toast} from "sonner";
+import {LoadError} from "@/components/ui/load-error";
 
 interface HistoryChatProps {
     channelId: string;
@@ -48,13 +49,21 @@ export function HistoryChat({channelId}: HistoryChatProps) {
     const [availableCategories, setAvailableCategories] = useState<string[]>([]);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
 
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+
     useEffect(() => {
         const fetchData = async () => {
+            setLoading(true);
+            setFailed(false);
             try {
                 const [ticketRes, messagesRes, settingsRes] = await Promise.all([
                     apiFetch(`/v1/tickets/history/${channelId}`),
                     // Refused unless the reader was one of the écoute's people
-                    apiFetch(`/v1/messages/${channelId}?limit=1000`).catch(() => null),
+                    apiFetch(`/v1/messages/${channelId}?limit=1000`).catch(e => {
+                        if (e?.status >= 400 && e.status < 500 && e.status !== 429) return null;
+                        throw e;
+                    }),
                     // Categories only; a failure must not prevent the history from showing
                     apiFetch('/v1/settings/ticket-categories').catch(() => ({categories: []}))
                 ]);
@@ -67,16 +76,16 @@ export function HistoryChat({channelId}: HistoryChatProps) {
                 if (Array.isArray(settingsRes.categories)) {
                     setAvailableCategories(settingsRes.categories);
                 }
-            } catch (e: any) {
+            } catch (e) {
                 console.error("Failed to fetch history data", e);
-                toast.error(`Erreur de chargement: ${e.message}`);
+                setFailed(true);
             } finally {
                 setLoading(false);
             }
         };
 
         fetchData();
-    }, [channelId]);
+    }, [channelId, attempt]);
 
     useEffect(() => {
         if (!loading && messages.length > 0 && messagesContainerRef.current) {
@@ -183,7 +192,7 @@ export function HistoryChat({channelId}: HistoryChatProps) {
 
     if (loading) {
         return (
-            <div className="flex flex-col h-svh p-3 gap-4 w-full">
+            <div className="flex flex-col h-app p-3 gap-4 w-full">
                 <div className="flex flex-col flex-grow overflow-y-auto mt-10">
                     <div className="flex flex-col gap-4 px-2 py-2">
                         {[1, 2, 3, 4, 5].map((i) => (
@@ -201,10 +210,14 @@ export function HistoryChat({channelId}: HistoryChatProps) {
         );
     }
 
+    if (failed) {
+        return <LoadError className="mx-4 my-16 w-auto sm:mx-auto sm:w-full" title="Cette écoute n'a pas pu être chargée" onRetry={() => setAttempt(a => a + 1)}/>;
+    }
+
     return (
         <div className="flex flex-row items-center justify-center w-full">
-            <div className="flex flex-col relative h-svh p-3 gap-4 w-full">
-                <div className="flex flex-col flex-grow overflow-y-auto mt-10" ref={messagesContainerRef}>
+            <div className="flex flex-col relative h-app p-3 gap-4 w-full">
+                <div className="flex flex-col flex-grow overflow-y-auto md:mt-10" ref={messagesContainerRef}>
                     <div className="flex flex-col gap-1">
                         {messages.map(({author, content, timestamp, reactions, id, replyID, edited}, key) => {
                             const prevMessage = key > 0 ? messages[key - 1] : null;
@@ -264,7 +277,8 @@ export function HistoryChat({channelId}: HistoryChatProps) {
                     </div>
                 </div>
 
-                <div className="absolute top-6 right-6 flex flex-row gap-2">
+                {/* Phones: a row above the conversation, which it would cover or run off the screen */}
+                <div className="flex flex-row flex-wrap gap-2 max-md:order-first md:absolute md:right-6 md:top-6">
                     {ticket && (
                         <Popover>
                             <PopoverTrigger asChild>

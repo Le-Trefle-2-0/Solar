@@ -31,7 +31,11 @@ export async function invitationForTokenAction(token: string): Promise<{firstTim
         where: {id: verification.value},
         select: {email: true, lastLoginAt: true, accounts: {select: {providerId: true}}},
     });
-    if (!user || user.lastLoginAt || user.accounts.some(a => a.providerId === "discord")) return {firstTime: false};
+    if (!user) return {firstTime: false};
+    // The Invitations panel (Bénévoles page) tells a link never opened from one opened and left
+    await prisma.volunteerInvitation.updateMany({where: {userId: verification.value, openedAt: null}, data: {openedAt: new Date()}})
+        .catch(e => console.error("[invitation] opening not recorded:", e));
+    if (user.lastLoginAt || user.accounts.some(a => a.providerId === "discord")) return {firstTime: false};
     return {firstTime: true, email: user.email, discord: !!process.env.DISCORD_CLIENT_ID && !!process.env.DISCORD_CLIENT_SECRET};
 }
 

@@ -195,7 +195,7 @@ export function RecruitmentClient({initialData, reviewerCandidates, categories, 
                                                            className="bg-primary/20 text-primary border-primary/20 hover:bg-primary/30 text-[10px] py-0 h-4">Actif</Badge>
                                                 ) : (
                                                     <Badge variant="destructive"
-                                                           className="bg-destructive/20 text-destructive border-destructive/20 hover:bg-destructive/30 text-[10px] py-0 h-4">Inactif</Badge>
+                                                           className="bg-destructive/20 text-red-800 border-destructive/20 dark:bg-destructive/25 dark:text-red-200 hover:bg-destructive/30 text-[10px] py-0 h-4">Inactif</Badge>
                                                 )}
                                             </div>
                                         </div>
@@ -229,7 +229,7 @@ export function RecruitmentClient({initialData, reviewerCandidates, categories, 
                             </CardHeader>
                             <CardContent className="flex-1 p-0 mt-3">
                                 <div className="text-xs text-muted-foreground">
-                                    Créé le {new Date(recruitment.createdAt).toLocaleDateString()}
+                                    Créé le {new Date(recruitment.createdAt).toLocaleDateString("fr-FR", {timeZone: "Europe/Paris"})}
                                 </div>
                                 {solar && (
                                     <Link href={`/app/recruitments/candidatures?recrutement=${recruitment.id}`}

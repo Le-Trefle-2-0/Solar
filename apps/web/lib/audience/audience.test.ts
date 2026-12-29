@@ -263,6 +263,41 @@ test("the flow chart follows the main pages and groups the marginal ones", async
     assert.ok(chart.links.filter(l => chart.nodes[l.source].key === "1:/don").every(l => l.branch === "/don"));
 });
 
+test("two flows of the same size between the same pages stay apart", async () => {
+    const {buildFlowChart} = await import("./flows");
+    const chart = buildFlowChart({
+        entry: "/", visits: 2, sequences: [
+            {pages: ["/", "/don", "/"], ended: true, count: 1},
+            {pages: ["/", "/boutique", "/"], ended: true, count: 1},
+        ],
+    });
+    // Same source, target and value, only the colour differs: why the chart is drawn anew for each
+    // set of data (flow-chart.tsx), Recharts giving both the same key
+    const last = chart.links.filter(l => chart.nodes[l.target].key === "3:end");
+    assert.equal(last.length, 2);
+    assert.equal(new Set(last.map(l => `${l.source}-${l.target}-${l.value}`)).size, 1);
+    assert.deepEqual(last.map(l => l.branch).sort(), ["/boutique", "/don"]);
+});
+
+test("the flow chart without the bounces", async () => {
+    const {buildFlowChart, withoutBounces} = await import("./flows");
+    const flow = withoutBounces({
+        entry: "/", visits: 77, sequences: [
+            {pages: ["/"], ended: true, count: 60},
+            {pages: ["/", "/benevoles"], ended: true, count: 12},
+            {pages: ["/", "/don"], ended: true, count: 5},
+        ],
+    });
+    assert.equal(flow.visits, 17);
+    const chart = buildFlowChart(flow, 0.05);
+    assert.equal(chart.visits, 17);
+    assert.equal(chart.nodes.find(n => n.key === "1:end"), undefined);
+    assert.equal(chart.nodes.find(n => n.key === "2:end")!.count, 17);
+    // Only bounces: nothing left to draw
+    const none = withoutBounces({entry: "/faq", visits: 3, sequences: [{pages: ["/faq"], ended: true, count: 3}]});
+    assert.deepEqual([none.visits, buildFlowChart(none).links.length], [0, 0]);
+});
+
 test("programs that pass for browsers are left out", async () => {
     const now = new Date("2026-12-08T10:00:00Z");
     const fresh = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${currentChromeVersion(now) - 2}.0.0.0 Safari/537.36`;

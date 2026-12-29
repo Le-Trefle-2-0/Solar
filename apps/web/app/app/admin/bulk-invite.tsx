@@ -127,11 +127,15 @@ export function BulkInviteDialog({roles, onInvited}: {
         for (const [i, person] of list.entries()) {
             const res = await inviteUserAction({name: person.name, email: person.email, roles: chosenRoles, requestMembership: asksDocuments(person.documents)});
             if (res.error || !res.user) failed.push(`${person.email} : ${res.error ?? "échec"}`);
-            else created.push({id: res.user.id, name: res.user.name, email: res.user.email, role: res.user.role as string, lastTicketTimestamp: 0});
+            else {
+                created.push({id: res.user.id, name: res.user.name, email: res.user.email, role: res.user.role as string, lastTicketTimestamp: 0, neverSignedIn: {hasAccess: false, invitation: res.invitation ?? null}});
+                if (!res.invitation || res.invitation.sendError) failed.push(`${person.email} : compte créé, mais l'e-mail n'est pas parti (à renvoyer depuis « Invitations »)`);
+            }
             setProgress({done: i + 1, total: list.length, failed: [...failed]});
         }
         onInvited(created);
-        toast.success(`${created.length} invitation${created.length > 1 ? "s" : ""} envoyée${created.length > 1 ? "s" : ""}`,
+        const sent = list.length - failed.length;
+        toast.success(`${sent} invitation${sent > 1 ? "s" : ""} envoyée${sent > 1 ? "s" : ""}`,
             failed.length ? {description: `${failed.length} n'ont pas pu partir.`} : undefined);
         if (!failed.length) {
             setOpen(false);

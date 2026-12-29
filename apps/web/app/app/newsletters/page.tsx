@@ -11,11 +11,15 @@ import {format} from "date-fns";
 import {fr} from "date-fns/locale";
 import {toast} from "sonner";
 import {Page} from "@/components/ui";
+import {errorText} from "@/lib/error-text";
+import {LoadError} from "@/components/ui/load-error";
 
 export default function NewslettersPage() {
     const [confirm, confirmDialog] = useConfirm();
     const [newsletters, setNewsletters] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    /** Never read yet: an empty list would say there is none */
+    const [failed, setFailed] = useState(false);
     const router = useRouter();
 
     /** `quiet`: read again in the background (back to the tab), without the spinner nor an error */
@@ -24,8 +28,10 @@ export default function NewslettersPage() {
         try {
             const data = await apiFetch('/v1/newsletters', {cache: 'no-store'});
             setNewsletters(data);
-        } catch (error: any) {
-            if (!quiet) toast.error("Erreur lors de la récupération des newsletters: " + error.message);
+            setFailed(false);
+        } catch {
+            // Back to the tab: the list already shown stays
+            if (!quiet) setFailed(true);
         } finally {
             if (!quiet) setLoading(false);
         }
@@ -55,8 +61,8 @@ export default function NewslettersPage() {
             setNewsletters(prev => prev.some(n => n.id === res.id) ? prev : [res, ...prev]);
             toast.success("Newsletter créée");
             router.push(`/app/newsletters/${res.id}`);
-        } catch (error: any) {
-            toast.error("Erreur: " + error.message);
+        } catch (error) {
+            toast.error(errorText(error, "La newsletter n'a pas pu être créée."));
         }
     };
 
@@ -66,8 +72,8 @@ export default function NewslettersPage() {
             await apiFetch(`/v1/newsletters/${id}`, {method: 'DELETE'});
             toast.success("Newsletter supprimée");
             fetchNewsletters();
-        } catch (error: any) {
-            toast.error("Erreur: " + error.message);
+        } catch (error) {
+            toast.error(errorText(error, "La newsletter n'a pas pu être supprimée."));
         }
     };
 
@@ -87,6 +93,8 @@ export default function NewslettersPage() {
                 <div className="flex items-center justify-center h-64">
                     <Loader2 className="h-8 w-8 animate-spin text-primary"/>
                 </div>
+            ) : failed ? (
+                <LoadError title="Les newsletters n'ont pas pu être chargées" onRetry={() => void fetchNewsletters()}/>
             ) : newsletters.length === 0 ? (
                 <Card className="border-dashed bg-muted/20">
                     <CardContent className="flex flex-col items-center justify-center py-12">

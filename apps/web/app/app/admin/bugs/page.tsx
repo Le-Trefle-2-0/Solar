@@ -1,5 +1,5 @@
 import Link from "next/link";
-import {redirect} from "next/navigation";
+import {notFound, redirect} from "next/navigation";
 import {format} from "date-fns";
 import {fr} from "date-fns/locale";
 import {AlertTriangle, ChevronRight, Image as ImageIcon, ScrollText} from "lucide-react";
@@ -56,7 +56,7 @@ const PAGE_SIZE = 50;
 export default async function BugReportsPage({searchParams}: {searchParams: Promise<Record<string, string | string[] | undefined>>}) {
     const access = await getAccess();
     if (!access) redirect("/auth/sign-in");
-    if (!can(access.permissions, "system.debug")) redirect("/app");
+    if (!can(access.permissions, "system.debug")) notFound();
 
     const params = await searchParams;
     const filters = parseBugReportFilters(params);

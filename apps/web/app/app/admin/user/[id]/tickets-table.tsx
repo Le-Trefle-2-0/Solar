@@ -93,7 +93,7 @@ export function TicketsTable({data}: DataTableProps) {
                     </Button>
                 );
             },
-            cell: ({row}) => <div>{new Date(row.getValue("createdAt")).toLocaleDateString()}</div>,
+            cell: ({row}) => <div>{new Date(row.getValue("createdAt")).toLocaleDateString("fr-FR")}</div>,
         },
         {
             accessorKey: "status",

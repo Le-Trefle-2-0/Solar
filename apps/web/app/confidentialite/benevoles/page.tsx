@@ -8,6 +8,7 @@ import {constructMetadata} from "@/lib/metadata";
 import {VOLUNTEER_PRIVACY_VERSION} from "@/lib/volunteer-privacy";
 
 export const metadata = constructMetadata({
+    share: "confidentialite-benevoles",
     title: "Confidentialité des bénévoles",
     description: "Comment Le Trèfle 2.0 traite les données de ses bénévoles dans Solar.",
 });
@@ -54,16 +55,19 @@ export default async function VolunteerPrivacyPage() {
                                 <li><strong>Votre compte</strong> : nom, pseudo, adresse e-mail, rôles, photo de profil, moyens de connexion
                                     (mot de passe chiffré, clés de sécurité, double authentification, compte Discord si vous le liez).
                                     Si vous activez la synchronisation avec Discord, Solar y lit votre pseudo, votre photo et votre
-                                    bannière pour les afficher ; rien de Solar n&apos;est envoyé à Discord, ni votre nom complet ni vos
-                                    informations d&apos;adhésion.</li>
+                                    bannière pour les afficher ; cette synchronisation n&apos;envoie rien de Solar à Discord, ni votre nom
+                                    complet ni vos informations d&apos;adhésion.</li>
                                 <li><strong>Votre adhésion</strong> : prénom, nom, date de naissance, numéro de téléphone, adresse, pièce d&apos;identité et extrait de
-                                    casier judiciaire, ainsi que leur état de vérification.</li>
+                                    casier judiciaire (jusqu&apos;à leur validation seulement), ainsi que leur état de vérification.</li>
                                 <li><strong>Vos signatures</strong> : l&apos;acceptation de cette notice et des documents de l&apos;association
                                     (statuts, règlement intérieur…), avec la date, le nom que vous avez saisi, l&apos;adresse IP et le navigateur
                                     utilisés, comme preuve.</li>
                                 <li><strong>Votre activité</strong> : les écoutes qui vous sont confiées et vos messages, vos inscriptions au
                                     planning et vos présences en permanence, la date de votre dernière connexion, les rappels qui vous ont été
                                     envoyés.</li>
+                                <li><strong>Votre invitation, jusqu&apos;à votre première connexion</strong> : sa date d&apos;envoi, si l&apos;e-mail
+                                    est bien arrivé, l&apos;ouverture de son lien et les rappels envoyés. Ces e-mails ne contiennent aucun pixel de
+                                    suivi : nous ne savons pas si vous les avez ouverts.</li>
                                 <li><strong>Vos appareils</strong> : l&apos;identifiant de notification de votre téléphone, vos préférences de
                                     notification (dont la pause des appels à renfort), et le signal que l&apos;application de bureau est ouverte.</li>
                                 <li><strong>Après votre départ, le registre des anciens bénévoles</strong> : vos nom, prénom et adresse e-mail,
@@ -76,6 +80,8 @@ export default async function VolunteerPrivacyPage() {
                                     appeler du renfort) : l&apos;exécution de votre engagement bénévole auprès de l&apos;association.</li>
                                 <li><strong>Vérifier votre adhésion</strong> (identité, casier judiciaire) : l&apos;intérêt légitime de
                                     l&apos;association à protéger les personnes écoutées, dont des mineurs.</li>
+                                <li><strong>Vous aider à ouvrir votre compte</strong> (suivi de votre invitation, rappel avant l&apos;expiration de son
+                                    lien) : l&apos;intérêt légitime de l&apos;association à accueillir ses nouveaux bénévoles.</li>
                                 <li><strong>Garder des accès sûrs</strong> : repérer les comptes qui ne servent plus (dernière écoute, dernière
                                     connexion), vous relancer puis fermer l&apos;accès s&apos;il reste inutilisé, pour qu&apos;aucun accès oublié ne
                                     reste ouvert aux écoutes : l&apos;intérêt légitime de l&apos;association et sa responsabilité de sécurité.</li>
@@ -100,8 +106,8 @@ export default async function VolunteerPrivacyPage() {
                                 <li>l&apos;envoi des notifications sur téléphone (Expo, puis Apple ou Google), qui ne contiennent jamais le
                                     contenu d&apos;une écoute ;</li>
                                 <li>Discord, si vous y liez votre compte, et pour le « Chat bénévoles » quand il est relié à un salon
-                                    du serveur de l&apos;association : vos messages y sont copiés sous votre pseudo (jamais votre nom
-                                    complet), et ceux écrits sur Discord sont copiés dans Solar.</li>
+                                    du serveur de l&apos;association : vos messages y sont copiés sous votre pseudo, ou votre prénom si
+                                    vous n&apos;en avez pas choisi (jamais votre nom complet), avec votre photo de profil, et ceux écrits sur Discord sont copiés dans Solar.</li>
                             </ul>
                             <p className="mb-6">
                                 Certains de ces prestataires sont établis hors de l&apos;Union européenne ; les transferts sont alors encadrés par
@@ -113,7 +119,10 @@ export default async function VolunteerPrivacyPage() {
                                 <li>Votre compte et votre activité : tant que vous êtes bénévole. Quand vous quittez l&apos;association, vous
                                     supprimez votre compte (ou un responsable le fait) : vos données personnelles, documents d&apos;identité et accès sont effacés aussitôt ; vos
                                     messages restent dans l&apos;historique des écoutes, sans votre nom, selon la durée de conservation des écoutes.</li>
-                                <li>Vos documents d&apos;adhésion : seulement les derniers en date ; un document remplacé est supprimé.</li>
+                                <li>Le suivi de votre invitation : effacé après votre première connexion.</li>
+                                <li>Votre pièce d&apos;identité et votre extrait de casier judiciaire : le temps de leur vérification. Chaque
+                                    document est supprimé dès qu&apos;il est validé ; nous ne gardons que le fait qu&apos;il l&apos;a été, et la date.
+                                    Un document remplacé est supprimé aussi.</li>
                                 <li>Le registre des anciens bénévoles et vos signatures (date, nom saisi, adresse IP, navigateur, document et
                                     version signés) : pendant votre engagement, puis <strong>5 ans après votre départ</strong> (délai de
                                     prescription), comme preuve ; ils sont ensuite effacés automatiquement.</li>

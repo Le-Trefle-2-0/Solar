@@ -28,7 +28,7 @@ function parse<T>(text: string | null, fallback: T): T {
 export default async function BugReportPage({params}: {params: Promise<{id: string}>}) {
     const access = await getAccess();
     if (!access) redirect("/auth/sign-in");
-    if (!can(access.permissions, "system.debug")) redirect("/app");
+    if (!can(access.permissions, "system.debug")) notFound();
 
     const {id} = await params;
     const report = await prisma.bugReport.findUnique({where: {id}});

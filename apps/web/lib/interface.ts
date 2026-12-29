@@ -1,3 +1,5 @@
+import type {NeverSignedIn} from "./invitations";
+
 import type {Reaction, User} from "../../../generated/prisma"
 
 export interface Msg {
@@ -59,6 +61,8 @@ export interface DisplayAccount {
     lastTicketTimestamp: number;
     /** Last sign-in, any method (null: never since this was recorded) */
     lastLoginAt?: number | null;
+    /** Set while nobody has ever signed in to the account: where its invitation stands */
+    neverSignedIn?: NeverSignedIn | null;
     /** Last inactivity reminder sent from the Bénévoles page */
     lastReminderAt?: number | null;
     documentsStatus?: string | null;

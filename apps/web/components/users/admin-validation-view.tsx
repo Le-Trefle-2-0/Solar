@@ -52,7 +52,7 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
     const router = useRouter();
     const [localAccount, setLocalAccount] = useState(account);
     const [activeDoc, setActiveDoc] = useState<'idCard' | 'casier'>(
-        localAccount.idCardFileId ? 'idCard' : 'casier'
+        localAccount.idCardFileId || !localAccount.casierFileId ? 'idCard' : 'casier'
     );
     const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
     const [rejectReason, setRejectReason] = useState("");
@@ -77,7 +77,8 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
             icon: FileText,
             color: "text-purple-600",
         }
-    ].filter(doc => doc.fileId);
+        // A validated document has no file any more: listed for its status only
+    ].filter(doc => doc.fileId || doc.status === 'validated');
 
     const currentDoc = documents.find(d => d.id === activeDoc) || documents[0];
 
@@ -100,15 +101,16 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
             if (currentDoc.id === 'idCard') {
                 updatedAccount.idCardStatus = 'validated';
                 updatedAccount.idCardRejectReason = null;
+                updatedAccount.idCardFileId = null;
             } else {
                 updatedAccount.casierStatus = 'validated';
                 updatedAccount.casierRejectReason = null;
+                updatedAccount.casierFileId = null;
             }
             
-            // Check if all are validated
-            const isIdValidated = updatedAccount.idCardStatus === 'validated' || !updatedAccount.idCardFileId;
-            const isCasierValidated = updatedAccount.casierStatus === 'validated' || !updatedAccount.casierFileId;
-            if (isIdValidated && isCasierValidated) {
+            const validated = `${currentDoc.title} ${currentDoc.id === 'idCard' ? "validée" : "validé"}`;
+            const complete = 'complete' in res && res.complete;
+            if (complete) {
                 updatedAccount.documentsStatus = 'validated';
                 updatedAccount.documentsValidatedAt = new Date();
             }
@@ -116,7 +118,7 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
             setLocalAccount(updatedAccount);
             onUpdate(updatedAccount);
             router.refresh();
-            if ('complete' in res && res.complete) {
+            if (complete) {
                 // Both documents validated: the review is over, back to the list
                 toast.success(`Le dossier de ${localAccount.name} a été validé`);
                 onClose();
@@ -126,11 +128,11 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
             if (!next) {
                 // Nothing else of this file to decide (the other one refused, or not asked for):
                 // back to the list for the next file
-                toast.success(`${currentDoc.title} validé : plus rien à vérifier pour ${localAccount.name}`);
+                toast.success(`${validated} : plus rien à vérifier pour ${localAccount.name}`);
                 onClose();
                 return;
             }
-            toast.success(`${currentDoc.title} validé`);
+            toast.success(validated);
             // On to the document still waiting
             setActiveDoc(next.id as 'idCard' | 'casier');
         } catch (error) {
@@ -150,7 +152,7 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                 toast.error(res.error);
                 return;
             }
-            toast.success(`${currentDoc.title} refusé`);
+            toast.success(`${currentDoc.title} ${currentDoc.id === 'idCard' ? "refusée" : "refusé"}`);
             
             const updatedAccount = {...localAccount};
             if (currentDoc.id === 'idCard') {
@@ -296,7 +298,7 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                 <div className="p-4 border-t bg-background space-y-2">
                     <Button 
                         className="w-full h-10 gap-2 bg-green-600 hover:bg-green-700" 
-                        disabled={!currentDoc || currentDoc.status === 'validated' || isProcessing}
+                        disabled={!currentDoc?.fileId || currentDoc.status === 'validated' || isProcessing}
                         onClick={handleValidate}
                     >
                         {isProcessing ? <Loader2 className="animate-spin" size={18}/> : <CheckCircle2 size={18}/>}
@@ -305,7 +307,7 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                     <Button 
                         variant="outline" 
                         className="w-full h-10 gap-2 text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
-                        disabled={!currentDoc || isProcessing}
+                        disabled={!currentDoc?.fileId || isProcessing}
                         onClick={() => {
                             setRejectReason(currentDoc?.rejectReason || "");
                             setRejectDialogOpen(true);
@@ -314,12 +316,20 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                         <XCircle size={18}/>
                         Refuser le document
                     </Button>
+                    <p className="text-xs text-muted-foreground">
+                        Un document validé est supprimé aussitôt : seule sa validation est conservée.
+                    </p>
                 </div>
             </div>
 
             {/* Main Content - Document Preview */}
             <div className="flex-1 flex flex-col bg-black/5 relative">
-                {currentDoc ? (
+                {currentDoc && !currentDoc.fileId ? (
+                    <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-4 p-8 text-center">
+                        <CheckCircle2 size={64} className="text-green-500" aria-hidden/>
+                        <p>Document validé. Le fichier n&apos;est pas conservé.</p>
+                    </div>
+                ) : currentDoc ? (
                     <div className="flex-1 flex flex-col overflow-hidden">
                          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10">
                             <div className="bg-background/80 backdrop-blur px-4 py-1.5 rounded-full border shadow-sm flex items-center gap-3">
@@ -334,7 +344,9 @@ export function AdminValidationView({account, onClose, onUpdate}: AdminValidatio
                         {/* We use a modified version of SecureDocumentPreview that allows scrolling */}
                         <div className="flex-1 overflow-auto p-4 md:p-8 flex justify-center">
                             <div className="w-full max-w-5xl h-fit min-h-full">
+                                {/* One frame per file: the type and the error of the previous one must not carry over */}
                                 <DocumentFrame 
+                                    key={currentDoc.fileId!}
                                     fileId={currentDoc.fileId!} 
                                     filename={`${currentDoc.title} - ${localAccount.firstName} ${localAccount.lastName}`} 
                                 />

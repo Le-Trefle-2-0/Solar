@@ -19,6 +19,7 @@ import {format} from "date-fns";
 import {fr} from "date-fns/locale";
 import {Skeleton} from "@/components/ui/skeleton";
 import Link from "next/link";
+import {LoadError} from "@/components/ui/load-error";
 
 interface TicketHistory {
     id: number;
@@ -44,7 +45,11 @@ export function HistoryTable({userId}: { userId?: string }) {
     const [sorting, setSorting] = React.useState<SortingState>([]);
     const [failed, setFailed] = useState(false);
 
+    const [attempt, setAttempt] = useState(0);
+
     useEffect(() => {
+        setLoading(true);
+        setFailed(false);
         apiFetch("/v1/tickets/history")
             .then((res) => {
                 if (res.success) {
@@ -57,7 +62,7 @@ export function HistoryTable({userId}: { userId?: string }) {
             })
             .catch(() => setFailed(true))
             .finally(() => setLoading(false));
-    }, [userId]);
+    }, [userId, attempt]);
 
 
     const formatDuration = (seconds: number) => {
@@ -131,6 +136,8 @@ export function HistoryTable({userId}: { userId?: string }) {
         </div>;
     }
 
+    if (failed) return <LoadError title="L'historique n'a pas pu être chargé" onRetry={() => setAttempt(n => n + 1)}/>;
+
     return (
         <div className="w-full">
             <div className="rounded-md border">
@@ -166,7 +173,7 @@ export function HistoryTable({userId}: { userId?: string }) {
                         ) : (
                             <TableRow>
                                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                                    {failed ? "L'historique n'a pas pu être chargé. Réessayez dans un instant." : "Aucun résultat."}
+                                    Aucun résultat.
                                 </TableCell>
                             </TableRow>
                         )}

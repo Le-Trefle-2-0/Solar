@@ -11,6 +11,7 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {signAgreementsAction} from "@/app/actions/member-documents";
 import type {PendingAgreements} from "@/lib/agreements";
+import {errorText} from "@/lib/error-text";
 
 /**
  * Before using Solar: the volunteer reads and signs the association's documents (statutes,
@@ -41,7 +42,7 @@ export function AgreementsGate({pending, defaultName}: { pending: PendingAgreeme
             toast.success("Merci, c'est signé");
             router.refresh();
         } catch (e) {
-            toast.error((e as Error).message || "La signature n'a pas pu être enregistrée.");
+            toast.error(errorText(e, "La signature n'a pas pu être enregistrée."));
         } finally {
             setBusy(false);
         }

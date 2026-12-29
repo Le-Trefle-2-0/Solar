@@ -76,7 +76,7 @@ export function matchesFilters(user: DisplayAccount, filter: VolunteerFilter, no
         case "inactive":
             return now - lastSeen >= INACTIVE_DAYS * DAY_MS;
         case "neverSignedIn":
-            return !user.lastLoginAt;
+            return !!user.neverSignedIn;
         case "neverListened":
             return !user.lastTicketTimestamp;
         default:

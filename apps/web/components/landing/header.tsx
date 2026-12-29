@@ -19,7 +19,7 @@ export function PublicHeader({session: initialSession}: { session: any }) {
         const isMobile = className.includes("flex-col");
         const linkBase = isMobile
             ? "block w-full py-3 px-4 rounded-md transition-colors text-foreground text-left bg-transparent hover:bg-muted/50"
-            : "transition-colors hover:text-foreground/80 text-foreground/60";
+            : "transition-colors hover:text-foreground text-muted-foreground";
 
         return (
             <div className={className}>

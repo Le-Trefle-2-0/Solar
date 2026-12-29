@@ -7,6 +7,7 @@ import {Scale} from "lucide-react";
 import {constructMetadata} from "@/lib/metadata";
 
 export const metadata = constructMetadata({
+    share: "legal",
     title: "Mentions Légales",
     description: "Informations juridiques concernant l'association Le Trèfle 2.0.",
 });

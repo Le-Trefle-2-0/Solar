@@ -380,7 +380,7 @@ export function BillingSettings({initial}: {initial: BillingConfig}) {
                             {config.receipts.signatureFileId
                                 // eslint-disable-next-line @next/next/no-img-element
                                 ? <img src={`/api/finance/signature?v=${signatureVersion}`} alt="Signature" className="max-h-14 max-w-36 object-contain"/>
-                                : <span className="text-xs text-muted-foreground">Pas de signature</span>}
+                                : <span className="text-xs text-[#525252]">Pas de signature</span>}
                         </div>
                         <div className="flex flex-col gap-2">
                             <p className="text-sm text-muted-foreground">Signature scannée, de préférence en PNG sur fond transparent : elle est apposée automatiquement sur chaque reçu.</p>

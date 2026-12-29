@@ -31,7 +31,8 @@ html, body {
     --muted-foreground: #525252 !important;
     /* The brand green as text: #8cc088 is 2:1 on the light background, this one 5:1 (WCAG AA) */
     --primary-text: #3a7536;
-    --destructive: oklch(0.577 0.245 27.325);
+    /* 4.9:1 as text and under white text (the usual red is 4.4:1 on this background) */
+    --destructive: oklch(0.55 0.23 27.325);
     --border: oklch(0.922 0 0);
     /* Fields' borders: 3:1 against the background (WCAG 1.4.11) */
     --input: #8f8f8f;
@@ -405,6 +406,11 @@ html, body {
 .hover\:text-primary:hover,
 .group:focus-within .group-focus-within\:text-primary {
     color: var(--primary-text);
+}
+
+/* Error messages on their pink: 7:1, where the default red is 4.3:1. After the library's own rule, hence the weight */
+html [data-sonner-toaster][data-sonner-theme="light"] {
+    --error-text: #a30000;
 }
 
 /*
@@ -896,4 +902,9 @@ html[data-dive="out"]::view-transition-new(.dive-msg) {
     .press-card {
         animation: none;
     }
+}
+
+/* A page of the app that fills the screen, under any notice above it (components/app-banners.tsx) */
+@utility h-app {
+    height: calc(100svh - var(--app-banners, 0px));
 }

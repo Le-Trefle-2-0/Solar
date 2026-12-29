@@ -1,4 +1,4 @@
-import {redirect} from "next/navigation";
+import {notFound} from "next/navigation";
 import {Chat} from "@/components/chat";
 import {getAccess} from "@/lib/userPermissions";
 import {directParticipants, isDirectChannel} from "@/lib/direct-messages";
@@ -14,8 +14,8 @@ export const metadata = constructMetadata({
 export default async function DirectMessagePage({params}: { params: Promise<{ channelId: string }> }) {
     const {channelId} = await params;
     const access = await getAccess();
-    if (!access || typeof channelId !== "string" || channelId.length > 64 || !isDirectChannel(channelId)) redirect("/app");
-    if (!(await directParticipants(channelId)).includes(access.userId)) redirect("/app");
+    if (!access || typeof channelId !== "string" || channelId.length > 64 || !isDirectChannel(channelId)) notFound();
+    if (!(await directParticipants(channelId)).includes(access.userId)) notFound();
 
     return (
         <Page title="Message privé" description="Conversation privée" className="p-0" hideHeader>

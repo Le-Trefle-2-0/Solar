@@ -14,6 +14,7 @@ import {memberProfileAction, type MemberProfile, openDirectMessageAction} from "
 import {directPath} from "@/lib/direct-channel";
 import {cn} from "@/lib/utils";
 import {presenceLook, type Presence} from "@/lib/presence";
+import {errorText} from "@/lib/error-text";
 
 /**
  * A member's card, as in Discord: their name, photo and roles, with a button to write to them.
@@ -51,7 +52,7 @@ export function MemberProfileCard({userId, name, image, children, className, sid
             setOpen(false);
             router.push(directPath(res.channelId));
         } catch (e) {
-            toast.error((e as Error).message || "La conversation n'a pas pu être ouverte.");
+            toast.error(errorText(e, "La conversation n'a pas pu être ouverte."));
         } finally {
             setOpening(false);
         }

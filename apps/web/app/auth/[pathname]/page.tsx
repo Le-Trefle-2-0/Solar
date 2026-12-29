@@ -4,6 +4,7 @@ import {constructMetadata} from "@/lib/metadata";
 import prisma from "@/lib/prisma";
 import {Alert, AlertDescription, AlertTitle} from "@/components/ui/alert";
 import {InfoIcon} from "lucide-react";
+import {DemoNotice} from "@/components/demo-notice";
 
 // The screens AuthView draws
 const AUTH_PATHS = ["sign-in", "sign-up", "forgot-password", "reset-password"];
@@ -22,6 +23,7 @@ export async function generateMetadata({params}: { params: Promise<{ pathname: s
 
     return constructMetadata({
         title,
+        share: "connexion",
         noIndex: true,
         brand: "solar",
     });
@@ -47,6 +49,7 @@ export default async function AuthPage({params}: { params: Promise<{ pathname: s
 
     return (
         <div className="flex flex-col gap-4 w-full items-center">
+            <DemoNotice className="fixed inset-x-0 top-0 justify-center"/>
             {isFirstAccount && (
                 <Alert className="max-w-[400px] border-primary/50 bg-primary/5">
                     <InfoIcon className="h-4 w-4 text-primary"/>

@@ -5,6 +5,7 @@ import {apiFetch} from "@/lib/api";
 import {Loader2} from "lucide-react";
 import {toast} from "sonner";
 import dynamic from "next/dynamic";
+import {errorText} from "@/lib/error-text";
 
 // Dynamically import the editor inner component to avoid SSR issues with BlockNote
 const NewsletterEditorInner = dynamic(() => import("@/components/newsletters/newsletter-editor-inner"), {
@@ -38,7 +39,7 @@ export default function NewsletterDetailView() {
             const data = await apiFetch(`/v1/newsletters/${id}`);
             setNewsletter(data);
         } catch (error: any) {
-            toast.error("Erreur: " + error.message);
+            toast.error(errorText(error, "La newsletter n'a pas pu être ouverte."));
             router.push("/app/newsletters");
         } finally {
             setLoading(false);

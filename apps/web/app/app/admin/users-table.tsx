@@ -108,6 +108,7 @@ import {
 } from "./users-bulk";
 import {BulkInviteDialog} from "./bulk-invite";
 import {MemberDocumentsDialog} from "./member-documents";
+import {InvitationBadge, InvitationsDialog} from "./invitations";
 import {MembershipRegisterDialog} from "./membership-register";
 import {format} from "date-fns";
 import {fr} from "date-fns/locale";
@@ -575,7 +576,9 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                 const reminded = row.original.lastReminderAt;
                 return (
                     <div className="flex flex-col">
-                        <span>{at ? new Date(at).toLocaleDateString('fr-FR') : "Inconnue"}</span>
+                        {row.original.neverSignedIn
+                            ? <span className="flex justify-center"><InvitationBadge who={row.original.neverSignedIn}/></span>
+                            : <span>{at ? new Date(at).toLocaleDateString('fr-FR') : "Inconnue"}</span>}
                         {reminded && <span className="text-xs text-muted-foreground">Relancé le {new Date(reminded).toLocaleDateString('fr-FR')}</span>}
                     </div>
                 );
@@ -777,9 +780,15 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
 
             const userData = result.user!;
 
-            toast.success("Invitation envoyée", {
-                description: `Un email a été envoyé à ${formData.email} pour configurer son mot de passe.`
-            });
+            if (!result.invitation || result.invitation.sendError) {
+                toast.error("Compte créé, mais l'e-mail n'est pas parti", {
+                    description: `Vérifiez l'adresse ${formData.email}, puis renvoyez l'invitation depuis « Invitations ».`
+                });
+            } else {
+                toast.success("Invitation envoyée", {
+                    description: `Un email a été envoyé à ${formData.email} pour configurer son mot de passe.`
+                });
+            }
 
             setUsers((prev) => [
                 ...prev,
@@ -789,6 +798,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     email: userData.email,
                     role: (userData.role as string),
                     lastTicketTimestamp: 0,
+                    neverSignedIn: {hasAccess: false, invitation: result.invitation ?? null},
                 },
             ]);
 
@@ -851,7 +861,7 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     <Button
                         variant="outline"
                         size="sm"
-                        className="h-9 gap-1 text-amber-600 border-amber-200 hover:bg-amber-50"
+                        className="h-9 gap-1 text-amber-800 border-amber-300 hover:bg-amber-50 dark:text-amber-300 dark:border-amber-700 dark:hover:bg-amber-950"
                         onClick={() => setAllRenewalAlertOpen(true)}
                     >
                         <FileClock size={16}/> Renouvellement général
@@ -889,6 +899,10 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                         </AlertDialogContent>
                     </AlertDialog>
                     <MemberDocumentsDialog volunteers={users.length}/>
+                    <InvitationsDialog users={users} onSent={sent => setUsers(prev => prev.map(u => {
+                        const invitation = sent.get(u.id);
+                        return invitation ? {...u, neverSignedIn: {hasAccess: !!u.neverSignedIn?.hasAccess, invitation}} : u;
+                    }))}/>
                     <MembershipRegisterDialog/>
                     <BulkInviteDialog roles={availableRoles} onInvited={(accounts) => setUsers(prev => [...prev, ...accounts])}/>
                     <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -1057,7 +1071,39 @@ export function UsersTable({data, availableRoles}: DataTableProps) {
                     setRowSelection({});
                 }}
             />
-            <div className="rounded-md border">
+            {/* Phones: one card per volunteer, where the table showed little more than names */}
+            <ul className="space-y-3 md:hidden" aria-label="Bénévoles">
+                {table.getRowModel().rows.map(row => {
+                    const cells = row.getVisibleCells();
+                    const cell = (id: string) => {
+                        const c = cells.find(x => x.column.id === id);
+                        return c && flexRender(c.column.columnDef.cell, c.getContext());
+                    };
+                    return (
+                        <li key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}
+                            className="rounded-xl border bg-card p-3 data-[state=selected]:border-primary data-[state=selected]:bg-primary/10">
+                            <div className="flex items-center gap-3">
+                                {cell("select")}
+                                <div className="min-w-0 flex-1">
+                                    <div className="truncate text-base">{cell("name")}</div>
+                                    {columnVisibility.email !== false && <p className="truncate text-sm text-muted-foreground">{row.original.email}</p>}
+                                </div>
+                                {cell("actions")}
+                            </div>
+                            <dl className="mt-3 grid gap-2 border-t pt-3 text-sm">
+                                {cells.filter(c => !["select", "name", "email", "actions"].includes(c.column.id)).map(c => (
+                                    <div key={c.id} className="flex min-w-0 items-center justify-between gap-3">
+                                        <dt className="shrink-0 text-muted-foreground">{COLUMN_LABELS[c.column.id] ?? c.column.id}</dt>
+                                        <dd className="min-w-0 text-right">{flexRender(c.column.columnDef.cell, c.getContext())}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </li>
+                    );
+                })}
+                {!table.getRowModel().rows.length && <li className="rounded-xl border p-8 text-center text-sm">Aucun résultat</li>}
+            </ul>
+            <div className="hidden rounded-md border md:block">
                 <Table>
                     <TableHeader>
                         {table.getHeaderGroups().map((headerGroup) => (

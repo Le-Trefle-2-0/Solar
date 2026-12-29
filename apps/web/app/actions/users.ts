@@ -14,7 +14,10 @@ import {broadcast} from "@/lib/broadcast";
 import {disconnectFromCalls, endTicketCalls} from "@/lib/voiceRooms";
 import {canLinkFile, isFileId} from "@/lib/security/fileAccess";
 import {escapeHtml} from "@/lib/security/escape";
-import {purgeDocuments} from "@/lib/security/documentRetention";
+import {INVITATION_LINK_DAYS, RESET_LINK_PREFIX} from "@/lib/security/invitationLink";
+import {sendInvitationLink} from "@/lib/invitationMail";
+import type {InvitationInfo} from "@/lib/invitations";
+import {approveDocuments, purgeDocuments} from "@/lib/security/documentRetention";
 import {listMissing, membershipFields, missingMembershipItems, normalizePhoneNumber} from "@/lib/membership";
 import {addYears} from "date-fns";
 import {pendingAgreements} from "@/lib/agreements";
@@ -29,7 +32,7 @@ const inviteSchema = z.object({
     requestMembership: z.boolean().default(true),
 });
 
-const DOCUMENT_CHANGED = "Le document a changé depuis son ouverture : rechargez la page pour voir le nouveau fichier.";
+const DOCUMENT_CHANGED = "Ce dossier a changé depuis son ouverture (document renvoyé ou déjà vérifié) : rechargez la page.";
 
 /** The volunteer's current file differs from the one the reviewer examined (#254). */
 function documentChanged(
@@ -121,7 +124,7 @@ export async function inviteUserAction(formData: z.input<typeof inviteSchema>) {
                 <p>C'est un plaisir de vous accueillir sur la plateforme du Trèfle 2.0 !</p>
                 <p>Votre compte a été créé avec succès par un administrateur.</p>
                 <p>Dans quelques instants, vous allez recevoir un <strong>deuxième e-mail</strong> contenant un lien sécurisé pour définir votre mot de passe et accéder à votre espace.</p>
-                <p><strong>Note importante :</strong> ce lien est valable pendant <strong>1 heure</strong>. Passé ce délai, vous pourrez en demander un nouveau avec « Mot de passe oublié » sur la page de connexion.</p>
+                <p><strong>Note importante :</strong> ce lien est valable pendant <strong>${INVITATION_LINK_DAYS} jours</strong>. Passé ce délai, vous pourrez en demander un nouveau avec « Mot de passe oublié » sur la page de connexion.</p>
                 <p>À très vite sur Le Trèfle 2.0 !</p>
             `,
         });
@@ -142,30 +145,14 @@ export async function inviteUserAction(formData: z.input<typeof inviteSchema>) {
         // Add a small delay to ensure the welcome email is processed first by the recipient's mail server
         await new Promise(resolve => setTimeout(resolve, 2000));
 
-        // 3. Trigger Password Reset via Better-Auth
-        console.log(`[inviteAction] Triggering password reset for ${email}`);
-
+        // 3. Send the link to choose a first password
+        let invitation: InvitationInfo | null = null;
         try {
-            const api = auth.api;
-
-            // Based on better-auth structure, we try to find the password reset function
-            const forgetFn = api.requestPasswordReset
-
-            if (typeof forgetFn === 'function') {
-                await forgetFn({
-                    body: {
-                        email: email.toLowerCase(),
-                        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/auth/reset-password`,
-                    },
-                    headers: await headers()
-                });
-            } else {
-                throw new Error("Could not find password reset function on auth.api");
-            }
-        } catch (authError: any) {
-            console.error("[inviteAction] Auth API error:", authError);
-            // We don't throw here because the user is already created and welcome email sent
-            // but we should probably log it or handle it.
+            invitation = await sendInvitationLink({id: userId, name, email});
+        } catch (linkError) {
+            // Not thrown: the account exists and the welcome e-mail is sent, the invitation can be
+            // sent again (Invitations panel)
+            console.error("[inviteAction] Invitation link error:", linkError);
         }
 
         const hideEmails = process.env.HIDE_EMAILS_IN_ADMIN === "true";
@@ -173,7 +160,7 @@ export async function inviteUserAction(formData: z.input<typeof inviteSchema>) {
             userData.email = truncateEmail(userData.email);
         }
 
-        return {success: true, user: userData};
+        return {success: true, user: userData, invitation};
     } catch (e: any) {
         console.error("[inviteAction] Error:", e);
         return {error: "L'invitation n'a pas pu être envoyée."};
@@ -281,7 +268,8 @@ export async function submitDocumentsAction(data: {
 }
 
 /**
- * Approves documents. `examinedFileIds` are the files the reviewer had on screen: if the volunteer
+ * Approves documents, and deletes their files at once: only the validation is kept, never the ID card
+ * nor the criminal record. `examinedFileIds` are the files the reviewer had on screen: if the volunteer
  * sent another file meanwhile, nothing is approved (#254).
  */
 export async function validateDocumentsAction(
@@ -301,38 +289,24 @@ export async function validateDocumentsAction(
     }
 
     try {
-        const updateData: any = {};
-        if (type === 'idCard' || type === 'all') {
-            updateData.idCardStatus = "validated";
-            updateData.idCardRejectReason = null;
-        }
-        if (type === 'casier' || type === 'all') {
-            updateData.casierStatus = "validated";
-            updateData.casierRejectReason = null;
-        }
-
-        // If both are validated, mark global status as validated
-        const user = await prisma.user.findUnique({where: {id: userId}});
+        const user = await prisma.user.findUnique({
+            where: {id: userId},
+            select: {idCardFileId: true, idCardStatus: true, casierFileId: true, casierStatus: true},
+        });
         if (!user) return {error: "User not found"};
         if (documentChanged(user, type, examinedFileIds)) return {error: DOCUMENT_CHANGED};
 
-        const newIdCardStatus = updateData.idCardStatus || user.idCardStatus;
-        const newCasierStatus = updateData.casierStatus || user.casierStatus;
+        // Once checked, the files are no longer needed: deleted with the validation
+        const approved = await approveDocuments(userId, user, type === 'all' ? ['idCard', 'casier'] : [type]);
+        if (!approved) return {error: DOCUMENT_CHANGED};
+        // Uploads left from an abandoned sending go too (#272)
+        await purgeDocuments([userId])
+            .catch(e => console.error("[validateDocumentsAction] document purge failed:", e));
 
-        if (newIdCardStatus === 'validated' && newCasierStatus === 'validated') {
-            updateData.documentsStatus = "validated";
-            updateData.documentsValidatedAt = new Date();
-        }
-
-        await prisma.user.update({
-            where: {id: userId},
-            data: updateData,
-        });
-
-        await notifyDocumentsUpdate(userId, updateData.documentsStatus || 'partial');
+        await notifyDocumentsUpdate(userId, approved.complete ? 'validated' : 'partial');
 
         // complete: every document now validated, the review is over
-        return {success: true, complete: updateData.documentsStatus === "validated"};
+        return {success: true, complete: approved.complete};
     } catch (e: any) {
         console.error("[validateDocumentsAction] Error:", e);
         return {error: "Les documents n'ont pas pu être validés."};
@@ -608,6 +582,40 @@ export async function sendInactivityReminderAction(userIds: string[]) {
     };
 }
 
+/** Each waits for its e-mail to go: a request stays short */
+const RESEND_LIMIT = 50;
+/** Resend refuses e-mails sent too fast */
+const RESEND_PAUSE_MS = 500;
+
+/**
+ * Sends the invitation again, with a new link, to those who have never signed in (Invitations
+ * panel). Anyone who has is left out: they have « Mot de passe oublié ».
+ */
+export async function resendInvitationsAction(userIds: string[]) {
+    const access = await getAccess();
+    if (!access || !can(access.permissions, "management.manage_accounts")) return {error: "Unauthorized"};
+    const parsed = idsSchema.max(RESEND_LIMIT).safeParse(userIds);
+    if (!parsed.success) return {error: "Invalid data"};
+
+    const users = await prisma.user.findMany({
+        where: {
+            id: {in: parsed.data}, lastLoginAt: null, onboardedAt: null, sessions: {none: {}},
+            OR: [{banned: false}, {banned: null}], NOT: {email: {endsWith: DELETED_EMAIL_DOMAIN}},
+        },
+        select: {id: true, name: true, email: true},
+    });
+    const results: {id: string; invitation: InvitationInfo}[] = [];
+    for (const [i, user] of users.filter(u => !isBotAccount(u.id)).entries()) {
+        if (i) await new Promise(resolve => setTimeout(resolve, RESEND_PAUSE_MS));
+        try {
+            results.push({id: user.id, invitation: await sendInvitationLink(user, true)});
+        } catch (e) {
+            console.error("[resendInvitations] link not created:", e);
+        }
+    }
+    return {success: true, results};
+}
+
 /**
  * What a member still has to do for their administrative file, as sentences for an e-mail: the
  * information and documents to send (with the reason of a refusal), and what is left to sign. Empty
@@ -827,6 +835,9 @@ async function closeAccount(userId: string, managerId: string) {
             });
             await tx.session.deleteMany({where: {userId}});
             await tx.account.deleteMany({where: {userId}});
+            // An invitation still pending must not give the closed account a password
+            await tx.verification.deleteMany({where: {value: userId, identifier: {startsWith: RESET_LINK_PREFIX}}});
+            await tx.volunteerInvitation.deleteMany({where: {userId}});
             await tx.passkey.deleteMany({where: {userId}});
             await tx.twoFactor.deleteMany({where: {userId}});
             await tx.apikey.deleteMany({where: {userId}});

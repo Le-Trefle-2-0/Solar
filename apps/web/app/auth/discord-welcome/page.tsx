@@ -2,6 +2,7 @@ import {constructMetadata} from "@/lib/metadata";
 import {DiscordWelcomeDone} from "./view";
 
 export const metadata = constructMetadata({
+    share: "connexion",
     title: "Bienvenue",
     noIndex: true,
     brand: "solar",

@@ -17,6 +17,7 @@ import {
     MessageSquareMore,
     MessagesSquare,
     Phone,
+    Sparkles,
     Users,
     UsersRound,
 } from "lucide-react";
@@ -29,6 +30,8 @@ import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
 import {PermanencePresence} from "@/components/permanence-presence";
 import {HomeLiveRefresh, PermanenceProgress} from "@/components/home/home-live";
 import {RegisterButton, ShiftActions} from "@/components/home/home-actions";
+import {changelogHighlights, latestChangelog} from "@/lib/changelog";
+import {currentVersion} from "@/lib/versions";
 import {cn} from "@/lib/utils";
 
 export const metadata = constructMetadata({
@@ -40,7 +43,7 @@ export const metadata = constructMetadata({
  * The volunteer's home: first what is going on (the permanence, with whether they are in it and
  * who is there), then what waits for them (their écoutes, transmissions, mentions, messages), their
  * next permanences (to leave one), where help is needed (to join), the coming week, the latest
- * exchanges, their own figures and shortcuts. The planning has one way in, the header's button. One column on a phone, up to four on a wide screen (the sections flow like a
+ * exchanges, their own figures, what is new in Solar and shortcuts. The planning has one way in, the header's button. One column on a phone, up to four on a wide screen (the sections flow like a
  * masonry). Read on the server, refreshed live (HomeLiveRefresh).
  */
 
@@ -82,6 +85,10 @@ export default async function Home() {
     const {now} = data;
     const evening = hourOf(now) >= 18 || hourOf(now) < 5;
     const intro = summary(data);
+    const news = latestChangelog(currentVersion());
+    const highlights = news ? changelogHighlights(news.markdown, 4) : [];
+    // The sentence before the first section, if there is one
+    const newsIntro = news?.markdown.split("\n").find(l => l.trim())?.match(/^[^#\-*].*/)?.[0];
 
     return (
         <div className="mx-auto w-full max-w-6xl px-4 pb-12 pt-4 sm:px-6 sm:pt-6 lg:px-8 2xl:max-w-[1760px] 3xl:max-w-[2800px] 3xl:px-12">
@@ -177,6 +184,20 @@ export default async function Home() {
                         <p className="px-4 pb-4 text-sm text-muted-foreground">Merci pour votre présence auprès des personnes qui nous contactent.</p>
                     )}
                 </Section>
+
+                {news && (
+                    <Section title={`Nouveautés de Solar ${news.version}`} icon={Sparkles}
+                             action={<Link href="/app/nouveautes" className="text-sm font-medium text-primary hover:underline">Tout voir</Link>}>
+                        <div className="space-y-2 p-4 text-sm">
+                            {newsIntro && <p className="text-muted-foreground">{newsIntro}</p>}
+                            {highlights.length > 0 && (
+                                <ul className="list-disc space-y-1 pl-5 marker:text-muted-foreground">
+                                    {highlights.map(h => <li key={h}>{h}</li>)}
+                                </ul>
+                            )}
+                        </div>
+                    </Section>
+                )}
 
                 <Section title="Accès rapide" icon={ChevronRight}>
                     <div className="grid grid-cols-2 gap-2 p-3">
@@ -336,7 +357,7 @@ function WeekList({week, now}: {week: HomeWeekEvent[]; now: Date}) {
                                                       e.mine && "border-main/60 bg-main/15 font-medium")}>
                                                 {span(e.start, e.end)}
                                                 {e.goal > 0 && (
-                                                    <span className={cn(full ? "text-muted-foreground" : "text-amber-700 dark:text-amber-400")}>
+                                                    <span className={cn(full ? "text-muted-foreground" : "text-amber-800 dark:text-amber-400")}>
                                                         {e.filled}/{e.goal}
                                                     </span>
                                                 )}
@@ -357,7 +378,7 @@ function WeekList({week, now}: {week: HomeWeekEvent[]; now: Date}) {
 function Stat({label, value, alert}: {label: string; value: number; alert?: boolean}) {
     return (
         <div className={cn("rounded-xl border bg-background/70 px-3 py-2.5", alert && "border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/40")}>
-            <dd className={cn("text-2xl font-bold tabular-nums", alert && "text-amber-700 dark:text-amber-300")}>{value}</dd>
+            <dd className={cn("text-2xl font-bold tabular-nums", alert && "text-amber-800 dark:text-amber-300")}>{value}</dd>
             <dt className="text-xs text-muted-foreground">{label}</dt>
         </div>
     );
@@ -440,7 +461,7 @@ function TodoRow({todo, now}: {todo: HomeTodo; now: Date}) {
     })();
     const tones = {
         green: "bg-main/15 text-[#3b7037] dark:text-main",
-        amber: "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
+        amber: "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
         blue: "bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300",
         muted: "bg-muted text-muted-foreground",
     };
@@ -487,7 +508,7 @@ function ShiftRow({shift, now, canLeave}: {shift: HomeShift; now: Date; canLeave
                     {shift.withdrawal
                         ? <Badge variant="outline">Départ demandé</Badge>
                         : shift.status === "pending"
-                            ? <Badge variant="outline" className="border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-300">En attente</Badge>
+                            ? <Badge variant="outline" className="border-amber-300 text-amber-800 dark:border-amber-700 dark:text-amber-300">En attente</Badge>
                             : <span className="text-xs text-muted-foreground">{relative(shift.start, now)}</span>}
                 </span>
             </span>
@@ -515,7 +536,7 @@ function NeedRow({need, now, canJoin}: {need: HomeNeed; now: Date; canJoin: bool
             <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{dayLabel(need.start, now)} · {span(need.start, need.end)}</span>
                 <span className="block truncate text-sm text-muted-foreground">{need.title}</span>
-                <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
+                <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-400">
                     {need.slots.map(s => `il manque ${s.left} · ${slotName(s)}`).join(" — ")}
                 </span>
             </span>
