@@ -25,7 +25,7 @@ export default async function MainChat() {
     }
 
     return (
-        <div className="flex justify-center items-center w-full h-svh">
+        <div className="flex justify-center items-center w-full h-app">
             <h1 className="scroll-m-20 text-center text-4xl font-extrabold tracking-tight text-balance">
                 Aucune permanence en cours ni programmée
             </h1>

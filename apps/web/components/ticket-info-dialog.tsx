@@ -335,7 +335,7 @@ export function TicketInfoPanel({channelId, info, failed, header}: {
 }) {
     return (
         <aside aria-label="Informations de l'écoute"
-               className="hidden lg:flex flex-col h-svh w-80 shrink-0 gap-4 overflow-y-auto border-l border-l-main p-6">
+               className="hidden lg:flex flex-col h-app w-80 shrink-0 gap-4 overflow-y-auto border-l border-l-main p-6">
             <div>
                 <h2 className="text-xl font-semibold tracking-tight">Informations de l&apos;écoute</h2>
                 <p className="text-sm text-muted-foreground">Ce que l&apos;équipe sait de la personne, sans l&apos;identifier.</p>

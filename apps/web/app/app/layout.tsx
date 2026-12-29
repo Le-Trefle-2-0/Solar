@@ -12,6 +12,8 @@ import {DirectCallProvider} from "@/context/DirectCall";
 import {DocumentSubmissionDialog} from "@/components/users/document-submission-dialog";
 import {documentGate} from "@/lib/documentGate";
 import {AccountOnHold} from "@/components/users/account-on-hold";
+import {AppBanners} from "@/components/app-banners";
+import {DemoNotice} from "@/components/demo-notice";
 import {TwoFactorRequired} from "@/components/users/two-factor-required";
 import {TourProvider} from "@/components/tour/tour-provider";
 import {DesktopAppOffer} from "@/components/desktop-app-offer";
@@ -69,6 +71,7 @@ export default async function RootLayout({
     if (!access) {
         return (
             <>
+                <DemoNotice/>
                 <AccountOnHold reason={showDocDialog ? "documents" : "suspended"}/>
                 {showDocDialog && (
                     <DocumentSubmissionDialog open={true} isRenewal={isRenewal} deadline={deadlineStr} isDismissible={false}/>
@@ -185,7 +188,11 @@ export default async function RootLayout({
                     <div className="flex flex-col h-full w-full overflow-hidden relative">
                         <SidebarTrigger
                             className="absolute top-2 left-2 z-50 md:hidden bg-background/50 backdrop-blur shadow-sm border rounded-md"/>
-                        {access.needsTwoFactor && <TwoFactorRequired/>}
+                        <AppBanners>
+                            {/* Room on the left for the phones' menu button */}
+                            <DemoNotice className="min-h-11 pl-14 md:min-h-0 md:pl-4"/>
+                            {access.needsTwoFactor && <TwoFactorRequired/>}
+                        </AppBanners>
                         {/* The page's main region: target of the "Aller au contenu" link */}
                         <main id="contenu" className="flex flex-col flex-1 min-h-0 w-full focus:outline-none">
                             {children}
