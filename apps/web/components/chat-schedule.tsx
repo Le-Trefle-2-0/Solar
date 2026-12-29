@@ -4,6 +4,7 @@ import {useCallback, useEffect, useState} from "react";
 import {BellOff, CalendarClock, Clock, Trash2} from "lucide-react";
 import {toast} from "sonner";
 import {Button} from "@/components/ui/button";
+import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from "@/components/ui/dialog";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
@@ -18,9 +19,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import {apiFetch} from "@/lib/api";
 import {useSocket} from "@/context/Socket";
+import {useIsMobile} from "@/hooks/use-mobile";
 import {cn} from "@/lib/utils";
 import {mentionsToText} from "@/lib/mentions";
 import {channelMentionsToText} from "@/lib/channel-mentions";
+import {whenLabel} from "@/lib/when-label";
 
 /**
  * Scheduled send (digital well-being): write now, deliver later, so a message written at 23 h
@@ -29,18 +32,6 @@ import {channelMentionsToText} from "@/lib/channel-mentions";
  */
 
 export type ScheduledMessage = {id: string; channelId: string; content: string; sendAt: string};
-
-const whenFormat = new Intl.DateTimeFormat("fr-FR", {weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"});
-const timeFormat = new Intl.DateTimeFormat("fr-FR", {hour: "2-digit", minute: "2-digit"});
-
-/** "demain à 09:00", "lundi 14 décembre à 09:00" */
-export function whenLabel(date: Date, now = new Date()): string {
-    const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    const diff = Math.round((day(date) - day(now)) / (24 * 3600_000));
-    if (diff === 0) return `aujourd'hui à ${timeFormat.format(date)}`;
-    if (diff === 1) return `demain à ${timeFormat.format(date)}`;
-    return whenFormat.format(date).replace(/ (\d\d:\d\d)$/, " à $1");
-}
 
 /** The next 9 h (today if before, else tomorrow): the usual "when they are up" */
 export function nextMorning(now = new Date()): Date {
@@ -112,6 +103,7 @@ export function useScheduledMessages(channelId: string, enabled: boolean) {
 
 /** The clock beside « Envoyer »: pick when the message in the box goes. */
 export function ScheduleButton({disabled, onSchedule}: {disabled: boolean; onSchedule: (at: Date) => Promise<boolean>}) {
+    const isMobile = useIsMobile();
     const [open, setOpen] = useState(false);
     const [custom, setCustom] = useState("");
     const [busy, setBusy] = useState(false);
@@ -124,45 +116,71 @@ export function ScheduleButton({disabled, onSchedule}: {disabled: boolean; onSch
         if (ok) setOpen(false);
     };
 
+    const onOpenChange = (next: boolean) => {
+        setOpen(next);
+        if (next) {
+            const at = new Date();
+            setNow(at);
+            setCustom(localInput(nextMorning(at)));
+        }
+    };
+
+    const trigger = (
+        <Button type="button" variant="ghost" size="icon" aria-label="Programmer l'envoi" title="Programmer l'envoi" disabled={disabled}>
+            <CalendarClock aria-hidden/>
+        </Button>
+    );
+    const title = "Programmer l'envoi";
+    const help = "Le message partira tout seul. D'ici là, vous seul·e le voyez.";
+    const choices = (
+        <>
+            <div className="flex flex-col gap-2 md:gap-1">
+                {presets(now).map(p => (
+                    <Button key={p.at.toISOString()} variant="outline" size={isMobile ? "default" : "sm"} disabled={busy}
+                            className="justify-start" onClick={() => void pick(p.at)}>
+                        <Clock className="size-4" aria-hidden/> <span className="first-letter:uppercase">{p.label}</span>
+                    </Button>
+                ))}
+            </div>
+            <div className="space-y-1.5">
+                <Label htmlFor="schedule-at" className="text-xs">Autre moment</Label>
+                <div className="flex gap-2">
+                    <Input id="schedule-at" type="datetime-local" value={custom} onChange={e => setCustom(e.target.value)}
+                           min={localInput(new Date(now.getTime() + 60_000))} className="min-w-0 md:h-8"/>
+                    <Button size={isMobile ? "default" : "sm"} disabled={busy || !custom} onClick={() => {
+                        const at = new Date(custom);
+                        if (Number.isNaN(at.getTime())) return;
+                        void pick(at);
+                    }}>OK</Button>
+                </div>
+            </div>
+        </>
+    );
+
+    // On a phone, a window at the top of the screen: beside the button, at the bottom, it covered the
+    // message and left the date picker no room to open
+    if (isMobile) return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogTrigger asChild>{trigger}</DialogTrigger>
+            <DialogContent className="top-4 max-h-[calc(100dvh-2rem)] translate-y-0 overflow-y-auto">
+                <DialogHeader>
+                    <DialogTitle>{title}</DialogTitle>
+                    <DialogDescription>{help}</DialogDescription>
+                </DialogHeader>
+                {choices}
+            </DialogContent>
+        </Dialog>
+    );
+
     return (
-        <Popover open={open} onOpenChange={next => {
-            setOpen(next);
-            if (next) {
-                const at = new Date();
-                setNow(at);
-                setCustom(localInput(nextMorning(at)));
-            }
-        }}>
-            <PopoverTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" aria-label="Programmer l'envoi" title="Programmer l'envoi" disabled={disabled}>
-                    <CalendarClock aria-hidden/>
-                </Button>
-            </PopoverTrigger>
+        <Popover open={open} onOpenChange={onOpenChange}>
+            <PopoverTrigger asChild>{trigger}</PopoverTrigger>
             <PopoverContent align="end" className="w-72 space-y-3">
                 <div>
-                    <p className="text-sm font-semibold">Programmer l&apos;envoi</p>
-                    <p className="text-xs text-muted-foreground">Le message partira tout seul. D&apos;ici là, vous seul·e le voyez.</p>
+                    <p className="text-sm font-semibold">{title}</p>
+                    <p className="text-xs text-muted-foreground">{help}</p>
                 </div>
-                <div className="flex flex-col gap-1">
-                    {presets(now).map(p => (
-                        <Button key={p.at.toISOString()} variant="outline" size="sm" disabled={busy}
-                                className="justify-start first-letter:uppercase" onClick={() => void pick(p.at)}>
-                            <Clock className="size-4" aria-hidden/> <span className="first-letter:uppercase">{p.label}</span>
-                        </Button>
-                    ))}
-                </div>
-                <div className="space-y-1.5">
-                    <Label htmlFor="schedule-at" className="text-xs">Autre moment</Label>
-                    <div className="flex gap-2">
-                        <Input id="schedule-at" type="datetime-local" value={custom} onChange={e => setCustom(e.target.value)}
-                               min={localInput(new Date(now.getTime() + 60_000))} className="h-8 text-sm"/>
-                        <Button size="sm" disabled={busy || !custom} onClick={() => {
-                            const at = new Date(custom);
-                            if (Number.isNaN(at.getTime())) return;
-                            void pick(at);
-                        }}>OK</Button>
-                    </div>
-                </div>
+                {choices}
             </PopoverContent>
         </Popover>
     );

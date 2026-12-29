@@ -1,7 +1,7 @@
 "use client";
 import {GifPicker} from "gif-picker-react";
 import {ContentFilter, Klipy} from "gif-picker-react/providers/klipy";
-import {EmojiPicker, EmojiPickerContent, EmojiPickerFooter, EmojiPickerSearch,} from "@/components/ui/emoji-picker";
+import {EmojiPicker, EmojiPickerContent, EmojiPickerFooter, EmojiPickerFrequent, EmojiPickerSearch,} from "@/components/ui/emoji-picker";
 import {
     Check,
     ChevronsUpDown,
@@ -99,7 +99,9 @@ import {roleColorOf} from "@/lib/role-colors";
 import {presenceLook} from "@/lib/presence";
 import {applyPresenceEvent, isDoNotDisturb, loadPresences, presenceOf, useNow, usePresences} from "@/lib/presence-store";
 import {ON_DUTY_EARLY_MS} from "@/lib/quiet-time";
-import {MentionWarningDialog, type QuietMention, ScheduleButton, ScheduledList, useScheduledMessages, whenLabel} from "@/components/chat-schedule";
+import {MentionWarningDialog, type QuietMention, ScheduleButton, ScheduledList, useScheduledMessages} from "@/components/chat-schedule";
+import {whenLabel} from "@/lib/when-label";
+import {emojiIn, recordEmoji} from "@/lib/emoji-usage";
 import {errorText} from "@/lib/error-text";
 import {LoadError} from "@/components/ui/load-error";
 
@@ -308,6 +310,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                 if (savedMessage.id && pre.some(m => m.id === savedMessage.id)) return pre;
                 return [...pre, msgWithID];
             });
+            recordEmoji(emojiIn(savedMessage.content));
             return true;
         } catch (error) {
             console.error("Error saving message:", error);
@@ -329,6 +332,12 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
         setMention(null);
         setEmojiPick(null);
         setChannelPick(null);
+    };
+
+    /** A link's preview came in under a message: the end of the conversation stays in sight */
+    const stayAtEnd = () => {
+        const el = messagesContainerRef.current;
+        if (el && isAtBottomRef.current) el.scrollTop = el.scrollHeight;
     };
 
     const sendDraft = async (draft: string) => {
@@ -1145,6 +1154,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
         const el = messagesContainerRef.current;
         if (!el) return;
         let ticking = false;
+        let lastTop = el.scrollTop;
         const onScroll = () => {
             if (ticking) return;
             ticking = true;
@@ -1154,8 +1164,12 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                 // update bottom state
                 const distanceFromBottom = el.scrollHeight - (el.scrollTop + el.clientHeight);
                 const wasAtBottom = isAtBottomRef.current;
-                isAtBottomRef.current = distanceFromBottom <= 100;
-                
+                // Only scrolling up leaves the end: a message or a preview that makes the conversation
+                // longer, or the way down to it, does not
+                if (distanceFromBottom <= 100) isAtBottomRef.current = true;
+                else if (el.scrollTop < lastTop) isAtBottomRef.current = false;
+                lastTop = el.scrollTop;
+
                 if (isAtBottomRef.current && !wasAtBottom) {
                     markChannelAsRead(channelID);
                     setLastReadTimestamp(null);
@@ -1168,7 +1182,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
         };
         // initialize at-bottom state when attaching
         const initDistance = el.scrollHeight - (el.scrollTop + el.clientHeight);
-        isAtBottomRef.current = initDistance <= 100;
+        if (initDistance <= 100) isAtBottomRef.current = true;
         el.addEventListener('scroll', onScroll);
         return () => {
             el.removeEventListener('scroll', onScroll);
@@ -1328,7 +1342,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
         <MentionContext.Provider value={mentionContext}>
         <ChannelMentionContext.Provider value={channelRefs}>
         <div className="flex flex-row w-full min-w-0">
-            <div className={cn("flex flex-col relative gap-4 flex-1 min-w-0", compact ? "h-full p-2" : "h-svh p-3")} ref={rootDivRef}
+            <div className={cn("flex flex-col relative gap-4 flex-1 min-w-0", compact ? "h-full p-2" : "h-app p-3")} ref={rootDivRef}
                  data-dive-page={isTicket && !compact ? "" : undefined}>
                 {directOther && (() => {
                     return (
@@ -1455,6 +1469,8 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                                             authorId={author.id}
                                             content={content}
                                             attachments={attachments}
+                                            linkPreviews={status === 0}
+                                            onPreviewShown={stayAtEnd}
                                             userID={session?.user.id as string}
                                             id={id as number}
                                             channelId={channelID}
@@ -1917,7 +1933,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                           } : undefined}
                           className={cn('flex flex-row flex-wrap w-full gap-x-1 sm:gap-x-2 items-center rounded-lg sm:flex-nowrap', dragOver && 'ring-2 ring-primary ring-offset-2')}>
                         <Button type="button" variant="ghost" size="icon" className="sm:hidden" aria-expanded={toolsOpen} aria-controls="message-tools"
-                                aria-label={toolsOpen ? "Masquer les options du message" : "Emoji, GIF, image, envoi programmé"}
+                                aria-label={toolsOpen ? "Masquer les options du message" : "GIF, image, envoi programmé"}
                                 disabled={status == 3 || status == 4} onClick={() => setToolsOpen(o => !o)}>
                             <Plus className={cn("transition-transform", toolsOpen && "rotate-45")} aria-hidden/>
                         </Button>
@@ -2152,15 +2168,16 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
 
                         {/* Phones: under the box, and only once asked for: beside it they left it a few words wide */}
                         <div id="message-tools" className={cn("sm:contents", toolsOpen ? "order-last flex basis-full justify-around pt-1" : "hidden")}>
+                        {/* Not on phones: their keyboard has its own emoji */}
                         <Popover onOpenChange={setEmojiOpen} open={emojiOpen}>
                             <PopoverTrigger asChild>
-                                <Button type="button" variant="ghost" size="icon" aria-label="Insérer un emoji" disabled={status == 3 || status == 4}>
+                                <Button type="button" variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label="Insérer un emoji" disabled={status == 3 || status == 4}>
                                     <Laugh aria-hidden/>
                                 </Button>
                             </PopoverTrigger>
                             <PopoverContent className="w-fit p-0">
                                 <EmojiPicker
-                                    className="h-[342px]"
+                                    className="h-[430px] max-h-(--radix-popover-content-available-height)"
                                     onEmojiSelect={({emoji}) => {
                                         if (currentMsg.length > 0) setCurrentMsg(currentMsg + ' ' + emoji);
                                         else setCurrentMsg(emoji);
@@ -2170,6 +2187,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                                     locale="fr"
                                 >
                                     <EmojiPickerSearch/>
+                                    <EmojiPickerFrequent/>
                                     <EmojiPickerContent/>
                                     <EmojiPickerFooter/>
                                 </EmojiPicker>
@@ -2226,7 +2244,7 @@ export function Chat(props: { channelID: string, statusID: number, compact?: boo
                 canAttribute ? <TicketInfoPanel channelId={channelID} info={ticketInfo.info} failed={ticketInfo.failed}/> : null
             ) : (
             /* Not in a private conversation: always the same two people */
-            <div className={cn("hidden flex-col justify-start h-svh w-80 shrink-0 p-6 gap-3 border-l-main border-l", !isDirect && !compact && "lg:flex")}>
+            <div className={cn("hidden flex-col justify-start h-app w-80 shrink-0 p-6 gap-3 border-l-main border-l", !isDirect && !compact && "lg:flex")}>
                 <div>
                     <div className="flex items-center justify-between gap-2">
                         <h3 className="scroll-m-20 text-2xl font-semibold tracking-tight truncate">{channelName}</h3>

@@ -192,7 +192,7 @@ export function HistoryChat({channelId}: HistoryChatProps) {
 
     if (loading) {
         return (
-            <div className="flex flex-col h-svh p-3 gap-4 w-full">
+            <div className="flex flex-col h-app p-3 gap-4 w-full">
                 <div className="flex flex-col flex-grow overflow-y-auto mt-10">
                     <div className="flex flex-col gap-4 px-2 py-2">
                         {[1, 2, 3, 4, 5].map((i) => (
@@ -216,7 +216,7 @@ export function HistoryChat({channelId}: HistoryChatProps) {
 
     return (
         <div className="flex flex-row items-center justify-center w-full">
-            <div className="flex flex-col relative h-svh p-3 gap-4 w-full">
+            <div className="flex flex-col relative h-app p-3 gap-4 w-full">
                 <div className="flex flex-col flex-grow overflow-y-auto md:mt-10" ref={messagesContainerRef}>
                     <div className="flex flex-col gap-1">
                         {messages.map(({author, content, timestamp, reactions, id, replyID, edited}, key) => {

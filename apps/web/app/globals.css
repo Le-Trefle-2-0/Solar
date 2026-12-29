@@ -903,3 +903,8 @@ html[data-dive="out"]::view-transition-new(.dive-msg) {
         animation: none;
     }
 }
+
+/* A page of the app that fills the screen, under any notice above it (components/app-banners.tsx) */
+@utility h-app {
+    height: calc(100svh - var(--app-banners, 0px));
+}

@@ -105,7 +105,10 @@ export function FlowChart({flows: allFlows}: {flows: EntryFlow[]}) {
                                         nodeWidth={10} nodePadding={28} iterations={64}
                                         margin={{top: 8, right: 170, bottom: 8, left: 120}}
                                         link={{strokeOpacity: 0.4}}
-                                        node={(props: NodeProps) => <FlowNodeShape {...props} total={chart.visits}/>}>
+                                        node={({key, ...props}: NodeProps) => (
+                                            // Recharts puts the key among the props: React wants it apart
+                                            <FlowNodeShape key={key} {...props} total={chart.visits}/>
+                                        )}>
                                 </Sankey>
                             </div>
                         </div>

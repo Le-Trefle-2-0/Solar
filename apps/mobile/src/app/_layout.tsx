@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { SOLAR_TINT } from '@/constants/colors';
 import { AppLockProvider } from '@/lib/app-lock';
+import { DemoNotice } from '@/lib/demo-notice';
 import { EcouteLiveActivity } from '@/lib/ecoute-live-activity';
 import { EcoutesProvider } from '@/lib/ecoutes';
 import { SharedChannelsProvider } from '@/lib/shared-channels';
@@ -91,6 +92,7 @@ function RootStack() {
         <SharedChannelsProvider>
           <CallProvider>
             <AppLockProvider>
+              <DemoNotice />
               <PushNotifications />
               <RegistrationPrompt />
               <SoundCues />

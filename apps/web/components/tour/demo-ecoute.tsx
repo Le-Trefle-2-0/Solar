@@ -80,7 +80,7 @@ export function DemoEcoute() {
 
     return (
         <div className="flex w-full min-w-0 flex-row">
-            <div className="relative flex h-svh min-w-0 flex-1 flex-col gap-4 p-3">
+            <div className="relative flex h-app min-w-0 flex-1 flex-col gap-4 p-3">
                 {/* The écoute's toolbar, as in a real one */}
                 <div className="absolute top-6 left-14 md:left-6 right-6 z-20 flex flex-row flex-wrap items-start justify-between gap-2">
                     <span className="inline-flex h-9 items-center gap-2 rounded-md border border-amber-500/40 bg-amber-50 px-3 text-sm font-medium text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
@@ -178,7 +178,7 @@ export function DemoEcoute() {
 
             {infoShown && (
                 <aside data-tour="demo-info-panel" aria-label="Informations de l'écoute"
-                       className="flex h-svh w-72 shrink-0 flex-col gap-3 border-l bg-background p-5 max-md:absolute max-md:right-0 max-md:z-30 max-md:shadow-xl">
+                       className="flex h-app w-72 shrink-0 flex-col gap-3 border-l bg-background p-5 max-md:absolute max-md:right-0 max-md:z-30 max-md:shadow-xl">
                     <div className="flex items-center justify-between">
                         <h2 className="text-lg font-semibold">Écoute de démo</h2>
                         <Button variant="ghost" size="icon" aria-label="Fermer les informations" onClick={() => setInfoOpen(false)}><X/></Button>
