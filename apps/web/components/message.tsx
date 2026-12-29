@@ -23,7 +23,7 @@ import {
     PopoverTrigger
 } from "@/components/ui";
 import {Textarea} from "@/components/ui/textarea";
-import {EmojiPicker, EmojiPickerContent, EmojiPickerFooter, EmojiPickerSearch} from "@/components/ui/emoji-picker";
+import {EmojiPicker, EmojiPickerContent, EmojiPickerFooter, EmojiPickerFrequent, EmojiPickerSearch} from "@/components/ui/emoji-picker";
 import {Bot, Ellipsis, IdCardLanyard, Link2, Pencil, Reply, SmilePlus, Trash2} from "lucide-react";
 import Image from "next/image";
 import {toast} from "sonner";
@@ -31,6 +31,8 @@ import {useSocket} from "@/context/Socket";
 import {cn} from "@/lib/utils";
 import {MemberProfileCard} from "@/components/member-profile-card";
 import {MessageAttachments} from "@/components/message-attachments";
+import {LinkPreviews} from "@/components/link-previews";
+import {recordEmoji} from "@/lib/emoji-usage";
 import type {MessageAttachment} from "@/lib/interface";
 import {ANY_MENTION_SPLIT, CHANNEL_TOKEN, ChannelMentionContext, ChannelPill, MENTION_TOKEN, MentionContext, MentionPill, MessageLinkPill} from "@/components/mentions";
 import {channelMentionsToText, messageLinkPath, parseMessageLink} from "@/lib/channel-mentions";
@@ -78,6 +80,10 @@ export function Message(props: {
     undelivered?: boolean,
     readOnly?: boolean,
     attachments?: MessageAttachment[],
+    /** Team chats: a preview under each link. Never in an écoute, whose links stay between its two people */
+    linkPreviews?: boolean,
+    /** A preview just made the message taller */
+    onPreviewShown?: () => void,
 }) {
     const {
         prevDate,
@@ -104,6 +110,8 @@ export function Message(props: {
         undelivered,
         readOnly,
         attachments,
+        linkPreviews,
+        onPreviewShown,
     } = props;
     const {names: mentionNames, me} = React.useContext(MentionContext);
     const channelRefs = React.useContext(ChannelMentionContext);
@@ -189,6 +197,7 @@ export function Message(props: {
             }),
         }).then(res => {
             if (!res.success) return toast("Erreur lors de l'ajout de la réaction")
+            recordEmoji([emoji]);
             socket?.emit("reaction", {channelId, reaction: res.reaction});
             // setReactionList((reactions) => [...reactions, res.reaction]);
         }).catch(e => toast.error(errorText(e, "La réaction n'a pas pu être ajoutée.")));
@@ -265,7 +274,7 @@ export function Message(props: {
                             </PopoverTrigger>
                             <PopoverContent className="w-fit p-0">
                                 <EmojiPicker
-                                    className="h-[342px]"
+                                    className="h-[430px] max-h-(--radix-popover-content-available-height)"
                                     onEmojiSelect={({emoji}) => {
                                         setIsOpen(false);
                                         sendReaction(emoji);
@@ -273,6 +282,7 @@ export function Message(props: {
                                     locale="fr"
                                 >
                                     <EmojiPickerSearch/>
+                                    <EmojiPickerFrequent/>
                                     <EmojiPickerContent/>
                                     <EmojiPickerFooter/>
                                 </EmojiPicker>
@@ -350,7 +360,8 @@ export function Message(props: {
             </span>
                 )}
             </div>
-            <div>
+            {/* No wider than the conversation, however long a link is */}
+            <div className="min-w-0 flex-1">
                 {replyOf && (
                     <button
                         type="button"
@@ -437,7 +448,7 @@ export function Message(props: {
                         </div>
                     </div>
                 ) : (
-                    <div className="text-base font-normal text-foreground whitespace-pre-wrap break-words max-w-full">
+                    <div className="text-base font-normal text-foreground whitespace-pre-wrap wrap-anywhere max-w-full">
                         {gifRegex.test(content) ? (
                             <Image
                                 src={content}
@@ -507,6 +518,7 @@ export function Message(props: {
                                   title="Ce message n'a pas pu être remis à la personne">
                                 Non remis
                             </span>) : null}
+                        {linkPreviews && !gifRegex.test(content) ? <LinkPreviews content={content} onShown={onPreviewShown}/> : null}
                     </div>
                 )}
 
